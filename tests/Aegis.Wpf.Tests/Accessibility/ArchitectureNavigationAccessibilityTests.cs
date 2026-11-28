@@ -47,13 +47,17 @@ public sealed class ArchitectureNavigationAccessibilityTests
             selector.IsTabStop.Should().BeTrue();
             selector.ItemContainerStyle.Should().NotBeNull();
 
-            var textTemplate = selector.ItemTemplate.Should().NotBeNull().Subject;
-            var templateRoot = textTemplate.LoadContent().Should().BeOfType<StackPanel>().Subject;
+            var textTemplate = selector.ItemTemplate;
+            textTemplate.Should().NotBeNull();
+
+            var templateContent = textTemplate!.LoadContent();
+            templateContent.Should().BeOfType<StackPanel>();
+            var templateRoot = (StackPanel)templateContent;
+
             var templateText = templateRoot.Children
                 .OfType<TextBlock>()
-                .Should()
-                .HaveCount(2)
-                .Subject;
+                .ToArray();
+            templateText.Should().HaveCount(2);
 
             var expectedForeground = (Brush)view.FindResource("Brush.TextPrimary");
             templateText.Should().OnlyContain(textBlock =>

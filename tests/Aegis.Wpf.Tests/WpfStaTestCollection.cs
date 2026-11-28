@@ -3,4 +3,6 @@ using Xunit;
 namespace Aegis.Wpf.Tests;
 
 [CollectionDefinition("WPF STA", DisableParallelization = true)]
-public sealed class WpfStaTestCollection;
+public sealed class WpfStaTestCollection
+{
+}

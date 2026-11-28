@@ -156,6 +156,27 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
     public int SectionViewCount => SelectedSection?.Tabs.Count ?? 0;
 
     /// <summary>
+    /// Selects a view by its identity and activates the section that owns it.
+    /// Views outside this workspace are ignored.
+    /// </summary>
+    public bool SelectTab(ArchitectureTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+
+        var section = Sections.FirstOrDefault(candidate =>
+            candidate.Tabs.Any(available => ReferenceEquals(available, tab)));
+
+        if (section is null)
+        {
+            return false;
+        }
+
+        SelectedSection = section;
+        SelectedTab = tab;
+        return true;
+    }
+
+    /// <summary>
     /// Selects a view by its historical name. Unknown names are ignored so
     /// compatibility commands cannot accidentally change the active view.
     /// </summary>
@@ -183,8 +204,7 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
                 continue;
             }
 
-            SelectedSection = section;
-            SelectedTab = tab;
+            SelectTab(tab);
             return;
         }
     }

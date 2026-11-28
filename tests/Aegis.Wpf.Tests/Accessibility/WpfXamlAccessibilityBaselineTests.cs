@@ -68,7 +68,7 @@ public sealed class WpfXamlAccessibilityBaselineTests
     }
 
     [Fact]
-    public void FocusVisualSuppression_IsLimitedToTheTwoKnownStylesAwaitingW2()
+    public void FocusVisualSuppression_IsNotUsedByApplicationNavigationStyles()
     {
         var files = Directory.GetFiles(
             Path.Combine(AppContext.BaseDirectory, "ApplicationXaml"),
@@ -86,13 +86,8 @@ public sealed class WpfXamlAccessibilityBaselineTests
             .OrderBy(key => key, StringComparer.Ordinal)
             .ToArray();
 
-        suppressedStyles.Should().Equal(
-            new[]
-            {
-                "ArchitectureSectionItem",
-                "ArchitectureViewItem"
-            },
-            "W0 records the two known focus-style suppressions; W2 must replace them with visible focus treatment");
+        suppressedStyles.Should().BeEmpty(
+            "the navigation styles must retain the standard visible keyboard-focus visuals until W2 provides the shared focus treatment");
     }
 
     private sealed record XamlDocument(string Path, XDocument Document)

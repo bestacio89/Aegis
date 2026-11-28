@@ -43,6 +43,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private object? _activeWorkspaceViewModel;
     private string? _selectedWorkspace;
     private string _selectedExportFormat = "pdf";
+    private bool _isArchitectureNavigationExpanded = true;
 
     public MainViewModel(
         AegisArchitectureAnalysisRunner runner,
@@ -80,6 +81,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _ruleDashboard,
             _findingsLedger,
             _reportVisualization);
+        _architectureWorkspace.PropertyChanged += HandleArchitectureWorkspacePropertyChanged;
 
         SelectRepositoryCommand =
             new RelayCommand(ExecuteSelectRepository);
@@ -158,6 +160,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set => SetField(ref _selectedWorkspace, value);
     }
 
+    public ObservableCollection<ArchitectureTab> ArchitectureTabs => _architectureWorkspace.Tabs;
+
+    public ArchitectureTab? SelectedArchitectureTab
+    {
+        get => _architectureWorkspace.SelectedTab;
+        set
+        {
+            if (value is null || ReferenceEquals(_architectureWorkspace.SelectedTab, value))
+            {
+                return;
+            }
+
+            if (_architectureWorkspace.SelectTab(value))
+            {
+                ShowArchitectureWorkspace();
+            }
+        }
+    }
+
+    public bool IsArchitectureNavigationExpanded
+    {
+        get => _isArchitectureNavigationExpanded;
+        set => SetField(ref _isArchitectureNavigationExpanded, value);
+    }
+
     public string SelectedExportFormat
     {
         get => _selectedExportFormat;
@@ -190,6 +217,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand ShowRuleWorkspaceCommand { get; }
 
     public ICommand ShowReportVisualizationCommand { get; }
+
+    private void HandleArchitectureWorkspacePropertyChanged(
+        object? sender,
+        PropertyChangedEventArgs eventArgs)
+    {
+        if (eventArgs.PropertyName == nameof(ArchitectureWorkspaceViewModel.SelectedTab))
+        {
+            PropertyChanged?.Invoke(
+                this,
+                new PropertyChangedEventArgs(nameof(SelectedArchitectureTab)));
+        }
+    }
 
     private void ShowArchitectureWorkspace()
     {

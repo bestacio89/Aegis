@@ -93,7 +93,24 @@ public sealed class ArchitectureNavigationAccessibilityTests
             selectedItemBinding.Should().NotBeNull();
             selectedItemBinding!.Path.Path.Should().Be("SelectedTab");
             selectedItemBinding.Mode.Should().Be(BindingMode.TwoWay);
+
+            var expectedSurface = (Color)view.FindResource("Color.PanelElevated");
+            var expectedText = (Color)view.FindResource("Color.TextPrimary");
+
+            GetSystemBrushColor(selector, SystemColors.ControlBrushKey).Should().Be(expectedSurface);
+            GetSystemBrushColor(selector, SystemColors.ButtonFaceBrushKey).Should().Be(expectedSurface);
+            GetSystemBrushColor(selector, SystemColors.WindowBrushKey).Should().Be(expectedSurface);
+            GetSystemBrushColor(selector, SystemColors.ControlTextBrushKey).Should().Be(expectedText);
+            GetSystemBrushColor(selector, SystemColors.ButtonTextBrushKey).Should().Be(expectedText);
+            GetSystemBrushColor(selector, SystemColors.WindowTextBrushKey).Should().Be(expectedText);
         });
+    }
+
+    private static Color GetSystemBrushColor(FrameworkElement element, ResourceKey key)
+    {
+        var brush = element.TryFindResource(key);
+        brush.Should().BeOfType<SolidColorBrush>();
+        return ((SolidColorBrush)brush!).Color;
     }
 
     private static ResourceDictionary LoadTheme() =>

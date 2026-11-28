@@ -269,7 +269,7 @@
                         Margin="0,0,0,10">
 
                         <TextBlock
-                            Text="Boolean, numeric, and enumeration settings use controls derived from their policy-model types. Arrays and dictionaries remain structured JSON editors."
+                            Text="Boolean, numeric, and enumeration settings use typed controls. Collections and mappings use structured editors derived from policy-model types."
                             FontSize="11"
                             Foreground="{StaticResource Brush.TextMuted}"
                             TextWrapping="Wrap" />
@@ -360,6 +360,9 @@
                                                                 <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
                                                                     <Setter Property="Visibility" Value="Collapsed" />
                                                                 </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsStructuredEditor}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </TextBox.Style>
@@ -408,6 +411,210 @@
                                                         </Style>
                                                     </ComboBox.Style>
                                                 </ComboBox>
+
+                                                <StackPanel>
+                                                    <StackPanel.Style>
+                                                        <Style TargetType="StackPanel">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsStructuredEditor}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </StackPanel.Style>
+                                                    <ItemsControl ItemsSource="{Binding StructuredEntries}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" CornerRadius="3" Padding="6" Margin="0,0,0,5">
+                                                                    <Grid>
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="0.8*" />
+                                                                            <ColumnDefinition Width="1.2*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBox Grid.Column="0"
+                                                                                 Text="{Binding Key, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                 Margin="0,0,6,0"
+                                                                                 ToolTip="Mapping key"
+                                                                                 AutomationProperties.Name="Mapping key">
+                                                                            <TextBox.Style>
+                                                                                <Style TargetType="TextBox" BasedOn="{StaticResource ConfigEditorTextBox}">
+                                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsMappingEntry}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBox.Style>
+                                                                        </TextBox>
+                                                                        <TextBox Grid.Column="1"
+                                                                                 Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                 ToolTip="Policy value"
+                                                                                 AutomationProperties.Name="Policy value">
+                                                                            <TextBox.Style>
+                                                                                <Style TargetType="TextBox" BasedOn="{StaticResource ConfigEditorTextBox}">
+                                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsCollectionValue}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding IsBoolean}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                                        </DataTrigger>
+                                                                                        <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBox.Style>
+                                                                        </TextBox>
+                                                                        <StackPanel Grid.Column="1">
+                                                                            <StackPanel.Style>
+                                                                                <Style TargetType="StackPanel">
+                                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsCollectionValue}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </StackPanel.Style>
+                                                                            <ItemsControl ItemsSource="{Binding CollectionValues}">
+                                                                                <ItemsControl.ItemTemplate>
+                                                                                    <DataTemplate>
+                                                                                        <Grid Margin="0,0,0,4">
+                                                                                            <Grid.ColumnDefinitions>
+                                                                                                <ColumnDefinition Width="*" />
+                                                                                                <ColumnDefinition Width="Auto" />
+                                                                                            </Grid.ColumnDefinitions>
+                                                                                            <TextBox Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                                     AutomationProperties.Name="Nested collection value">
+                                                                                                <TextBox.Style>
+                                                                                                    <Style TargetType="TextBox" BasedOn="{StaticResource ConfigEditorTextBox}">
+                                                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                                                        <Style.Triggers>
+                                                                                                            <DataTrigger Binding="{Binding IsBoolean}" Value="True">
+                                                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                                                            </DataTrigger>
+                                                                                                            <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
+                                                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                                                            </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                    </Style>
+                                                                                                </TextBox.Style>
+                                                                                            </TextBox>
+                                                                                            <CheckBox Grid.Column="0"
+                                                                                                      Content="Enabled"
+                                                                                                      IsChecked="{Binding BooleanValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                                      AutomationProperties.Name="Nested collection boolean value">
+                                                                                                <CheckBox.Style>
+                                                                                                    <Style TargetType="CheckBox">
+                                                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                                                        <Style.Triggers>
+                                                                                                            <DataTrigger Binding="{Binding IsBoolean}" Value="True">
+                                                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                                                            </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                    </Style>
+                                                                                                </CheckBox.Style>
+                                                                                            </CheckBox>
+                                                                                            <ComboBox Grid.Column="0"
+                                                                                                      ItemsSource="{Binding EnumOptions}"
+                                                                                                      SelectedItem="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                                      AutomationProperties.Name="Nested collection enumeration value">
+                                                                                                <ComboBox.Style>
+                                                                                                    <Style TargetType="ComboBox">
+                                                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                                                        <Style.Triggers>
+                                                                                                            <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
+                                                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                                                            </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                    </Style>
+                                                                                                </ComboBox.Style>
+                                                                                            </ComboBox>
+                                                                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                                                                <Button Content="↑" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" Padding="6,2" AutomationProperties.Name="Move nested collection value up" />
+                                                                                                <Button Content="↓" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" Padding="6,2" AutomationProperties.Name="Move nested collection value down" />
+                                                                                                <Button Content="Remove" Command="{Binding RemoveCommand}" Padding="6,2" AutomationProperties.Name="Remove nested collection value" />
+                                                                                            </StackPanel>
+                                                                                        </Grid>
+                                                                                    </DataTemplate>
+                                                                                </ItemsControl.ItemTemplate>
+                                                                            </ItemsControl>
+                                                                            <Button Content="Add value"
+                                                                                    Command="{Binding AddCollectionValueCommand}"
+                                                                                    HorizontalAlignment="Left"
+                                                                                    Padding="8,3"
+                                                                                    AutomationProperties.Name="Add nested collection value" />
+                                                                        </StackPanel>
+                                                                        <CheckBox Grid.Column="1"
+                                                                                  Content="Enabled"
+                                                                                  IsChecked="{Binding BooleanValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                  VerticalAlignment="Center"
+                                                                                  AutomationProperties.Name="Mapping boolean value"
+                                                                                  AutomationProperties.HelpText="Enable or disable this mapping value.">
+                                                                            <CheckBox.Style>
+                                                                                <Style TargetType="CheckBox">
+                                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsBoolean}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </CheckBox.Style>
+                                                                        </CheckBox>
+                                                                        <ComboBox Grid.Column="1"
+                                                                                  ItemsSource="{Binding EnumOptions}"
+                                                                                  SelectedItem="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                  MinHeight="34"
+                                                                                  AutomationProperties.Name="Mapping enumeration value"
+                                                                                  AutomationProperties.HelpText="Choose one of the declared enumeration values.">
+                                                                            <ComboBox.Style>
+                                                                                <Style TargetType="ComboBox">
+                                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </ComboBox.Style>
+                                                                        </ComboBox>
+                                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                            <Button Content="↑"
+                                                                                    Command="{Binding MoveUpCommand}"
+                                                                                    IsEnabled="{Binding CanMoveUp}"
+                                                                                    Margin="4,0,2,0"
+                                                                                    Padding="7,3"
+                                                                                    AutomationProperties.Name="Move structured policy entry up" />
+                                                                            <Button Content="↓"
+                                                                                    Command="{Binding MoveDownCommand}"
+                                                                                    IsEnabled="{Binding CanMoveDown}"
+                                                                                    Margin="2,0,2,0"
+                                                                                    Padding="7,3"
+                                                                                    AutomationProperties.Name="Move structured policy entry down" />
+                                                                            <Button Content="Remove"
+                                                                                    Command="{Binding RemoveCommand}"
+                                                                                    Margin="2,0,0,0"
+                                                                                    Padding="8,3"
+                                                                                    AutomationProperties.Name="Remove structured policy entry" />
+                                                                        </StackPanel>
+                                                                    </Grid>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <Button Content="Add entry"
+                                                            Command="{Binding AddStructuredEntryCommand}"
+                                                            HorizontalAlignment="Left"
+                                                            Margin="0,4,0,0"
+                                                            Padding="10,4"
+                                                            AutomationProperties.Name="Add structured policy entry" />
+                                                </StackPanel>
 
                                                 <TextBlock
                                                     Text="{Binding Error}"

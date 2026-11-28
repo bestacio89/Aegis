@@ -44,6 +44,19 @@ public sealed class NavigationConsistencyAccessibilityTests
         {
             var style = FindStyle(document, styleKey);
             style.Descendants()
+                .Where(element => element.Name.LocalName == "Setter")
+                .Select(element => (string?)element.Attribute("Property"))
+                .Should()
+                .Contain(new[] { "AutomationProperties.Name", "AutomationProperties.HelpText" });
+
+            if (styleKey == "SecurityDestinationItemStyle")
+            {
+                ((string?)style.Attribute("BasedOn"))
+                    .Should().Be("{StaticResource ArchitectureDestinationItemStyle}");
+                continue;
+            }
+
+            style.Descendants()
                 .Where(element => element.Name.LocalName is "Trigger" or "DataTrigger")
                 .Select(element => (string?)element.Attribute("Property"))
                 .Should()
@@ -54,12 +67,6 @@ public sealed class NavigationConsistencyAccessibilityTests
                 .Select(element => (string?)element.Attribute("Property"))
                 .Should()
                 .Contain("IsKeyboardFocusWithin", $"the {styleKey} style must expose keyboard focus");
-
-            style.Descendants()
-                .Where(element => element.Name.LocalName == "Setter")
-                .Select(element => (string?)element.Attribute("Property"))
-                .Should()
-                .Contain(new[] { "AutomationProperties.Name", "AutomationProperties.HelpText" });
         }
     }
 

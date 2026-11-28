@@ -43,10 +43,10 @@ public static class DependencyInjection
         // ⚙️ Core Engines
         // ===============================================================
 
-        services.AddSingleton<RuleEngine>();
-        services.AddSingleton<RuleEngineCore>();
-        services.AddSingleton<RuleWeightingEngine>();
-        services.AddSingleton<CrossEvaluatorAggregator>();
+        services.AddScoped<RuleEngine>();
+        services.AddScoped<RuleEngineCore>();
+        services.AddScoped<RuleWeightingEngine>();
+        services.AddScoped<CrossEvaluatorAggregator>();
 
 
         return services;

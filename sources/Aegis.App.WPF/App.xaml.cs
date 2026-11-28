@@ -12,7 +12,6 @@ using Aegis.SDK.Extensions;
 using Aegis.Security.Bootstrap;
 using Aegis.Security.Governance;
 using Aegis.Shared.Architecture.Models.Policies;
-using Aegis.Shared.Architecture.Models.Policies.Architecture;
 using Aegis.Wpf.Services.Security;
 using Aegis.Wpf.Services.Configuration;
 using Aegis.Wpf.ViewModels;
@@ -27,7 +26,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using System;
 using System.Windows;
 
@@ -87,15 +85,6 @@ public partial class App : Application
 
                 // Registers IOptions wrapper hierarchies 
                 services.AddAegisPolicies(context.Configuration);
-
-                // ========================================================
-                // BRIDGE OPTIONS TO DIRECT INJECTION FOR RULE ENGINE
-                // ========================================================
-                services.AddTransient<AegisArchitecturePolicy>(sp =>
-                    sp.GetRequiredService<IOptions<AegisArchitecturePolicy>>().Value);
-
-                services.AddTransient<ArchitecturePolicy>(sp =>
-                    sp.GetRequiredService<IOptions<ArchitecturePolicy>>().Value);
 
                 // ========================================================
                 // ENGINE ARCHITECTURE REGISTRATIONS

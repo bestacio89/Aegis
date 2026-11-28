@@ -1,8 +1,10 @@
+using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.RuleEngines;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
 using Aegis.Shared.Architecture.Models.Rules;
 using Aegis.Shared.Architecture.Enums;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

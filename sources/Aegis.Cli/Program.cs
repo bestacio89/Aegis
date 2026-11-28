@@ -5,14 +5,11 @@ using Aegis.Cli.Services;
 using Aegis.Infrastructure.Extensions;
 using Aegis.Sdk;
 using Aegis.SDK.Extensions;
-using Aegis.Shared.Architecture.Models.Policies;
-using Aegis.Shared.Architecture.Models.Policies.Architecture;
 using Franz.Common.Logging.Extensions;
 using Franz.Common.Logging.Tracing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using System.CommandLine;
 using System.IO;
 
@@ -40,15 +37,6 @@ var host = Host.CreateDefaultBuilder(args)
             context.Configuration);
 
         services.AddAegisPolicies(context.Configuration);
-
-
-        // Policy bridges
-
-        services.AddTransient<AegisArchitecturePolicy>(sp =>
-            sp.GetRequiredService<IOptions<AegisArchitecturePolicy>>().Value);
-
-        services.AddTransient<ArchitecturePolicy>(sp =>
-            sp.GetRequiredService<IOptions<ArchitecturePolicy>>().Value);
 
 
         // Core engine

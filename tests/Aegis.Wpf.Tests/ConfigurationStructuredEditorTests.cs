@@ -62,10 +62,13 @@ public sealed class ConfigurationStructuredEditorTests
         setting.StructuredEntries[0].CollectionValues[1].ValueText = "Models";
 
         setting.StructuredEntries[0].AddCollectionValue();
-        setting.StructuredEntries[0].CollectionValues[2].ValueText = "DTOs";
-        setting.StructuredEntries[0].CollectionValues[2].MoveUpCommand.Execute(null);
-        setting.StructuredEntries[0].CollectionValues[2].ValueText.Should().Be("DTOs");
-        setting.StructuredEntries[0].CollectionValues[2].RemoveCommand.Execute(null);
+        var addedValue = setting.StructuredEntries[0].CollectionValues[2];
+        addedValue.ValueText = "DTOs";
+        addedValue.MoveUpCommand.Execute(null);
+
+        setting.StructuredEntries[0].CollectionValues[1].Should().BeSameAs(addedValue);
+        addedValue.ValueText.Should().Be("DTOs");
+        addedValue.RemoveCommand.Execute(null);
 
         setting.TryCreateNode(out var node, out var error).Should().BeTrue(error);
         node!.ToJsonString().Should().Be("{\"Domain\":[\"Core\",\"Models\"]}");

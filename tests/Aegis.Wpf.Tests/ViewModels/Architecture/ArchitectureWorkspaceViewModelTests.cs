@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Aegis.Wpf.Tests.ViewModels.Architecture;
 
+[Collection("WPF STA")]
 public sealed class ArchitectureWorkspaceViewModelTests
 {
     [Fact]

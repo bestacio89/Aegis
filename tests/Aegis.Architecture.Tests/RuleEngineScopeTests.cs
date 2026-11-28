@@ -1,8 +1,10 @@
+using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.RuleEngines;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
 using Aegis.Shared.Architecture.Models.Rules;
 using Aegis.Shared.Architecture.Enums;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -184,6 +186,41 @@ public sealed class RuleEngineScopeTests
         Assert.DoesNotContain(
             outcome.Evaluations,
             evaluation => evaluation.RuleId == "AEG-ARCH-R1");
+    }
+
+
+    [Fact]
+    public void Core_engine_components_are_scoped_per_analysis()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAegisCore();
+
+        var scopedServiceTypes = new[]
+        {
+            typeof(RuleEngine),
+            typeof(RuleEngineCore),
+            typeof(Aegis.Architecture.Scoring.RuleWeightingEngine),
+            typeof(Aegis.Architecture.Aggregation.CrossEvaluatorAggregator)
+        };
+
+        foreach (var serviceType in scopedServiceTypes)
+        {
+            var descriptor = services.LastOrDefault(
+                service => service.ServiceType == serviceType);
+
+            Assert.NotNull(descriptor);
+            Assert.Equal(ServiceLifetime.Scoped, descriptor!.Lifetime);
+        }
+
+        var evaluatorRegistrations = services
+            .Where(service => service.ServiceType == typeof(Aegis.Shared.Contracts.IEvaluator))
+            .ToArray();
+
+        Assert.NotEmpty(evaluatorRegistrations);
+        Assert.All(
+            evaluatorRegistrations,
+            descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
     }
 
 }

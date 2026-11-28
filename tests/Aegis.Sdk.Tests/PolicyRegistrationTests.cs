@@ -27,15 +27,17 @@ public sealed class PolicyRegistrationTests
         var services = new ServiceCollection();
         services.AddAegisPolicies(configuration);
 
-        using var provider = services.BuildServiceProvider();
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+        var scopedServices = scope.ServiceProvider;
 
-        var aggregatePolicy = provider
+        var aggregatePolicy = scopedServices
             .GetRequiredService<IOptions<AegisArchitecturePolicy>>()
             .Value;
-        var architecturePolicy = provider
+        var architecturePolicy = scopedServices
             .GetRequiredService<IOptions<ArchitecturePolicy>>()
             .Value;
-        var designPatternPolicy = provider
+        var designPatternPolicy = scopedServices
             .GetRequiredService<IOptions<DesignPatternPolicy>>()
             .Value;
 
@@ -79,8 +81,9 @@ public sealed class PolicyRegistrationTests
             var services = new ServiceCollection();
             services.AddAegisPolicies();
 
-            using var provider = services.BuildServiceProvider();
-            var policy = provider
+            using var provider = services.BuildServiceProvider(validateScopes: true);
+            using var scope = provider.CreateScope();
+            var policy = scope.ServiceProvider
                 .GetRequiredService<IOptions<AegisArchitecturePolicy>>()
                 .Value;
 
@@ -106,6 +109,53 @@ public sealed class PolicyRegistrationTests
                 Directory.Delete(configurationDirectory);
             }
         }
+    }
+
+
+    [Fact]
+    public void AddAegisPolicies_creates_one_snapshot_per_scope_and_reloads_between_scopes()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection()
+            .Build();
+        var state = new MutablePolicyState { MaxComplexity = 12 };
+
+        var services = new ServiceCollection();
+        services.AddAegisPolicies(configuration);
+        services.Configure<AegisArchitecturePolicy>(policy =>
+            policy.Complexity.MaxCyclomaticComplexity = state.MaxComplexity);
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+
+        using var firstScope = provider.CreateScope();
+        var firstServices = firstScope.ServiceProvider;
+        var firstPolicy = firstServices.GetRequiredService<AegisArchitecturePolicy>();
+
+        Assert.Same(firstPolicy, firstServices.GetRequiredService<IOptions<AegisArchitecturePolicy>>().Value);
+        Assert.Same(firstPolicy.Architecture, firstServices.GetRequiredService<ArchitecturePolicy>());
+        Assert.Same(firstPolicy.ApiConsistency, firstServices.GetRequiredService<ApiConsistencyPolicy>());
+        Assert.Equal(12, firstPolicy.Complexity.MaxCyclomaticComplexity);
+
+        state.MaxComplexity = 21;
+
+        var policyWithinExistingScope = firstServices.GetRequiredService<AegisArchitecturePolicy>();
+        Assert.Same(firstPolicy, policyWithinExistingScope);
+        Assert.Equal(12, policyWithinExistingScope.Complexity.MaxCyclomaticComplexity);
+
+        using var secondScope = provider.CreateScope();
+        var secondServices = secondScope.ServiceProvider;
+        var secondPolicy = secondServices.GetRequiredService<AegisArchitecturePolicy>();
+
+        Assert.NotSame(firstPolicy, secondPolicy);
+        Assert.Equal(21, secondPolicy.Complexity.MaxCyclomaticComplexity);
+        Assert.Same(secondPolicy, secondServices.GetRequiredService<IOptions<AegisArchitecturePolicy>>().Value);
+        Assert.Same(secondPolicy.Architecture, secondServices.GetRequiredService<ArchitecturePolicy>());
+        Assert.Same(secondPolicy.ApiConsistency, secondServices.GetRequiredService<ApiConsistencyPolicy>());
+    }
+
+    private sealed class MutablePolicyState
+    {
+        public int MaxComplexity { get; set; }
     }
 
 }

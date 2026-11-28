@@ -15,6 +15,7 @@ using Aegis.Shared.Contracts;
 using Aegis.Sdk.Contracts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Aegis.SDK.Extensions;
 
@@ -78,7 +79,32 @@ public static class PluginRegistrationExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         var policyConfiguration = BuildPolicyConfiguration(configuration);
+        services.AddSingleton<IConfigurationRoot>(policyConfiguration);
         RegisterPolicyOptions(services, policyConfiguration);
+
+        // Each analysis scope forces a synchronous read of the policy providers
+        // before the options monitor creates the scope's aggregate snapshot.
+        // The scoped options adapters below ensure every evaluator and the rule
+        // engine consume that exact same policy object for the entire analysis.
+        services.AddScoped<AegisArchitecturePolicy>(serviceProvider =>
+        {
+            serviceProvider.GetRequiredService<IConfigurationRoot>().Reload();
+            return serviceProvider
+                .GetRequiredService<IOptionsMonitor<AegisArchitecturePolicy>>()
+                .CurrentValue;
+        });
+        services.AddScoped<IOptions<AegisArchitecturePolicy>>(serviceProvider =>
+            Options.Create(serviceProvider.GetRequiredService<AegisArchitecturePolicy>()));
+
+        services.AddScoped<ArchitecturePolicy>(serviceProvider =>
+            serviceProvider.GetRequiredService<AegisArchitecturePolicy>().Architecture);
+        services.AddScoped<IOptions<ArchitecturePolicy>>(serviceProvider =>
+            Options.Create(serviceProvider.GetRequiredService<ArchitecturePolicy>()));
+
+        services.AddScoped<ApiConsistencyPolicy>(serviceProvider =>
+            serviceProvider.GetRequiredService<AegisArchitecturePolicy>().ApiConsistency);
+        services.AddScoped<IOptions<ApiConsistencyPolicy>>(serviceProvider =>
+            Options.Create(serviceProvider.GetRequiredService<ApiConsistencyPolicy>()));
 
         return services;
     }
@@ -134,7 +160,7 @@ public static class PluginRegistrationExtensions
         services.Configure<DesignPatternPolicy>(configuration.GetSection("Architecture:DesignPatterns"));
     }
 
-    private static IConfiguration BuildPolicyConfiguration(IConfiguration? overrides)
+    private static IConfigurationRoot BuildPolicyConfiguration(IConfiguration? overrides)
     {
         var configurationDirectory = ResolveConfigurationDirectory();
         var builder = new ConfigurationBuilder();

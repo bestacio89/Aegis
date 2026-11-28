@@ -11,13 +11,14 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aegis.Wpf.ViewModels;
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
-    private readonly AegisArchitectureAnalysisRunner _runner;
+    private readonly IServiceScopeFactory _scopeFactory;
 
     private readonly ArchitectureOverviewViewModel _architectureOverview;
     private readonly ArchitectureGraphViewOptions _architectureGraphOptions = new();
@@ -47,7 +48,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool _isSecurityNavigationExpanded = true;
 
     public MainViewModel(
-        AegisArchitectureAnalysisRunner runner,
+        IServiceScopeFactory scopeFactory,
         ArchitectureOverviewViewModel architectureOverview,
         SectionDashboardViewModel sectionDashboard,
         LayerDashboardViewModel layerDashboard,
@@ -56,7 +57,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SecurityWorkspaceViewModel securityWorkspace,
         ConfigurationWorkspaceViewModel configurationWorkspace)
     {
-        _runner = runner;
+        _scopeFactory = scopeFactory;
 
         _dependencyGraph = new DependencyGraphViewModel(_architectureGraphOptions);
         _systemLandscape = new SystemLandscapeViewModel(_architectureGraphOptions);
@@ -120,9 +121,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ShowReportVisualizationCommand =
             new RelayCommand(() => ShowArchitectureTab("Reports"));
 
-        foreach (var format in _runner.AvailableExportFormats)
+        using (var scope = _scopeFactory.CreateScope())
         {
-            ExportFormats.Add(format);
+            var runner = scope.ServiceProvider
+                .GetRequiredService<AegisArchitectureAnalysisRunner>();
+
+            foreach (var format in runner.AvailableExportFormats)
+            {
+                ExportFormats.Add(format);
+            }
         }
 
         // Start in the Architecture workspace.
@@ -351,7 +358,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
                     : $"{update.Stage}: {update.Detail}";
             });
 
-            var result = await _runner.RunSessionAsync(
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var runner = scope.ServiceProvider
+                .GetRequiredService<AegisArchitectureAnalysisRunner>();
+
+            var result = await runner.RunSessionAsync(
                 RepositoryPath,
                 policyPath: null,
                 progress: progress);
@@ -424,7 +435,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             Logs.Add($"[EXEC] Exporting report -> {dialog.FileName}");
 
-            await _runner.ExportReportAsync(
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var runner = scope.ServiceProvider
+                .GetRequiredService<AegisArchitectureAnalysisRunner>();
+
+            await runner.ExportReportAsync(
                 _currentReport,
                 _currentContext,
                 SelectedExportFormat,

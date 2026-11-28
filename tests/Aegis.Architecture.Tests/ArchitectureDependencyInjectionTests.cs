@@ -84,7 +84,7 @@ public sealed class ArchitectureDependencyInjectionTests
     }
 
     [Fact]
-    public void Core_engines_are_registered_as_singletons()
+    public void Core_engines_are_registered_as_scoped_per_analysis()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -92,9 +92,18 @@ public sealed class ArchitectureDependencyInjectionTests
 
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(RuleEngine)
-            && descriptor.Lifetime == ServiceLifetime.Singleton);
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(RuleEngineCore)
-            && descriptor.Lifetime == ServiceLifetime.Singleton);
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
+
+        var evaluatorRegistrations = services
+            .Where(descriptor => descriptor.ServiceType == typeof(IEvaluator))
+            .ToArray();
+
+        Assert.NotEmpty(evaluatorRegistrations);
+        Assert.All(
+            evaluatorRegistrations,
+            descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
     }
 }

@@ -184,6 +184,14 @@
         </Setter>
     </Style>
 
+    <!-- Security destination navigation -->
+    <Style x:Key="SecurityDestinationItemStyle"
+           TargetType="{x:Type ListBoxItem}"
+           BasedOn="{StaticResource ArchitectureDestinationItemStyle}">
+        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+        <Setter Property="AutomationProperties.HelpText" Value="Open this Security assessment destination." />
+    </Style>
+
     <!-- Configuration document navigation -->
     <Style x:Key="Configuration.DocumentItem" TargetType="{x:Type ListBoxItem}">
         <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />

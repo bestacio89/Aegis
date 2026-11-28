@@ -38,7 +38,7 @@ public sealed class NavigationConsistencyAccessibilityTests
         foreach (var styleKey in new[]
         {
             "ArchitectureDestinationItemStyle",
-            "Security.TabItem",
+            "SecurityDestinationItemStyle",
             "Configuration.DocumentItem"
         })
         {
@@ -84,18 +84,22 @@ public sealed class NavigationConsistencyAccessibilityTests
     }
 
     [Fact]
-    public void SecurityNavigation_RetainsTabSelectionAndAddsAccessibleContext()
+    public void SecurityWorkspace_UsesSelectedContentWithoutDuplicateDestinationNavigation()
     {
         var document = LoadApplicationXaml("Views/Security/SecurityWorkspaceView.xaml");
-        var tabControl = document.Descendants()
-            .Single(element => element.Name.LocalName == "TabControl");
 
-        ((string?)tabControl.Attribute("ItemsSource")).Should().Be("{Binding Tabs}");
-        ((string?)tabControl.Attribute("SelectedItem")).Should().Be("{Binding SelectedTab, Mode=TwoWay}");
-        ((string?)tabControl.Attribute("ItemContainerStyle")).Should().Be("{StaticResource Security.TabItem}");
-        GetAttribute(tabControl, "AutomationProperties.Name")
-            .Should().Be("Security assessment sections");
-        GetAttribute(tabControl, "AutomationProperties.HelpText")
+        document.Descendants()
+            .Where(element => element.Name.LocalName is "TabControl" or "ListBox")
+            .Should()
+            .BeEmpty("Security destinations are owned by the application sidebar");
+
+        var content = document.Descendants()
+            .Single(element => element.Name.LocalName == "ContentControl"
+                && (string?)element.Attribute("Content") == "{Binding ActiveContent}");
+
+        GetAttribute(content, "AutomationProperties.Name")
+            .Should().Be("Selected Security assessment content");
+        GetAttribute(content, "AutomationProperties.HelpText")
             .Should().NotBeNullOrWhiteSpace();
     }
 

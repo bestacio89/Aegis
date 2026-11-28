@@ -97,45 +97,16 @@
             </Grid>
         </Border>
 
-        <!-- TAB NAVIGATION AND CONTENT -->
+        <!-- Active destination content; navigation is owned by the application sidebar. -->
         <Border Grid.Row="1"
                 Style="{StaticResource Card.Structural}"
-                Padding="0">
-
-            <TabControl ItemsSource="{Binding Tabs}"
-                        SelectedItem="{Binding SelectedTab, Mode=TwoWay}"
-                        ItemContainerStyle="{StaticResource Security.TabItem}"
-                        AutomationProperties.Name="Security assessment sections"
-                        AutomationProperties.HelpText="Select Overview, Domains, Findings, or Live security assessment."
-                        Background="{StaticResource Brush.Ink}"
-                        Foreground="{StaticResource Brush.TextPrimary}"
-                        BorderThickness="0"
-                        Padding="0">
-
-                <TabControl.ItemTemplate>
-                    <DataTemplate DataType="{x:Type vm:SecurityTab}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Glyph}"
-                                       FontFamily="Segoe MDL2 Assets"
-                                       FontSize="14"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,8,0"/>
-
-                            <TextBlock Text="{Binding Name}"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </DataTemplate>
-                </TabControl.ItemTemplate>
-
-                <TabControl.ContentTemplate>
-                    <DataTemplate DataType="{x:Type vm:SecurityTab}">
-                        <ContentControl Content="{Binding ViewModel}"
-                                        HorizontalContentAlignment="Stretch"
-                                        VerticalContentAlignment="Stretch"/>
-                    </DataTemplate>
-                </TabControl.ContentTemplate>
-
-            </TabControl>
+                Padding="14">
+            <ContentControl
+                Content="{Binding ActiveContent}"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch"
+                AutomationProperties.Name="Selected Security assessment content"
+                AutomationProperties.HelpText="Displays the currently selected Security destination." />
         </Border>
     </Grid>
 </UserControl>

@@ -172,7 +172,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             }
 
-            if (_architectureWorkspace.SelectTab(value))
+            if (_architectureWorkspace.SelectTabByIdentity(value))
             {
                 ShowArchitectureWorkspace();
             }

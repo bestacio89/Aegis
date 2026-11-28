@@ -10,14 +10,14 @@ namespace Aegis.Wpf.Tests.ViewModels.Architecture;
 public sealed class ArchitectureWorkspaceViewModelTests
 {
     [Fact]
-    public void SelectTab_SelectsTheOwningSectionAndActivatesTheRequestedView()
+    public void SelectTabByIdentity_SelectsTheOwningSectionAndActivatesTheRequestedView()
     {
         RunOnSta(() =>
         {
             var workspace = CreateWorkspace();
             var requestedTab = workspace.Tabs.Single(tab => tab.Name == "Unprojected Evidence");
 
-            workspace.SelectTab(requestedTab).Should().BeTrue();
+            workspace.SelectTabByIdentity(requestedTab).Should().BeTrue();
 
             workspace.SelectedSection!.Name.Should().Be("Dependencies");
             workspace.SelectedTab.Should().BeSameAs(requestedTab);
@@ -26,7 +26,7 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
-    public void SelectTab_PreservesTheLastSelectedViewForEachSection()
+    public void SelectTabByIdentity_PreservesTheLastSelectedViewForEachSection()
     {
         RunOnSta(() =>
         {
@@ -35,8 +35,8 @@ public sealed class ArchitectureWorkspaceViewModelTests
             var relationshipLedger = dependencies.Tabs.Single(tab => tab.Name == "Relationship Ledger");
             var findings = workspace.Tabs.Single(tab => tab.Name == "Findings");
 
-            workspace.SelectTab(relationshipLedger).Should().BeTrue();
-            workspace.SelectTab(findings).Should().BeTrue();
+            workspace.SelectTabByIdentity(relationshipLedger).Should().BeTrue();
+            workspace.SelectTabByIdentity(findings).Should().BeTrue();
 
             workspace.SelectedSection = dependencies;
 
@@ -46,7 +46,7 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
-    public void SelectTab_RejectsViewsOutsideTheWorkspaceWithoutChangingSelection()
+    public void SelectTabByIdentity_RejectsViewsOutsideTheWorkspaceWithoutChangingSelection()
     {
         RunOnSta(() =>
         {
@@ -55,7 +55,7 @@ public sealed class ArchitectureWorkspaceViewModelTests
             var selectedTab = workspace.SelectedTab;
             var unknownTab = new ArchitectureTab("Unknown", "?", new object());
 
-            workspace.SelectTab(unknownTab).Should().BeFalse();
+            workspace.SelectTabByIdentity(unknownTab).Should().BeFalse();
 
             workspace.SelectedSection.Should().BeSameAs(selectedSection);
             workspace.SelectedTab.Should().BeSameAs(selectedTab);
@@ -73,6 +73,16 @@ public sealed class ArchitectureWorkspaceViewModelTests
             workspace.Tabs.Should().HaveCount(10);
             workspace.Tabs.Select(tab => tab.Name).Should().OnlyHaveUniqueItems();
         });
+    }
+
+    [Fact]
+    public void SelectTabByIdentity_RejectsNullTabReferences()
+    {
+        var workspace = CreateWorkspace();
+
+        Action act = () => workspace.SelectTabByIdentity(null!);
+
+        act.Should().Throw<ArgumentNullException>();
     }
 
     private static ArchitectureWorkspaceViewModel CreateWorkspace()

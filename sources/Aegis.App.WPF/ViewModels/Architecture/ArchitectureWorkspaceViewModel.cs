@@ -159,7 +159,7 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
     /// Selects a view by its identity and activates the section that owns it.
     /// Views outside this workspace are ignored.
     /// </summary>
-    public bool SelectTab(ArchitectureTab tab)
+    public bool SelectTabByIdentity(ArchitectureTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
 
@@ -204,7 +204,7 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
                 continue;
             }
 
-            SelectTab(tab);
+            SelectTabByIdentity(tab);
             return;
         }
     }

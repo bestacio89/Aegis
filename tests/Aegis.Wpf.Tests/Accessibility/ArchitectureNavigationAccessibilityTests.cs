@@ -53,7 +53,8 @@ public sealed class ArchitectureNavigationAccessibilityTests
             .Should()
             .Contain(new[] { "{Binding Glyph}", "{Binding Name}" });
 
-        var itemStyle = document.Descendants()
+        var navigationResources = LoadApplicationXaml("Themes/Navigation.xaml");
+        var itemStyle = navigationResources.Descendants()
             .Single(element => element.Name.LocalName == "Style"
                 && (string?)element.Attribute(XamlNamespace + "Key") == "ArchitectureDestinationItemStyle");
 

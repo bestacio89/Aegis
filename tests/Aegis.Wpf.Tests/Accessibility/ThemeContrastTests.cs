@@ -135,11 +135,6 @@ public sealed class ThemeContrastTests
 
     private static ResourceDictionary LoadTheme()
     {
-        _ = Application.Current ?? new Application
-        {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown
-        };
-
         return new ResourceDictionary
         {
             Source = new Uri(

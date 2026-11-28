@@ -96,6 +96,14 @@ public sealed class ArchitectureNavigationAccessibilityTests
 
             var expectedSurface = (Color)view.FindResource("Color.PanelElevated");
             var expectedText = (Color)view.FindResource("Color.TextPrimary");
+            selector.Style.Should().NotBeNull(
+                "the closed selector must resolve its system brushes through the control style");
+            var styleResources = selector.Style!.Resources;
+
+            styleResources.Contains(SystemColors.ControlBrushKey).Should().BeTrue();
+            styleResources.Contains(SystemColors.ControlTextBrushKey).Should().BeTrue();
+            styleResources.Contains(SystemColors.WindowBrushKey).Should().BeTrue();
+            styleResources.Contains(SystemColors.WindowTextBrushKey).Should().BeTrue();
 
             GetSystemBrushColor(selector, SystemColors.ControlBrushKey).Should().Be(expectedSurface);
             GetSystemBrushColor(selector, SystemColors.WindowBrushKey).Should().Be(expectedSurface);

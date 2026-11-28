@@ -201,21 +201,25 @@
                     IsTextSearchEnabled="True"
                     AutomationProperties.Name="Architecture view"
                     AutomationProperties.HelpText="Choose a view within the selected architecture section.">
-                    <ComboBox.Resources>
-                        <!-- The default WPF template uses system brushes for its closed face and inner toggle button. -->
-                        <SolidColorBrush
-                            x:Key="{x:Static SystemColors.ControlBrushKey}"
-                            Color="{StaticResource Color.PanelElevated}" />
-                        <SolidColorBrush
-                            x:Key="{x:Static SystemColors.ControlTextBrushKey}"
-                            Color="{StaticResource Color.TextPrimary}" />
-                        <SolidColorBrush
-                            x:Key="{x:Static SystemColors.WindowBrushKey}"
-                            Color="{StaticResource Color.PanelElevated}" />
-                        <SolidColorBrush
-                            x:Key="{x:Static SystemColors.WindowTextBrushKey}"
-                            Color="{StaticResource Color.TextPrimary}" />
-                    </ComboBox.Resources>
+                    <ComboBox.Style>
+                        <Style TargetType="{x:Type ComboBox}">
+                            <Style.Resources>
+                                <!-- The default WPF template resolves its closed face through system brush resources. -->
+                                <SolidColorBrush
+                                    x:Key="{x:Static SystemColors.ControlBrushKey}"
+                                    Color="{StaticResource Color.PanelElevated}" />
+                                <SolidColorBrush
+                                    x:Key="{x:Static SystemColors.ControlTextBrushKey}"
+                                    Color="{StaticResource Color.TextPrimary}" />
+                                <SolidColorBrush
+                                    x:Key="{x:Static SystemColors.WindowBrushKey}"
+                                    Color="{StaticResource Color.PanelElevated}" />
+                                <SolidColorBrush
+                                    x:Key="{x:Static SystemColors.WindowTextBrushKey}"
+                                    Color="{StaticResource Color.TextPrimary}" />
+                            </Style.Resources>
+                        </Style>
+                    </ComboBox.Style>
                     <ComboBox.ItemContainerStyle>
                         <Style TargetType="{x:Type ComboBoxItem}">
                             <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />

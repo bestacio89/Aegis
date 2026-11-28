@@ -349,7 +349,6 @@
                                             <StackPanel Grid.Column="1">
                                                 <TextBox
                                                     Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                    Style="{StaticResource ConfigEditorTextBox}"
                                                     ToolTip="Edit this value. Numeric values must fit the declared policy-model type. Structured values must remain valid JSON.">
                                                     <TextBox.Style>
                                                         <Style TargetType="TextBox" BasedOn="{StaticResource ConfigEditorTextBox}">

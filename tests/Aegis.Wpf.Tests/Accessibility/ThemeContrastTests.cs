@@ -138,8 +138,8 @@ public sealed class ThemeContrastTests
         return new ResourceDictionary
         {
             Source = new Uri(
-                "pack://application:,,,/Aegis.Wpf;component/Themes/Aegistheme.xaml",
-                UriKind.Absolute)
+                "/Aegis.Wpf;component/Themes/Aegistheme.xaml",
+                UriKind.Relative)
         };
     }
 

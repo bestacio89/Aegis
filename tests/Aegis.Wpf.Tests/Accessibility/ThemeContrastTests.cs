@@ -1,5 +1,7 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Markup;
 using System.Windows.Media;
 using FluentAssertions;
 using Xunit;
@@ -135,12 +137,15 @@ public sealed class ThemeContrastTests
 
     private static ResourceDictionary LoadTheme()
     {
-        return new ResourceDictionary
-        {
-            Source = new Uri(
-                "/Aegis.Wpf;component/Themes/Aegistheme.xaml",
-                UriKind.Relative)
-        };
+        var themePath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Themes",
+            "Aegistheme.xaml");
+
+        using var themeStream = File.OpenRead(themePath);
+
+        return (ResourceDictionary)XamlReader.Load(themeStream);
     }
 
     private static Color GetColor(ResourceDictionary dictionary, string key) =>

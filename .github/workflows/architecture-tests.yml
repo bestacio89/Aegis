@@ -22,6 +22,7 @@ concurrency:
 jobs:
   non-wpf-quality-gates:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: checkout
         uses: actions/checkout@v4
@@ -41,21 +42,35 @@ jobs:
 
       - name: run all non-WPF test projects
         shell: pwsh
+        timeout-minutes: 16
         env:
           AEGIS_JAVA_WORKER_PACKAGE: ${{ github.workspace }}/artifacts/java-worker-package/Java
         run: |
-          $projects = Get-ChildItem tests -Recurse -Filter *.csproj | Sort-Object FullName
+          $projects = Get-ChildItem tests -Recurse -Filter *.csproj |
+            Where-Object { $_.Name -ne 'Aegis.Wpf.Tests.csproj' } |
+            Sort-Object FullName
+
           if (-not $projects) {
-            throw "No test projects were discovered under tests/."
+            throw "No non-WPF test projects were discovered under tests/."
           }
 
+          $resultsRoot = Join-Path $PWD 'artifacts/test-results'
+          New-Item -ItemType Directory -Path $resultsRoot -Force | Out-Null
+
           foreach ($project in $projects) {
+            $projectResults = Join-Path $resultsRoot $project.BaseName
+            New-Item -ItemType Directory -Path $projectResults -Force | Out-Null
+
             Write-Host "::group::Testing $($project.FullName)"
-            dotnet test $project.FullName --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=$($project.BaseName).trx" --collect "XPlat Code Coverage"
-            if ($LASTEXITCODE -ne 0) {
-              throw "Tests failed for $($project.FullName)."
+            try {
+              dotnet test $project.FullName --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=$($project.BaseName).trx" --results-directory $projectResults --collect "XPlat Code Coverage" --blame-hang-timeout 14m --blame-hang-dump-type mini --diag (Join-Path $projectResults 'vstest-diag.log')
+              if ($LASTEXITCODE -ne 0) {
+                throw "Tests failed or exceeded the hang threshold for $($project.FullName). Exit code: $LASTEXITCODE"
+              }
             }
-            Write-Host "::endgroup::"
+            finally {
+              Write-Host "::endgroup::"
+            }
           }
 
       - name: build all non-WPF production projects
@@ -82,12 +97,10 @@ jobs:
         shell: pwsh
         run: dotnet build benchmarks/Aegis.Architecture.Benchmarks/Aegis.Architecture.Benchmarks.csproj --configuration Release
 
-      - name: upload test and coverage results
+      - name: upload test, coverage, and diagnostic results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: non-wpf-test-results
-          path: |
-            tests/**/TestResults/**/*.trx
-            tests/**/TestResults/**/coverage.cobertura.xml
+          path: artifacts/test-results/**
           if-no-files-found: warn

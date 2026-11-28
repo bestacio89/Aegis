@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Aegis.Wpf.Tests;
 
+[Collection("WPF STA")]
 public sealed class DependencyGraphViewModelTests
 {
     [Fact]

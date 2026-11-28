@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Aegis.Wpf.Tests.Accessibility;
 
+[Collection("WPF STA")]
 public sealed class SystemLandscapeAutomationTests
 {
     [Fact]

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Aegis.Wpf.Tests.Accessibility;
 
+[Collection("WPF STA")]
 public sealed class ThemeContrastTests
 {
     private static readonly string[] SurfaceKeys =

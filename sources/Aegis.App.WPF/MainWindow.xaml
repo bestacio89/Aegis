@@ -242,12 +242,97 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
-                        <Button
-                            Content="Security"
-                            Command="{Binding ShowSecurityWorkspaceCommand}"
-                            Style="{StaticResource NavigationButton.Security}"
-                            AutomationProperties.Name="Security workspace"
-                            AutomationProperties.HelpText="Open the Security workspace." />
+                        <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button
+                                x:Name="SecurityWorkspaceButton"
+                                Grid.Column="0"
+                                Content="Security"
+                                Command="{Binding ShowSecurityWorkspaceCommand}"
+                                Style="{StaticResource NavigationButton.Security}"
+                                AutomationProperties.Name="Security workspace"
+                                AutomationProperties.HelpText="Open the Security workspace."
+                                Margin="0" />
+
+                            <ToggleButton
+                                x:Name="SecurityNavigationToggle"
+                                Grid.Column="1"
+                                IsChecked="{Binding IsSecurityNavigationExpanded, Mode=TwoWay}"
+                                Style="{StaticResource ArchitectureNavigationToggleStyle}"
+                                AutomationProperties.Name="Toggle Security destinations"
+                                AutomationProperties.HelpText="Expand or collapse the Security destination list.">
+                                <TextBlock
+                                    FontSize="16"
+                                    FontWeight="SemiBold"
+                                    TextAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Text" Value="⌄" />
+                                            <Style.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"
+                                                    Value="False">
+                                                    <Setter Property="Text" Value="›" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </ToggleButton>
+                        </Grid>
+
+                        <ListBox
+                            x:Name="SecurityDestinations"
+                            ItemsSource="{Binding SecurityTabs}"
+                            SelectedItem="{Binding SelectedSecurityTab, Mode=TwoWay}"
+                            ItemContainerStyle="{StaticResource SecurityDestinationItemStyle}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Margin="18,0,0,8"
+                            MaxHeight="240"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                            ScrollViewer.CanContentScroll="True"
+                            VirtualizingPanel.IsVirtualizing="True"
+                            VirtualizingPanel.VirtualizationMode="Recycling"
+                            KeyboardNavigation.TabNavigation="Once"
+                            AutomationProperties.Name="Security destinations"
+                            AutomationProperties.HelpText="Select Overview, Domains, Findings, or Live probing.">
+                            <ListBox.Style>
+                                <Style TargetType="{x:Type ListBox}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding IsSecurityNavigationExpanded}"
+                                            Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.Style>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="{Binding Glyph}"
+                                            Width="20"
+                                            Margin="0,0,8,0"
+                                            FontSize="14"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            Text="{Binding Name}"
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
 
                         <Button
                             Content="Configuration"

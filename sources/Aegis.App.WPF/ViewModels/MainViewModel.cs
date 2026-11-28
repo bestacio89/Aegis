@@ -44,6 +44,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private string? _selectedWorkspace;
     private string _selectedExportFormat = "pdf";
     private bool _isArchitectureNavigationExpanded = true;
+    private bool _isSecurityNavigationExpanded = true;
 
     public MainViewModel(
         AegisArchitectureAnalysisRunner runner,
@@ -82,6 +83,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _findingsLedger,
             _reportVisualization);
         _architectureWorkspace.PropertyChanged += HandleArchitectureWorkspacePropertyChanged;
+        _securityWorkspace.PropertyChanged += HandleSecurityWorkspacePropertyChanged;
 
         SelectRepositoryCommand =
             new RelayCommand(ExecuteSelectRepository);
@@ -99,8 +101,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             new RelayCommand(ShowArchitectureWorkspace);
 
         ShowSecurityWorkspaceCommand =
-            new RelayCommand(() =>
-                ShowWorkspace(_securityWorkspace, "Security"));
+            new RelayCommand(ShowSecurityWorkspace);
 
         ShowConfigurationWorkspaceCommand =
             new RelayCommand(() =>
@@ -185,6 +186,34 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set => SetField(ref _isArchitectureNavigationExpanded, value);
     }
 
+    public ObservableCollection<SecurityTab> SecurityTabs => _securityWorkspace.Tabs;
+
+    public SecurityTab? SelectedSecurityTab
+    {
+        get => _securityWorkspace.SelectedTab;
+        set
+        {
+            if (value is null || ReferenceEquals(_securityWorkspace.SelectedTab, value))
+            {
+                return;
+            }
+
+            if (!_securityWorkspace.Tabs.Contains(value))
+            {
+                return;
+            }
+
+            _securityWorkspace.SelectedTab = value;
+            ShowSecurityWorkspace();
+        }
+    }
+
+    public bool IsSecurityNavigationExpanded
+    {
+        get => _isSecurityNavigationExpanded;
+        set => SetField(ref _isSecurityNavigationExpanded, value);
+    }
+
     public string SelectedExportFormat
     {
         get => _selectedExportFormat;
@@ -230,9 +259,26 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    private void HandleSecurityWorkspacePropertyChanged(
+        object? sender,
+        PropertyChangedEventArgs eventArgs)
+    {
+        if (eventArgs.PropertyName == nameof(SecurityWorkspaceViewModel.SelectedTab))
+        {
+            PropertyChanged?.Invoke(
+                this,
+                new PropertyChangedEventArgs(nameof(SelectedSecurityTab)));
+        }
+    }
+
     private void ShowArchitectureWorkspace()
     {
         ShowWorkspace(_architectureWorkspace, "Architecture");
+    }
+
+    private void ShowSecurityWorkspace()
+    {
+        ShowWorkspace(_securityWorkspace, "Security");
     }
 
     private void ShowArchitectureTab(string tabName)

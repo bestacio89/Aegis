@@ -210,12 +210,6 @@
                             x:Key="{x:Static SystemColors.ControlTextBrushKey}"
                             Color="{StaticResource Color.TextPrimary}" />
                         <SolidColorBrush
-                            x:Key="{x:Static SystemColors.ButtonFaceBrushKey}"
-                            Color="{StaticResource Color.PanelElevated}" />
-                        <SolidColorBrush
-                            x:Key="{x:Static SystemColors.ButtonTextBrushKey}"
-                            Color="{StaticResource Color.TextPrimary}" />
-                        <SolidColorBrush
                             x:Key="{x:Static SystemColors.WindowBrushKey}"
                             Color="{StaticResource Color.PanelElevated}" />
                         <SolidColorBrush

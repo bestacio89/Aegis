@@ -47,6 +47,20 @@ public sealed class ArchitectureNavigationAccessibilityTests
             selector.IsTabStop.Should().BeTrue();
             selector.ItemContainerStyle.Should().NotBeNull();
 
+            var textTemplate = selector.ItemTemplate.Should().NotBeNull().Subject;
+            var templateRoot = textTemplate.LoadContent().Should().BeOfType<StackPanel>().Subject;
+            var templateText = templateRoot.Children
+                .OfType<TextBlock>()
+                .Should()
+                .HaveCount(2)
+                .Subject;
+
+            var expectedForeground = (Brush)view.FindResource("Brush.TextPrimary");
+            templateText.Should().OnlyContain(textBlock =>
+                ReferenceEquals(
+                    textBlock.ReadLocalValue(TextElement.ForegroundProperty),
+                    expectedForeground));
+
             AutomationProperties.GetName(selector).Should().Be("Architecture view");
             AutomationProperties.GetHelpText(selector).Should().NotBeNullOrWhiteSpace();
 

@@ -188,4 +188,39 @@ public sealed class RuleEngineScopeTests
             evaluation => evaluation.RuleId == "AEG-ARCH-R1");
     }
 
+
+    [Fact]
+    public void Core_engine_components_are_scoped_per_analysis()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAegisCore();
+
+        var scopedServiceTypes = new[]
+        {
+            typeof(RuleEngine),
+            typeof(RuleEngineCore),
+            typeof(Aegis.Architecture.Scoring.RuleWeightingEngine),
+            typeof(Aegis.Architecture.Aggregation.CrossEvaluatorAggregator)
+        };
+
+        foreach (var serviceType in scopedServiceTypes)
+        {
+            var descriptor = services.LastOrDefault(
+                service => service.ServiceType == serviceType);
+
+            Assert.NotNull(descriptor);
+            Assert.Equal(ServiceLifetime.Scoped, descriptor!.Lifetime);
+        }
+
+        var evaluatorRegistrations = services
+            .Where(service => service.ServiceType == typeof(Aegis.Shared.Contracts.IEvaluator))
+            .ToArray();
+
+        Assert.NotEmpty(evaluatorRegistrations);
+        Assert.All(
+            evaluatorRegistrations,
+            descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
+    }
+
 }

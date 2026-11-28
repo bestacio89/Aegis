@@ -36,183 +36,6 @@
             <configurationViews:ConfigurationWorkspaceView />
         </DataTemplate>
 
-        <!-- Navigation -->
-
-        <Style
-            x:Key="NavigationButtonStyle"
-            TargetType="{x:Type Button}">
-
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="16,12" />
-            <Setter Property="Margin" Value="0,3" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border
-                            x:Name="NavigationSurface"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent"
-                            BorderThickness="2,0,0,0"
-                            CornerRadius="5"
-                            Padding="{TemplateBinding Padding}">
-                            <ContentPresenter
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="NavigationSurface" Property="Background"
-                                        Value="{StaticResource Brush.PanelElevated}" />
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="NavigationSurface" Property="Background"
-                                        Value="{StaticResource Brush.SelectionHighlight}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextDisabled}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="NavigationButton.Architecture"
-               TargetType="{x:Type Button}"
-               BasedOn="{StaticResource NavigationButtonStyle}">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding SelectedWorkspace}" Value="Architecture">
-                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
-                    <Setter Property="Foreground" Value="{StaticResource Brush.AccentStructural}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="NavigationButton.Security"
-               TargetType="{x:Type Button}"
-               BasedOn="{StaticResource NavigationButtonStyle}">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding SelectedWorkspace}" Value="Security">
-                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
-                    <Setter Property="Foreground" Value="{StaticResource Brush.AccentStructural}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="NavigationButton.Configuration"
-               TargetType="{x:Type Button}"
-               BasedOn="{StaticResource NavigationButtonStyle}">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding SelectedWorkspace}" Value="Configuration">
-                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
-                    <Setter Property="Foreground" Value="{StaticResource Brush.AccentStructural}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="ArchitectureDestinationItemStyle" TargetType="{x:Type ListBoxItem}">
-            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Padding" Value="12,8" />
-            <Setter Property="Margin" Value="0,1" />
-            <Setter Property="MinHeight" Value="36" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-            <Setter Property="AutomationProperties.HelpText" Value="Open this architecture destination." />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ListBoxItem}">
-                        <Border
-                            x:Name="DestinationSurface"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent"
-                            BorderThickness="2,0,0,0"
-                            CornerRadius="4"
-                            Padding="{TemplateBinding Padding}">
-                            <ContentPresenter
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="DestinationSurface" Property="Background"
-                                        Value="{StaticResource Brush.SelectionSelected}" />
-                                <Setter TargetName="DestinationSurface" Property="BorderBrush"
-                                        Value="{StaticResource Brush.AccentStructural}" />
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="DestinationSurface" Property="Background"
-                                        Value="{StaticResource Brush.PanelElevated}" />
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="DestinationSurface" Property="BorderBrush"
-                                        Value="{StaticResource Brush.FocusRing}" />
-                                <Setter TargetName="DestinationSurface" Property="BorderThickness" Value="2" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextDisabled}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="ArchitectureNavigationToggleStyle" TargetType="{x:Type ToggleButton}">
-            <Setter Property="Width" Value="40" />
-            <Setter Property="MinHeight" Value="40" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ToggleButton}">
-                        <Border
-                            x:Name="ToggleSurface"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent"
-                            BorderThickness="1"
-                            CornerRadius="5">
-                            <ContentPresenter
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ToggleSurface" Property="Background"
-                                        Value="{StaticResource Brush.PanelElevated}" />
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="ToggleSurface" Property="Background"
-                                        Value="{StaticResource Brush.SelectionHighlight}" />
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="ToggleSurface" Property="BorderBrush"
-                                        Value="{StaticResource Brush.FocusRing}" />
-                                <Setter TargetName="ToggleSurface" Property="BorderThickness" Value="2" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextDisabled}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- Workspace actions -->
 
         <Style
@@ -339,6 +162,8 @@
                                 Content="Architecture"
                                 Command="{Binding ShowArchitectureWorkspaceCommand}"
                                 Style="{StaticResource NavigationButton.Architecture}"
+                                AutomationProperties.Name="Architecture workspace"
+                                AutomationProperties.HelpText="Open the Architecture workspace."
                                 Margin="0" />
 
                             <ToggleButton
@@ -420,12 +245,16 @@
                         <Button
                             Content="Security"
                             Command="{Binding ShowSecurityWorkspaceCommand}"
-                            Style="{StaticResource NavigationButton.Security}" />
+                            Style="{StaticResource NavigationButton.Security}"
+                            AutomationProperties.Name="Security workspace"
+                            AutomationProperties.HelpText="Open the Security workspace." />
 
                         <Button
                             Content="Configuration"
                             Command="{Binding ShowConfigurationWorkspaceCommand}"
-                            Style="{StaticResource NavigationButton.Configuration}" />
+                            Style="{StaticResource NavigationButton.Configuration}"
+                            AutomationProperties.Name="Configuration workspace"
+                            AutomationProperties.HelpText="Open the Configuration workspace." />
 
                     </StackPanel>
                 </ScrollViewer>

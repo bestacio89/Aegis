@@ -21,7 +21,7 @@ public sealed class WpfXamlAccessibilityBaselineTests
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
 
-        files.Should().HaveCount(20, "the baseline covers every application XAML file present at W0");
+        files.Should().HaveCount(21, "the baseline covers every application XAML file including the shared navigation resource dictionary");
 
         var documents = files
             .Select(path => new XamlDocument(path, XDocument.Load(path)))

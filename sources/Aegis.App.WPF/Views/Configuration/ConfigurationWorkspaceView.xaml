@@ -163,58 +163,13 @@
                     <ListBox
                         ItemsSource="{Binding Documents}"
                         SelectedItem="{Binding SelectedDocument, Mode=TwoWay}"
+                        ItemContainerStyle="{StaticResource Configuration.DocumentItem}"
+                        AutomationProperties.Name="Configuration policy documents"
+                        AutomationProperties.HelpText="Select a policy document to inspect and edit its settings."
                         Background="Transparent"
                         BorderThickness="0"
                         Foreground="{StaticResource Brush.TextPrimary}"
                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="8" />
-                                <Setter Property="Margin" Value="0,0,0,4" />
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Background" Value="Transparent" />
-                                <Setter Property="BorderThickness" Value="0" />
-
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border
-                                                x:Name="ItemBorder"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="{StaticResource Brush.Line}"
-                                                BorderThickness="1"
-                                                CornerRadius="3"
-                                                Padding="{TemplateBinding Padding}">
-
-                                                <ContentPresenter />
-                                            </Border>
-
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter
-                                                        TargetName="ItemBorder"
-                                                        Property="Background"
-                                                        Value="{StaticResource Brush.PanelElevated}" />
-
-                                                    <Setter
-                                                        TargetName="ItemBorder"
-                                                        Property="BorderBrush"
-                                                        Value="{StaticResource Brush.AccentStructural}" />
-                                                </Trigger>
-
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter
-                                                        TargetName="ItemBorder"
-                                                        Property="Opacity"
-                                                        Value="0.9" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
 
                         <ListBox.ItemTemplate>
                             <DataTemplate>

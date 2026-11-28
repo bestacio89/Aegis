@@ -269,7 +269,7 @@
                         Margin="0,0,0,10">
 
                         <TextBlock
-                            Text="Boolean and numeric values are type-checked. Arrays and dictionaries are edited as JSON and must retain their original JSON shape."
+                            Text="Boolean, numeric, and enumeration settings use controls derived from their policy-model types. Arrays and dictionaries remain structured JSON editors."
                             FontSize="11"
                             Foreground="{StaticResource Brush.TextMuted}"
                             TextWrapping="Wrap" />
@@ -349,8 +349,65 @@
                                             <StackPanel Grid.Column="1">
                                                 <TextBox
                                                     Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                    Style="{StaticResource ConfigEditorTextBox}"
-                                                    ToolTip="Edit this value. Structured values must remain valid JSON." />
+                                                    ToolTip="Edit this value. Numeric values must fit the declared policy-model type. Structured values must remain valid JSON.">
+                                                    <TextBox.Style>
+                                                        <Style TargetType="TextBox" BasedOn="{StaticResource ConfigEditorTextBox}">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsBoolean}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBox.Style>
+                                                </TextBox>
+
+                                                <CheckBox
+                                                    Content="Enabled"
+                                                    IsChecked="{Binding BooleanValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    Foreground="{StaticResource Brush.TextPrimary}"
+                                                    FontWeight="SemiBold"
+                                                    MinHeight="34"
+                                                    VerticalContentAlignment="Center"
+                                                    AutomationProperties.Name="{Binding Name}"
+                                                    AutomationProperties.HelpText="{Binding Description}">
+                                                    <CheckBox.Style>
+                                                        <Style TargetType="CheckBox">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Setter Property="Margin" Value="2,0,0,0" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsBoolean}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </CheckBox.Style>
+                                                </CheckBox>
+
+                                                <ComboBox
+                                                    ItemsSource="{Binding EnumOptions}"
+                                                    SelectedItem="{Binding EnumValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    MinHeight="34"
+                                                    Padding="8,5"
+                                                    Background="{StaticResource Brush.Ink}"
+                                                    Foreground="{StaticResource Brush.TextPrimary}"
+                                                    BorderBrush="{StaticResource Brush.Line}"
+                                                    AutomationProperties.Name="{Binding Name}"
+                                                    AutomationProperties.HelpText="{Binding Description}">
+                                                    <ComboBox.Style>
+                                                        <Style TargetType="ComboBox">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsEnumeration}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ComboBox.Style>
+                                                </ComboBox>
 
                                                 <TextBlock
                                                     Text="{Binding Error}"

@@ -132,7 +132,7 @@ public sealed class ConfigurationWorkspaceViewModel : INotifyPropertyChanged
             }
 
             StatusKind = "Success";
-            StatusMessage = $"Saved {dirtyDocuments.Length} policy file(s). The policy configuration providers monitor these files for changes; already-created analysis objects may need to be recreated before they use updated values.";
+            StatusMessage = $"Saved {dirtyDocuments.Length} policy file(s). Updated policies are captured by the next analysis; analyses already in progress retain their original policy snapshot.";
             NotifySummaryProperties();
         }
         catch (Exception ex)

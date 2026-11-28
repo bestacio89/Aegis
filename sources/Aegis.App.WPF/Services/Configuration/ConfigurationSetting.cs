@@ -1,10 +1,10 @@
 using System;
 using System.ComponentModel;
-using System.Text.Json.Serialization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Aegis.Wpf.Services.Configuration;
 
@@ -16,6 +16,15 @@ public enum ConfigurationValueKind
     Object,
     Array,
     Null
+}
+
+public enum ConfigurationEditorKind
+{
+    Text,
+    Boolean,
+    Number,
+    Enumeration,
+    Structured
 }
 
 public sealed class ConfigurationSetting : INotifyPropertyChanged
@@ -48,6 +57,22 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         _expectedType = expectedType;
         Name = pathSegments.LastOrDefault() ?? string.Empty;
         PathDisplay = string.Join("  /  ", pathSegments.Take(Math.Max(0, pathSegments.Length - 1)));
+
+        var effectiveType = Nullable.GetUnderlyingType(expectedType ?? typeof(string)) ?? expectedType;
+        EditorKind = valueKind is ConfigurationValueKind.Object or ConfigurationValueKind.Array
+            ? ConfigurationEditorKind.Structured
+            : effectiveType?.IsEnum == true
+                ? ConfigurationEditorKind.Enumeration
+                : effectiveType == typeof(bool) || valueKind == ConfigurationValueKind.Boolean
+                    ? ConfigurationEditorKind.Boolean
+                    : IsNumericType(effectiveType) || valueKind == ConfigurationValueKind.Number
+                        ? ConfigurationEditorKind.Number
+                        : ConfigurationEditorKind.Text;
+
+        EnumOptions = effectiveType?.IsEnum == true
+            ? Enum.GetNames(effectiveType)
+            : [];
+
         Validate();
     }
 
@@ -55,24 +80,25 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
     public string[] PathSegments { get; }
     public ConfigurationValueKind ValueKind { get; }
+    public ConfigurationEditorKind EditorKind { get; }
+    public string[] EnumOptions { get; }
     public string Name { get; }
     public string PathDisplay { get; }
     public string Description { get; }
     public string DefaultValueText { get; }
-    public string TypeLabel => ValueKind switch
+
+    public string TypeLabel => EditorKind switch
     {
-        ConfigurationValueKind.String => "TEXT",
-        ConfigurationValueKind.Boolean => "BOOLEAN",
-        ConfigurationValueKind.Number => "NUMBER",
-        ConfigurationValueKind.Object => "JSON OBJECT",
-        ConfigurationValueKind.Array => "JSON ARRAY",
-        ConfigurationValueKind.Null when IsOptionalStructured => "OPTIONAL JSON",
-        _ => "NULL"
+        ConfigurationEditorKind.Boolean => "BOOLEAN",
+        ConfigurationEditorKind.Number => "NUMBER",
+        ConfigurationEditorKind.Enumeration => "ENUM",
+        ConfigurationEditorKind.Structured => IsOptionalStructured ? "OPTIONAL JSON" : ValueKind == ConfigurationValueKind.Array ? "JSON ARRAY" : "JSON OBJECT",
+        _ => "TEXT"
     };
 
-    public bool IsStructured =>
-        ValueKind is ConfigurationValueKind.Object or ConfigurationValueKind.Array ||
-        IsOptionalStructured;
+    public bool IsStructured => EditorKind == ConfigurationEditorKind.Structured;
+    public bool IsBoolean => EditorKind == ConfigurationEditorKind.Boolean;
+    public bool IsEnumeration => EditorKind == ConfigurationEditorKind.Enumeration;
 
     private bool IsOptionalStructured =>
         ValueKind == ConfigurationValueKind.Null &&
@@ -91,7 +117,27 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
             _valueText = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsDirty));
+            OnPropertyChanged(nameof(BooleanValue));
+            OnPropertyChanged(nameof(EnumValue));
             Validate();
+        }
+    }
+
+    public bool BooleanValue
+    {
+        get => bool.TryParse(ValueText, out var value) && value;
+        set => ValueText = value ? "true" : "false";
+    }
+
+    public string? EnumValue
+    {
+        get => EnumOptions.Contains(ValueText, StringComparer.OrdinalIgnoreCase)
+            ? EnumOptions.First(value => string.Equals(value, ValueText, StringComparison.OrdinalIgnoreCase))
+            : null;
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                ValueText = value;
         }
     }
 
@@ -126,37 +172,55 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
         try
         {
-            switch (ValueKind)
+            switch (EditorKind)
             {
-                case ConfigurationValueKind.String:
+                case ConfigurationEditorKind.Text:
                     node = JsonValue.Create(ValueText);
                     return ValidateExpectedType(node, out error);
 
-                case ConfigurationValueKind.Boolean:
+                case ConfigurationEditorKind.Boolean:
                     if (!bool.TryParse(ValueText, out var boolean))
                     {
-                        error = "Enter true or false.";
+                        error = "Choose an enabled or disabled value.";
                         return false;
                     }
 
                     node = JsonValue.Create(boolean);
                     return ValidateExpectedType(node, out error);
 
-                case ConfigurationValueKind.Number:
-                    using (var numberDocument = JsonDocument.Parse(ValueText))
+                case ConfigurationEditorKind.Number:
+                    try
                     {
+                        using var numberDocument = JsonDocument.Parse(ValueText);
                         if (numberDocument.RootElement.ValueKind != JsonValueKind.Number)
                         {
                             error = "Enter a valid numeric value.";
                             return false;
                         }
                     }
+                    catch (JsonException)
+                    {
+                        error = "Enter a valid numeric value.";
+                        return false;
+                    }
 
                     node = JsonNode.Parse(ValueText);
                     return ValidateExpectedType(node, out error);
 
-                case ConfigurationValueKind.Object:
-                case ConfigurationValueKind.Array:
+                case ConfigurationEditorKind.Enumeration:
+                    var enumType = Nullable.GetUnderlyingType(_expectedType!) ?? _expectedType!;
+                    if (!EnumOptions.Contains(ValueText, StringComparer.OrdinalIgnoreCase) ||
+                        !Enum.TryParse(enumType, ValueText, ignoreCase: true, out var enumValue) ||
+                        enumValue is null)
+                    {
+                        error = $"Choose a declared {enumType.Name} value.";
+                        return false;
+                    }
+
+                    node = JsonValue.Create(enumValue.ToString());
+                    return ValidateExpectedType(node, out error);
+
+                case ConfigurationEditorKind.Structured:
                     node = JsonNode.Parse(ValueText);
                     if (ValueKind == ConfigurationValueKind.Object && node is not JsonObject)
                     {
@@ -172,10 +236,6 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
                         return false;
                     }
 
-                    return ValidateExpectedType(node, out error);
-
-                case ConfigurationValueKind.Null:
-                    node = JsonNode.Parse(ValueText);
                     return ValidateExpectedType(node, out error);
 
                 default:
@@ -223,6 +283,19 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         }
 
         Error = error;
+    }
+
+    private static bool IsNumericType(Type? type)
+    {
+        if (type is null)
+            return false;
+
+        return Type.GetTypeCode(type) is
+            TypeCode.Byte or TypeCode.SByte or
+            TypeCode.Int16 or TypeCode.UInt16 or
+            TypeCode.Int32 or TypeCode.UInt32 or
+            TypeCode.Int64 or TypeCode.UInt64 or
+            TypeCode.Single or TypeCode.Double or TypeCode.Decimal;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>

@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
 
 namespace Aegis.Wpf.Services.Configuration;
 
@@ -33,6 +38,10 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
     private string _error = string.Empty;
     private string _originalText;
     private readonly Type? _expectedType;
+    private readonly Type? _structuredValueType;
+    private readonly bool _isStructuredMapping;
+    private readonly bool _isStructuredCollection;
+    private bool _structuredIsNull;
 
     private static readonly JsonSerializerOptions ValidationJsonOptions = new()
     {
@@ -51,7 +60,7 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         PathSegments = pathSegments;
         ValueKind = valueKind;
         _valueText = valueText;
-        _originalText = valueText;
+        _structuredIsNull = valueKind == ConfigurationValueKind.Null;
         Description = description;
         DefaultValueText = defaultValueText;
         _expectedType = expectedType;
@@ -59,7 +68,23 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         PathDisplay = string.Join("  /  ", pathSegments.Take(Math.Max(0, pathSegments.Length - 1)));
 
         var effectiveType = Nullable.GetUnderlyingType(expectedType ?? typeof(string)) ?? expectedType;
-        EditorKind = valueKind is ConfigurationValueKind.Object or ConfigurationValueKind.Array
+        _isStructuredMapping = TryGetDictionaryValueType(effectiveType, out var dictionaryValueType);
+        if (_isStructuredMapping)
+        {
+            _structuredValueType = dictionaryValueType;
+        }
+        else if (TryGetCollectionElementType(effectiveType, out var elementType))
+        {
+            _isStructuredCollection = true;
+            _structuredValueType = elementType;
+        }
+
+        var hasCompatibleStructuredShape =
+            (_isStructuredMapping && (valueKind is ConfigurationValueKind.Object or ConfigurationValueKind.Null)) ||
+            (_isStructuredCollection && (valueKind is ConfigurationValueKind.Array or ConfigurationValueKind.Null));
+
+        EditorKind = valueKind is ConfigurationValueKind.Object or ConfigurationValueKind.Array ||
+                     _isStructuredMapping || _isStructuredCollection || hasCompatibleStructuredShape
             ? ConfigurationEditorKind.Structured
             : effectiveType?.IsEnum == true
                 ? ConfigurationEditorKind.Enumeration
@@ -69,10 +94,15 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
                         ? ConfigurationEditorKind.Number
                         : ConfigurationEditorKind.Text;
 
-        EnumOptions = effectiveType?.IsEnum == true
-            ? Enum.GetNames(effectiveType)
-            : [];
+        EnumOptions = effectiveType?.IsEnum == true ? Enum.GetNames(effectiveType) : [];
+        StructuredEntries = new ObservableCollection<ConfigurationStructuredEntry>();
+        StructuredEntries.CollectionChanged += OnStructuredEntriesChanged;
+        AddStructuredEntryCommand = new RelayCommand(AddStructuredEntry, () => IsStructuredEditor);
 
+        if (IsStructuredEditor)
+            InitializeStructuredEntries();
+
+        _originalText = GetCurrentValueText();
         Validate();
     }
 
@@ -86,25 +116,31 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
     public string PathDisplay { get; }
     public string Description { get; }
     public string DefaultValueText { get; }
-
-    public string TypeLabel => EditorKind switch
-    {
-        ConfigurationEditorKind.Boolean => "BOOLEAN",
-        ConfigurationEditorKind.Number => "NUMBER",
-        ConfigurationEditorKind.Enumeration => "ENUM",
-        ConfigurationEditorKind.Structured => IsOptionalStructured ? "OPTIONAL JSON" : ValueKind == ConfigurationValueKind.Array ? "JSON ARRAY" : "JSON OBJECT",
-        _ => "TEXT"
-    };
+    public ObservableCollection<ConfigurationStructuredEntry> StructuredEntries { get; }
+    public ICommand AddStructuredEntryCommand { get; }
 
     public bool IsStructured => EditorKind == ConfigurationEditorKind.Structured;
     public bool IsBoolean => EditorKind == ConfigurationEditorKind.Boolean;
     public bool IsEnumeration => EditorKind == ConfigurationEditorKind.Enumeration;
+    public bool IsStructuredMapping => _isStructuredMapping;
+    public bool IsStructuredCollection => _isStructuredCollection;
+    public bool IsStructuredEditor =>
+        IsStructured &&
+        ((_isStructuredMapping && (ValueKind is ConfigurationValueKind.Object or ConfigurationValueKind.Null)) ||
+         (_isStructuredCollection && (ValueKind is ConfigurationValueKind.Array or ConfigurationValueKind.Null)));
 
-    private bool IsOptionalStructured =>
-        ValueKind == ConfigurationValueKind.Null &&
-        _expectedType is { IsGenericType: true } &&
-        (_expectedType.GetGenericTypeDefinition() == typeof(System.Collections.Generic.Dictionary<,>) ||
-         _expectedType.IsArray);
+    public string TypeLabel => IsStructuredMapping
+        ? "MAPPING"
+        : IsStructuredCollection
+            ? "COLLECTION"
+            : EditorKind switch
+            {
+                ConfigurationEditorKind.Boolean => "BOOLEAN",
+                ConfigurationEditorKind.Number => "NUMBER",
+                ConfigurationEditorKind.Enumeration => "ENUM",
+                ConfigurationEditorKind.Structured => ValueKind == ConfigurationValueKind.Array ? "JSON ARRAY" : "JSON OBJECT",
+                _ => "TEXT"
+            };
 
     public string ValueText
     {
@@ -116,10 +152,13 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
             _valueText = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(IsDirty));
             OnPropertyChanged(nameof(BooleanValue));
             OnPropertyChanged(nameof(EnumValue));
-            Validate();
+            if (!IsStructuredEditor)
+            {
+                OnPropertyChanged(nameof(IsDirty));
+                Validate();
+            }
         }
     }
 
@@ -156,13 +195,35 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
     }
 
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
-    public bool IsDirty => !string.Equals(ValueText, _originalText, StringComparison.Ordinal);
+    public bool IsDirty => !string.Equals(GetCurrentValueText(), _originalText, StringComparison.Ordinal);
 
     internal void MarkSaved()
     {
-        _originalText = ValueText;
+        _originalText = GetCurrentValueText();
         Error = string.Empty;
         OnPropertyChanged(nameof(IsDirty));
+    }
+
+    public void AddStructuredEntry()
+    {
+        if (!IsStructuredEditor)
+            return;
+
+        _structuredIsNull = false;
+        var valueType = _structuredValueType ?? typeof(string);
+        var isCollectionValue = IsStructuredMapping && TryGetCollectionElementType(valueType, out _);
+        var initialValue = DefaultValue(valueType);
+        var entry = new ConfigurationStructuredEntry(
+            string.Empty,
+            initialValue,
+            valueType,
+            IsStructuredMapping,
+            isCollectionValue);
+        entry.PropertyChanged += OnStructuredEntryPropertyChanged;
+        entry.SetRemoveAction(RemoveStructuredEntry);
+        entry.SetMoveAction(MoveStructuredEntry);
+        StructuredEntries.Add(entry);
+        Validate();
     }
 
     internal bool TryCreateNode(out JsonNode? node, out string error)
@@ -172,6 +233,18 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
         try
         {
+            if (IsStructuredEditor)
+            {
+                if (_structuredIsNull && StructuredEntries.Count == 0)
+                {
+                    node = null;
+                    return ValidateExpectedType(null, out error);
+                }
+
+                node = CreateStructuredNode(out error);
+                return node is not null && ValidateExpectedType(node, out error);
+            }
+
             switch (EditorKind)
             {
                 case ConfigurationEditorKind.Text:
@@ -189,16 +262,7 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
                     return ValidateExpectedType(node, out error);
 
                 case ConfigurationEditorKind.Number:
-                    try
-                    {
-                        using var numberDocument = JsonDocument.Parse(ValueText);
-                        if (numberDocument.RootElement.ValueKind != JsonValueKind.Number)
-                        {
-                            error = "Enter a valid numeric value.";
-                            return false;
-                        }
-                    }
-                    catch (JsonException)
+                    if (!IsValidJsonNumber(ValueText))
                     {
                         error = "Enter a valid numeric value.";
                         return false;
@@ -255,23 +319,268 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         }
     }
 
-    private bool ValidateExpectedType(JsonNode? node, out string error)
+    private JsonNode? CreateStructuredNode(out string error)
     {
         error = string.Empty;
-        if (_expectedType is null)
-            return true;
 
+        if (IsStructuredMapping)
+        {
+            var mapping = new JsonObject();
+            foreach (var entry in StructuredEntries)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Key))
+                {
+                    error = "Mapping keys cannot be empty.";
+                    return null;
+                }
+
+                if (mapping.Any(existing => string.Equals(existing.Key, entry.Key, StringComparison.OrdinalIgnoreCase)))
+                {
+                    error = $"The mapping key '{entry.Key}' is duplicated (keys are compared case-insensitively).";
+                    return null;
+                }
+
+                if (!TryCreateEntryValue(entry, out var value, out error))
+                    return null;
+
+                mapping[entry.Key] = value;
+            }
+
+            return mapping;
+        }
+
+        var collection = new JsonArray();
+        foreach (var entry in StructuredEntries)
+        {
+            if (!TryCreateEntryValue(entry, out var value, out error))
+                return null;
+
+            collection.Add(value);
+        }
+
+        return collection;
+    }
+
+    private static bool TryCreateEntryValue(
+        ConfigurationStructuredEntry entry,
+        out JsonNode? node,
+        out string error)
+    {
+        node = null;
+        error = string.Empty;
+
+        if (entry.IsCollectionValue)
+        {
+            var values = new JsonArray();
+            foreach (var item in entry.CollectionValues)
+            {
+                if (!TryCreateScalarValue(item.ValueType, item.ValueText, out var value, out error))
+                    return false;
+
+                values.Add(value);
+            }
+
+            node = values;
+            return ValidateType(node, entry.ValueType, out error);
+        }
+
+        return TryCreateScalarValue(entry.ValueType, entry.ValueText, out node, out error);
+    }
+
+    private static bool TryCreateScalarValue(
+        Type declaredType,
+        string text,
+        out JsonNode? node,
+        out string error)
+    {
+        node = null;
+        error = string.Empty;
+        var valueType = Nullable.GetUnderlyingType(declaredType) ?? declaredType;
+
+        if (valueType == typeof(string))
+        {
+            node = JsonValue.Create(text);
+            return true;
+        }
+
+        if (valueType == typeof(bool))
+        {
+            if (!bool.TryParse(text, out var boolean))
+            {
+                error = "Enter true or false.";
+                return false;
+            }
+
+            node = JsonValue.Create(boolean);
+            return true;
+        }
+
+        if (valueType.IsEnum)
+        {
+            if (!Enum.GetNames(valueType).Contains(text, StringComparer.OrdinalIgnoreCase))
+            {
+                error = $"Choose a declared {valueType.Name} value.";
+                return false;
+            }
+
+            node = JsonValue.Create(text);
+            return true;
+        }
+
+        if (IsNumericType(valueType))
+        {
+            if (!IsValidJsonNumber(text))
+            {
+                error = "Enter a valid numeric value.";
+                return false;
+            }
+
+            node = JsonNode.Parse(text);
+            return ValidateType(node, valueType, out error);
+        }
+
+        error = $"Structured values of type '{valueType.Name}' are not supported by this editor.";
+        return false;
+    }
+
+    private bool ValidateExpectedType(JsonNode? node, out string error)
+    {
+        if (_expectedType is null)
+        {
+            error = string.Empty;
+            return true;
+        }
+
+        return ValidateType(node, _expectedType, out error);
+    }
+
+    private static bool ValidateType(JsonNode? node, Type expectedType, out string error)
+    {
+        error = string.Empty;
         try
         {
             var json = node?.ToJsonString(ValidationJsonOptions) ?? "null";
-            _ = JsonSerializer.Deserialize(json, _expectedType, ValidationJsonOptions);
+            _ = JsonSerializer.Deserialize(json, expectedType, ValidationJsonOptions);
             return true;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or FormatException or OverflowException)
         {
-            error = $"Value is incompatible with the policy model type '{_expectedType.Name}': {ex.Message}";
+            error = $"Value is incompatible with the policy model type '{expectedType.Name}': {ex.Message}";
             return false;
         }
+    }
+
+    private void InitializeStructuredEntries()
+    {
+        if (string.IsNullOrWhiteSpace(ValueText) || ValueText == "null")
+            return;
+
+        try
+        {
+            var node = JsonNode.Parse(ValueText);
+            if (IsStructuredMapping && node is JsonObject mapping)
+            {
+                foreach (var property in mapping)
+                {
+                    var valueType = _structuredValueType ?? typeof(string);
+                    var isCollectionValue = TryGetCollectionElementType(valueType, out _);
+                    var collectionValues = isCollectionValue && property.Value is JsonArray values
+                        ? values.Select(value => GetScalarEditorText(value, TryGetCollectionElementType(valueType, out var elementType) ? elementType! : typeof(string))).ToArray()
+                        : Array.Empty<string>();
+                    var valueText = isCollectionValue
+                        ? string.Empty
+                        : GetScalarEditorText(property.Value, valueType);
+                    AddEntry(property.Key, valueText, isCollectionValue, collectionValues);
+                }
+            }
+            else if (IsStructuredCollection && node is JsonArray array)
+            {
+                foreach (var item in array)
+                    AddEntry(string.Empty, GetScalarEditorText(item, _structuredValueType ?? typeof(string)), false);
+            }
+        }
+        catch (JsonException)
+        {
+            // The original JSON validation path reports malformed documents.
+        }
+    }
+
+    private static string GetScalarEditorText(JsonNode? node, Type valueType)
+    {
+        var effectiveType = Nullable.GetUnderlyingType(valueType) ?? valueType;
+        if (effectiveType == typeof(string) || effectiveType.IsEnum)
+            return node?.GetValue<string>() ?? string.Empty;
+
+        return node?.ToJsonString() ?? "null";
+    }
+
+    private void AddEntry(
+        string key,
+        string valueText,
+        bool isCollectionValue,
+        IEnumerable<string>? collectionValues = null)
+    {
+        var entry = new ConfigurationStructuredEntry(
+            key,
+            valueText,
+            _structuredValueType ?? typeof(string),
+            IsStructuredMapping,
+            isCollectionValue);
+        if (collectionValues is not null)
+            entry.InitializeCollectionValues(collectionValues);
+        entry.PropertyChanged += OnStructuredEntryPropertyChanged;
+        entry.SetRemoveAction(RemoveStructuredEntry);
+        entry.SetMoveAction(MoveStructuredEntry);
+        StructuredEntries.Add(entry);
+    }
+
+    private void MoveStructuredEntry(ConfigurationStructuredEntry entry, int offset)
+    {
+        var index = StructuredEntries.IndexOf(entry);
+        var targetIndex = index + offset;
+        if (index < 0 || targetIndex < 0 || targetIndex >= StructuredEntries.Count)
+            return;
+
+        StructuredEntries.Move(index, targetIndex);
+    }
+
+    private void RefreshEntryMoveStates()
+    {
+        for (var index = 0; index < StructuredEntries.Count; index++)
+            StructuredEntries[index].SetMoveAvailability(index > 0, index < StructuredEntries.Count - 1);
+    }
+
+    private void RemoveStructuredEntry(ConfigurationStructuredEntry entry)
+    {
+        entry.PropertyChanged -= OnStructuredEntryPropertyChanged;
+        StructuredEntries.Remove(entry);
+        Validate();
+    }
+
+    private void OnStructuredEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        RefreshEntryMoveStates();
+        OnPropertyChanged(nameof(IsDirty));
+        Validate();
+    }
+
+    private void OnStructuredEntryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(IsDirty));
+        Validate();
+    }
+
+    private string GetCurrentValueText()
+    {
+        if (!IsStructuredEditor)
+            return ValueText;
+
+        if (_structuredIsNull && StructuredEntries.Count == 0)
+            return "null";
+
+        var node = CreateStructuredNode(out var error);
+        return node?.ToJsonString() ??
+            $"invalid:{error}:{string.Join("|", StructuredEntries.Select(entry => $"{entry.Key}={entry.ValueText}:{string.Join(",", entry.CollectionValues.Select(value => value.ValueText))}"))}";
     }
 
     private void Validate()
@@ -285,18 +594,82 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         Error = error;
     }
 
-    private static bool IsNumericType(Type? type)
+    private static string DefaultValue(Type type)
     {
+        var effectiveType = Nullable.GetUnderlyingType(type) ?? type;
+        if (effectiveType == typeof(bool))
+            return "false";
+        if (effectiveType.IsEnum)
+            return Enum.GetNames(effectiveType).FirstOrDefault() ?? string.Empty;
+        if (IsNumericType(effectiveType))
+            return "0";
+        return string.Empty;
+    }
+
+    private static bool TryGetDictionaryValueType(Type? type, out Type? valueType)
+    {
+        valueType = null;
         if (type is null)
             return false;
 
-        return Type.GetTypeCode(type) is
+        var dictionaryType = type.GetInterfaces()
+            .Append(type)
+            .FirstOrDefault(candidate =>
+                candidate.IsGenericType &&
+                candidate.GetGenericTypeDefinition() == typeof(System.Collections.Generic.IDictionary<,>));
+
+        if (dictionaryType is null || dictionaryType.GetGenericArguments()[0] != typeof(string))
+            return false;
+
+        valueType = dictionaryType.GetGenericArguments()[1];
+        return true;
+    }
+
+    private static bool TryGetCollectionElementType(Type? type, out Type? elementType)
+    {
+        elementType = null;
+        if (type is null || type == typeof(string))
+            return false;
+
+        if (type.IsArray)
+        {
+            elementType = type.GetElementType();
+            return elementType is not null;
+        }
+
+        var collectionType = type.GetInterfaces()
+            .Append(type)
+            .FirstOrDefault(candidate =>
+                candidate.IsGenericType &&
+                candidate.GetGenericTypeDefinition() == typeof(System.Collections.Generic.IEnumerable<>));
+
+        if (collectionType is null)
+            return false;
+
+        elementType = collectionType.GetGenericArguments()[0];
+        return true;
+    }
+
+    private static bool IsValidJsonNumber(string value)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return document.RootElement.ValueKind == JsonValueKind.Number;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsNumericType(Type? type) =>
+        type is not null && Type.GetTypeCode(type) is
             TypeCode.Byte or TypeCode.SByte or
             TypeCode.Int16 or TypeCode.UInt16 or
             TypeCode.Int32 or TypeCode.UInt32 or
             TypeCode.Int64 or TypeCode.UInt64 or
             TypeCode.Single or TypeCode.Double or TypeCode.Decimal;
-    }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

@@ -53,18 +53,6 @@ public sealed class ConfigurationDocumentService
         new("performance.policy.json", "Performance", "Loop, asynchronous I/O, blocking-call, allocation, and performance-weighting rules.", "Performance", () => new PerformancePolicy()),
     ];
 
-    private static readonly HashSet<string> DictionaryObjectNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "AllowedDependencies",
-        "LayerHints",
-        "EnforcementByLanguage",
-        "FrameworkHints",
-        "LayerScaling",
-        "MediatorFrameworkHints",
-        "MediatorApplicableLanguages",
-        "RequiredFileOverrides"
-    };
-
     private static readonly Dictionary<string, string> PropertyDescriptions = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Enabled"] = "Enables or disables this policy group. The related evaluator must respect this switch for it to change enforcement.",
@@ -286,9 +274,10 @@ public sealed class ConfigurationDocumentService
         string[] path,
         ICollection<ConfigurationSetting> settings)
     {
+        var expectedType = GetExpectedType(policyType, path);
         if (node is JsonObject jsonObject &&
             path.Length > 0 &&
-            !DictionaryObjectNames.Contains(path[^1]))
+            ShouldFlattenObject(expectedType))
         {
             foreach (var property in jsonObject)
             {
@@ -326,6 +315,22 @@ public sealed class ConfigurationDocumentService
             Describe(name, path, kind),
             defaultText,
             GetExpectedType(policyType, path)));
+    }
+
+    private static bool ShouldFlattenObject(Type? expectedType)
+    {
+        if (expectedType is null || expectedType == typeof(string))
+            return false;
+
+        var effectiveType = Nullable.GetUnderlyingType(expectedType) ?? expectedType;
+        if (effectiveType.IsArray || effectiveType.IsEnum ||
+            typeof(System.Collections.IDictionary).IsAssignableFrom(effectiveType) ||
+            (typeof(System.Collections.IEnumerable).IsAssignableFrom(effectiveType) && effectiveType != typeof(string)))
+        {
+            return false;
+        }
+
+        return effectiveType.IsClass || effectiveType.IsValueType;
     }
 
     private static ConfigurationValueKind GetValueKind(JsonNode? node)

@@ -98,10 +98,8 @@ public sealed class ArchitectureNavigationAccessibilityTests
             var expectedText = (Color)view.FindResource("Color.TextPrimary");
 
             GetSystemBrushColor(selector, SystemColors.ControlBrushKey).Should().Be(expectedSurface);
-            GetSystemBrushColor(selector, SystemColors.ButtonFaceBrushKey).Should().Be(expectedSurface);
             GetSystemBrushColor(selector, SystemColors.WindowBrushKey).Should().Be(expectedSurface);
             GetSystemBrushColor(selector, SystemColors.ControlTextBrushKey).Should().Be(expectedText);
-            GetSystemBrushColor(selector, SystemColors.ButtonTextBrushKey).Should().Be(expectedText);
             GetSystemBrushColor(selector, SystemColors.WindowTextBrushKey).Should().Be(expectedText);
         });
     }

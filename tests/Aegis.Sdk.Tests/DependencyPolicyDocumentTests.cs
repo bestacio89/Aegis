@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -49,18 +50,15 @@ public sealed class DependencyPolicyDocumentTests
     }
 
     [Theory]
-    [InlineData("sources/Aegis.Cli/config/repository.policy.json", false)]
-    [InlineData("sources/Aegis.App.WPF/config/repository.policy.json", true)]
+    [InlineData("sources/Aegis.Cli/config/repository.policy.json")]
+    [InlineData("sources/Aegis.App.WPF/config/repository.policy.json")]
     public void Standalone_repository_policy_owns_lockfile_requirement(
-        string relativePath,
-        bool hasRepositorySection)
+        string relativePath)
     {
         using var document = JsonDocument.Parse(
             File.ReadAllText(ResolveRepositoryPath(relativePath)));
 
-        var repository = hasRepositorySection
-            ? document.RootElement.GetProperty("Repository")
-            : document.RootElement;
+        var repository = document.RootElement.GetProperty("Repository");
 
         Assert.True(repository.GetProperty("RequireDependencyLock").GetBoolean());
     }

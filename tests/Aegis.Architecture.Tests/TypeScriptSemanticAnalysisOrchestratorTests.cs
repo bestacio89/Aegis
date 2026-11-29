@@ -162,6 +162,9 @@ public sealed class TypeScriptSemanticAnalysisOrchestratorTests
             adapter.Requests[0].SourceFiles.Should().NotContain(nestedSource);
             context.SemanticAnalysisRuns.Should().ContainSingle()
                 .Which.Language.Should().Be("TypeScript");
+            context.Modules.Should().Contain(module =>
+                Path.GetFullPath(module.Path) == Path.GetFullPath(root)
+                && module.Languages.Contains("TypeScript", StringComparer.OrdinalIgnoreCase));
         }
         finally
         {

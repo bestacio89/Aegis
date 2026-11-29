@@ -1,0 +1,574 @@
+using System.Security.Cryptography;
+using System.Text;
+using Aegis.Shared.Architecture.Enums;
+using Aegis.Shared.Architecture.Models;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Aegis.Architecture.Analysis.Semantics;
+
+/// <summary>
+/// Produces language-neutral symbols and relationships from one C# compilation.
+/// Compilation inputs are supplied by the request; this adapter never evaluates
+/// project files, invokes MSBuild, or restores packages.
+/// </summary>
+public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
+{
+    private static readonly IReadOnlyCollection<string> Capabilities =
+        Array.AsReadOnly(new[] { "symbols", "relationships", "compiler-diagnostics" });
+
+    public string AdapterId => "roslyn-csharp";
+
+    public string Language => "C#";
+
+    public IReadOnlyCollection<string> SupportedCapabilities => Capabilities;
+
+    public bool CanAnalyze(SemanticAnalysisRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.Language.Equals(Language, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(request.ProjectPath)
+            && request.SourceFiles.Count > 0
+            && request.SourceRoots.Count > 0;
+    }
+
+    public ValueTask<SemanticAnalysisRun> AnalyzeAsync(
+        SemanticAnalysisRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!CanAnalyze(request))
+            throw new ArgumentException("The request does not describe an analyzable C# source scope.", nameof(request));
+
+        var startedAt = DateTimeOffset.UtcNow;
+        var diagnostics = request.InputDiagnostics.ToList();
+        var trees = new List<SyntaxTree>();
+        var skippedFiles = 0;
+
+        foreach (var sourceFile in request.SourceFiles
+                     .Where(path => !string.IsNullOrWhiteSpace(path))
+                     .Distinct(PathComparer)
+                     .OrderBy(path => path, PathComparer))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                if (!File.Exists(sourceFile))
+                {
+                    skippedFiles++;
+                    diagnostics.Add(CreateDiagnostic(
+                        "CSharpSourceFileMissing",
+                        $"The requested C# source file '{sourceFile}' no longer exists.",
+                        sourceFile,
+                        affectsCoverage: true));
+                    continue;
+                }
+
+                var text = File.ReadAllText(sourceFile);
+                trees.Add(CSharpSyntaxTree.ParseText(
+                    text,
+                    CSharpParseOptions.Default,
+                    Path.GetFullPath(sourceFile),
+                    cancellationToken: cancellationToken));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                skippedFiles++;
+                diagnostics.Add(CreateDiagnostic(
+                    "CSharpSourceFileUnreadable",
+                    $"The requested C# source file '{sourceFile}' could not be read.",
+                    sourceFile,
+                    affectsCoverage: true,
+                    exception.GetType().FullName));
+            }
+        }
+
+        if (trees.Count == 0)
+        {
+            return new ValueTask<SemanticAnalysisRun>(CreateUnavailableRun(
+                request,
+                SemanticAnalysisStatus.Unsupported,
+                "CSharpNoReadableSourceFiles",
+                "No requested C# source file could be read."));
+        }
+
+        var references = ResolveMetadataReferences(request, diagnostics);
+        if (references.Count == 0)
+        {
+            return new ValueTask<SemanticAnalysisRun>(CreateUnavailableRun(
+                request,
+                SemanticAnalysisStatus.Unsupported,
+                "CSharpReferenceAssembliesUnavailable",
+                "The host runtime did not expose trusted platform assemblies; Roslyn cannot construct a safe compilation."));
+        }
+
+        var assemblyName = "Aegis.CSharp." + CreateStableId(Path.GetFullPath(request.ProjectPath));
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                deterministic: true,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        var sourceTreeSet = trees.ToHashSet();
+        var symbols = new Dictionary<string, SemanticSymbol>(StringComparer.Ordinal);
+        var relationships = new Dictionary<string, SemanticRelationship>(StringComparer.Ordinal);
+        var declaredSymbols = new Dictionary<SyntaxNode, ISymbol>();
+
+        foreach (var tree in trees)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var root = tree.GetRoot(cancellationToken);
+            var semanticModel = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+
+            foreach (var node in root.DescendantNodesAndSelf())
+            {
+                if (!IsDeclarationNode(node))
+                    continue;
+
+                var symbol = semanticModel.GetDeclaredSymbol(node, cancellationToken);
+                if (symbol is null || !TryMapSymbolKind(symbol, out _))
+                    continue;
+
+                declaredSymbols[node] = symbol;
+                AddSymbol(symbol, request, sourceTreeSet, symbols);
+            }
+        }
+
+        foreach (var tree in trees)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var root = tree.GetRoot(cancellationToken);
+            var semanticModel = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+
+            foreach (var declaration in root.DescendantNodesAndSelf().OfType<BaseTypeDeclarationSyntax>())
+            {
+                if (semanticModel.GetDeclaredSymbol(declaration, cancellationToken) is not INamedTypeSymbol source)
+                    continue;
+
+                if (source.BaseType is { SpecialType: not SpecialType.System_Object } baseType)
+                    AddTypeRelationship(source, baseType, SemanticRelationshipKind.Inherits, declaration, request, sourceTreeSet, symbols, relationships);
+
+                foreach (var interfaceType in source.Interfaces)
+                    AddTypeRelationship(source, interfaceType, SemanticRelationshipKind.Implements, declaration, request, sourceTreeSet, symbols, relationships);
+            }
+
+            foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var source = ResolveContainingMethod(invocation, semanticModel, cancellationToken);
+                if (source is null)
+                    continue;
+
+                var target = semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
+                AddCallRelationship(source, target, invocation, request, sourceTreeSet, symbols, relationships);
+            }
+
+            foreach (var creation in root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+            {
+                var source = ResolveContainingMethod(creation, semanticModel, cancellationToken);
+                if (source is null)
+                    continue;
+
+                var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
+                AddCallRelationship(source, target, creation, request, sourceTreeSet, symbols, relationships);
+            }
+
+            foreach (var creation in root.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
+            {
+                var source = ResolveContainingMethod(creation, semanticModel, cancellationToken);
+                if (source is null)
+                    continue;
+
+                var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
+                AddCallRelationship(source, target, creation, request, sourceTreeSet, symbols, relationships);
+            }
+        }
+
+        foreach (var diagnostic in compilation.GetDiagnostics(cancellationToken))
+        {
+            if (diagnostic.Severity == DiagnosticSeverity.Hidden)
+                continue;
+
+            var line = diagnostic.Location.IsInSource
+                ? diagnostic.Location.GetLineSpan().StartLinePosition
+                : (LinePosition?)null;
+
+            diagnostics.Add(new AnalysisDiagnostic
+            {
+                Code = "Roslyn." + diagnostic.Id,
+                Component = nameof(CSharpSemanticAnalysisAdapter),
+                Source = "SemanticAnalysis",
+                Language = Language,
+                EngineId = AdapterId,
+                ProjectPath = request.ProjectPath,
+                Severity = diagnostic.Severity.ToString(),
+                Line = line?.Line + 1,
+                Column = line?.Character + 1,
+                Message = diagnostic.GetMessage(),
+                Target = diagnostic.Location.SourceTree?.FilePath ?? request.ProjectPath,
+                AffectsCoverage = diagnostic.Severity == DiagnosticSeverity.Error
+            });
+        }
+
+        var incomplete = diagnostics.Any(diagnostic => diagnostic.AffectsCoverage)
+            || (request.HasDeclaredDependencies && !request.ClasspathResolutionComplete);
+        var run = new SemanticAnalysisRun
+        {
+            RunId = Guid.NewGuid().ToString("N"),
+            Language = Language,
+            EngineId = AdapterId,
+            EngineVersion = typeof(CSharpCompilation).Assembly.GetName().Version?.ToString(),
+            ProjectPath = Path.GetFullPath(request.ProjectPath),
+            TargetName = request.TargetName,
+            SourceSetNames = request.SourceSetNames.ToList(),
+            Status = incomplete
+                ? SemanticAnalysisStatus.PartiallyCompleted
+                : SemanticAnalysisStatus.Completed,
+            StartedAtUtc = startedAt,
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            AnalyzedFileCount = trees.Count,
+            SkippedFileCount = skippedFiles,
+            Capabilities = ["symbols", "relationships", "compiler-diagnostics"],
+            Symbols = symbols.Values.OrderBy(symbol => symbol.Id, StringComparer.Ordinal).ToList(),
+            Relationships = relationships.Values.OrderBy(relationship => relationship.Id, StringComparer.Ordinal).ToList(),
+            Diagnostics = diagnostics
+        };
+
+        if (request.HasDeclaredDependencies && !request.ClasspathResolutionComplete)
+        {
+            run.Diagnostics.Add(CreateDiagnostic(
+                "CSharpCompilationReferencesIncomplete",
+                "One or more declared project or package dependencies were not supplied as resolved compilation references. Resolved relationships are limited to the available compilation inputs.",
+                request.ProjectPath,
+                affectsCoverage: true));
+        }
+
+        return new ValueTask<SemanticAnalysisRun>(run);
+    }
+
+    private static IReadOnlyList<MetadataReference> ResolveMetadataReferences(
+        SemanticAnalysisRequest request,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        var paths = new HashSet<string>(PathComparer);
+        var trustedAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+        if (!string.IsNullOrWhiteSpace(trustedAssemblies))
+        {
+            foreach (var path in trustedAssemblies.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                paths.Add(path);
+        }
+
+        foreach (var path in request.ClasspathEntries)
+        {
+            if (File.Exists(path) && Path.GetExtension(path).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+                paths.Add(Path.GetFullPath(path));
+            else
+                diagnostics.Add(CreateDiagnostic(
+                    "CSharpCompilationReferenceUnavailable",
+                    "A supplied compilation reference is missing or is not a DLL and was excluded.",
+                    path,
+                    affectsCoverage: true));
+        }
+
+        var references = new List<MetadataReference>(paths.Count);
+        foreach (var path in paths.OrderBy(value => value, PathComparer))
+        {
+            try
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+            catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException)
+            {
+                diagnostics.Add(CreateDiagnostic(
+                    "CSharpCompilationReferenceInvalid",
+                    "A compilation reference could not be loaded and was excluded.",
+                    path,
+                    affectsCoverage: true,
+                    exception.GetType().FullName));
+            }
+        }
+
+        return references;
+    }
+
+    private static bool IsDeclarationNode(SyntaxNode node) =>
+        node is BaseNamespaceDeclarationSyntax
+            or BaseTypeDeclarationSyntax
+            or DelegateDeclarationSyntax
+            or BaseMethodDeclarationSyntax
+            or LocalFunctionStatementSyntax
+            or PropertyDeclarationSyntax
+            or IndexerDeclarationSyntax
+            or EventDeclarationSyntax
+            or ParameterSyntax
+        || node is VariableDeclaratorSyntax variable
+            && variable.Parent?.Parent is FieldDeclarationSyntax or EventFieldDeclarationSyntax;
+
+    private static bool TryMapSymbolKind(ISymbol symbol, out SemanticSymbolKind kind)
+    {
+        kind = symbol switch
+        {
+            INamespaceSymbol => SemanticSymbolKind.Namespace,
+            INamedTypeSymbol { TypeKind: TypeKind.Interface } => SemanticSymbolKind.Interface,
+            INamedTypeSymbol { TypeKind: TypeKind.Enum } => SemanticSymbolKind.Enum,
+            INamedTypeSymbol { IsRecord: true } => SemanticSymbolKind.Record,
+            INamedTypeSymbol => SemanticSymbolKind.Class,
+            IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } => SemanticSymbolKind.Constructor,
+            IMethodSymbol => SemanticSymbolKind.Method,
+            IPropertySymbol => SemanticSymbolKind.Property,
+            IFieldSymbol => SemanticSymbolKind.Field,
+            IEventSymbol => SemanticSymbolKind.Property,
+            IParameterSymbol => SemanticSymbolKind.Parameter,
+            _ => SemanticSymbolKind.Unknown
+        };
+
+        return kind != SemanticSymbolKind.Unknown;
+    }
+
+    private static void AddSymbol(
+        ISymbol symbol,
+        SemanticAnalysisRequest request,
+        IReadOnlySet<SyntaxTree> sourceTrees,
+        IDictionary<string, SemanticSymbol> symbols)
+    {
+        if (!TryMapSymbolKind(symbol, out var kind))
+            return;
+
+        var identity = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var id = CreateStableId(LanguageIdentity(symbol, identity));
+        var sourceLocation = symbol.Locations.FirstOrDefault(location =>
+            location.IsInSource && location.SourceTree is not null && sourceTrees.Contains(location.SourceTree));
+        var isSource = sourceLocation is not null;
+        var lineSpan = sourceLocation?.GetLineSpan();
+        var accessibility = symbol.DeclaredAccessibility;
+        var provenance = new SemanticEvidenceProvenance
+        {
+            AnalyzerId = "roslyn-csharp",
+            Source = SemanticEvidenceSource.Compiler,
+            FilePath = sourceLocation?.SourceTree?.FilePath,
+            StartLine = lineSpan?.StartLinePosition.Line + 1,
+            StartColumn = lineSpan?.StartLinePosition.Character + 1,
+            Confidence = 1.0
+        };
+
+        if (symbols.TryGetValue(id, out var existing))
+        {
+            if (sourceLocation is not null && !existing.Provenance.Any(item =>
+                    PathEquals(item.FilePath, provenance.FilePath) && item.StartLine == provenance.StartLine))
+            {
+                symbols[id] = new SemanticSymbol
+                {
+                    Id = existing.Id,
+                    Kind = existing.Kind,
+                    Name = existing.Name,
+                    QualifiedName = existing.QualifiedName,
+                    ContainerName = existing.ContainerName,
+                    ContainerKind = existing.ContainerKind,
+                    Language = existing.Language,
+                    ProjectPath = existing.ProjectPath,
+                    OwningProjectPath = existing.OwningProjectPath,
+                    FilePath = existing.FilePath,
+                    StartLine = existing.StartLine,
+                    StartColumn = existing.StartColumn,
+                    ContainingSymbolId = existing.ContainingSymbolId,
+                    Origin = existing.Origin,
+                    IsTestCode = existing.IsTestCode,
+                    IsPublic = existing.IsPublic,
+                    DeclarationKind = existing.DeclarationKind,
+                    Visibility = existing.Visibility,
+                    Modifiers = existing.Modifiers,
+                    Provenance = existing.Provenance.Append(provenance).ToList()
+                };
+            }
+            return;
+        }
+
+        var containingType = symbol.ContainingType;
+        var modifiers = new List<string>();
+        if (symbol.IsStatic) modifiers.Add("Static");
+        if (symbol.IsAbstract) modifiers.Add("Abstract");
+        if (symbol.IsSealed) modifiers.Add("Sealed");
+
+        symbols[id] = new SemanticSymbol
+        {
+            Id = id,
+            Kind = kind,
+            Name = symbol.Name,
+            QualifiedName = identity,
+            ContainerName = symbol.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null,
+            ContainerKind = symbol.ContainingNamespace is { IsGlobalNamespace: false } ? "Namespace" : null,
+            Language = "C#",
+            ProjectPath = Path.GetFullPath(request.ProjectPath),
+            OwningProjectPath = isSource ? Path.GetFullPath(request.ProjectPath) : null,
+            FilePath = sourceLocation?.SourceTree?.FilePath,
+            StartLine = lineSpan?.StartLinePosition.Line + 1,
+            StartColumn = lineSpan?.StartLinePosition.Character + 1,
+            ContainingSymbolId = containingType is null ? null : CreateStableId(LanguageIdentity(containingType,
+                containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))),
+            Origin = isSource ? SemanticSymbolOrigin.Source : SemanticSymbolOrigin.External,
+            IsTestCode = request.IncludeTestCode,
+            IsPublic = accessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal,
+            DeclarationKind = symbol.Kind.ToString(),
+            Visibility = accessibility.ToString(),
+            Modifiers = modifiers,
+            Provenance = [provenance]
+        };
+    }
+
+    private static void AddTypeRelationship(
+        INamedTypeSymbol source,
+        INamedTypeSymbol target,
+        SemanticRelationshipKind kind,
+        SyntaxNode declaration,
+        SemanticAnalysisRequest request,
+        IReadOnlySet<SyntaxTree> sourceTrees,
+        IDictionary<string, SemanticSymbol> symbols,
+        IDictionary<string, SemanticRelationship> relationships)
+    {
+        var sourceId = CreateStableId(LanguageIdentity(source, source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        var targetId = CreateStableId(LanguageIdentity(target, target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        AddSymbol(source, request, sourceTrees, symbols);
+        AddSymbol(target, request, sourceTrees, symbols);
+        AddRelationship(sourceId, targetId, null, kind, declaration, request, relationships);
+    }
+
+    private static void AddCallRelationship(
+        IMethodSymbol source,
+        IMethodSymbol? target,
+        SyntaxNode declaration,
+        SemanticAnalysisRequest request,
+        IReadOnlySet<SyntaxTree> sourceTrees,
+        IDictionary<string, SemanticSymbol> symbols,
+        IDictionary<string, SemanticRelationship> relationships)
+    {
+        var sourceId = CreateStableId(LanguageIdentity(source, source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        AddSymbol(source, request, sourceTrees, symbols);
+
+        var targetId = target is null
+            ? null
+            : CreateStableId(LanguageIdentity(target, target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        if (target is not null)
+            AddSymbol(target, request, sourceTrees, symbols);
+
+        AddRelationship(
+            sourceId,
+            targetId,
+            target?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? declaration.ToString(),
+            SemanticRelationshipKind.Calls,
+            declaration,
+            request,
+            relationships);
+    }
+
+    private static void AddRelationship(
+        string sourceId,
+        string? targetId,
+        string? unresolvedTarget,
+        SemanticRelationshipKind kind,
+        SyntaxNode declaration,
+        SemanticAnalysisRequest request,
+        IDictionary<string, SemanticRelationship> relationships)
+    {
+        var location = declaration.GetLocation();
+        var span = location.GetLineSpan();
+        var identity = $"{sourceId}|{targetId}|{kind}|{location.SourceTree?.FilePath}|{declaration.SpanStart}|{declaration.Span.Length}";
+        var id = CreateStableId(identity);
+        relationships[id] = new SemanticRelationship
+        {
+            Id = id,
+            SourceSymbolId = sourceId,
+            TargetSymbolId = targetId,
+            UnresolvedTarget = targetId is null ? unresolvedTarget : null,
+            Kind = kind,
+            ResolutionStatus = targetId is null ? SemanticResolutionStatus.Unresolved : SemanticResolutionStatus.Resolved,
+            IsTestCode = request.IncludeTestCode,
+            Provenance =
+            [
+                new SemanticEvidenceProvenance
+                {
+                    AnalyzerId = "roslyn-csharp",
+                    Source = SemanticEvidenceSource.Compiler,
+                    FilePath = location.SourceTree?.FilePath,
+                    StartLine = span.StartLinePosition.Line + 1,
+                    StartColumn = span.StartLinePosition.Character + 1,
+                    Confidence = 1.0
+                }
+            ]
+        };
+    }
+
+    private static IMethodSymbol? ResolveContainingMethod(
+        SyntaxNode node,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        var declaration = node.Ancestors().FirstOrDefault(candidate =>
+            candidate is BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax);
+        return declaration is null
+            ? null
+            : semanticModel.GetDeclaredSymbol(declaration, cancellationToken) as IMethodSymbol;
+    }
+
+    private static string LanguageIdentity(ISymbol symbol, string identity) =>
+        $"CSharp|{symbol.Kind}|{identity}";
+
+    private static string CreateStableId(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static AnalysisDiagnostic CreateDiagnostic(
+        string code,
+        string message,
+        string target,
+        bool affectsCoverage,
+        string? exceptionType = null) =>
+        new()
+        {
+            Code = code,
+            Component = nameof(CSharpSemanticAnalysisAdapter),
+            Source = "SemanticAnalysis",
+            Language = "C#",
+            EngineId = "roslyn-csharp",
+            ProjectPath = target,
+            Message = message,
+            Target = target,
+            ExceptionType = exceptionType,
+            AffectsCoverage = affectsCoverage
+        };
+
+    private SemanticAnalysisRun CreateUnavailableRun(
+        SemanticAnalysisRequest request,
+        SemanticAnalysisStatus status,
+        string code,
+        string message)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new SemanticAnalysisRun
+        {
+            RunId = Guid.NewGuid().ToString("N"),
+            Language = Language,
+            EngineId = AdapterId,
+            ProjectPath = request.ProjectPath,
+            TargetName = request.TargetName,
+            SourceSetNames = request.SourceSetNames.ToList(),
+            Status = status,
+            StartedAtUtc = now,
+            CompletedAtUtc = now,
+            Diagnostics =
+            [
+                CreateDiagnostic(code, message, request.ProjectPath, affectsCoverage: true)
+            ]
+        };
+    }
+
+    private static bool PathEquals(string? left, string? right) =>
+        left is not null && right is not null && PathComparer.Equals(left, right);
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+}

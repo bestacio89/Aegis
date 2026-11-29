@@ -26,6 +26,8 @@ public enum ArchitectureRelationshipKind
     DynamicLoading = 207,
     Actualizes = 208,
     UsesAnnotation = 209,
+    Imports = 210,
+    Exports = 211,
 
     // HTTP and API integration.
     HttpRequest = 300,

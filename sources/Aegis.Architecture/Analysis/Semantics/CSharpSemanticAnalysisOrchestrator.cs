@@ -116,20 +116,19 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
 
             if (discovery.Files.Count == 0)
             {
-                if (discovery.Diagnostics.Count > 0)
-                {
-                    AddUnavailableRun(
-                        context,
-                        modulePath,
-                        "CSharpSourceCoverageIncomplete",
-                        "The C# module could not be completely enumerated; no clean semantic result was inferred.");
-                }
-
+                AddUnavailableRun(
+                    context,
+                    modulePath,
+                    discovery.Diagnostics.Count > 0 ? "CSharpSourceCoverageIncomplete" : "CSharpNoSourceFiles",
+                    discovery.Diagnostics.Count > 0
+                        ? "The C# module could not be completely enumerated; no clean semantic result was inferred."
+                        : "The discovered C# module contains no eligible source files.");
                 continue;
             }
 
             var productionFiles = discovery.Files
-                .Where(file => !IsTestSource(file, module.IsTestProject))
+                .Where(file => !IsTestSource(file, module.IsTestProject || module.IsTestSupport
+                    || module.ProjectKind.Equals("Test", StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
             var testFiles = discovery.Files
                 .Where(file => IsTestSource(file, module.IsTestProject))
@@ -165,7 +164,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
         var projectFiles = module.ProjectFiles
             .Append(module.ProjectFile ?? string.Empty)
             .Where(file => !string.IsNullOrWhiteSpace(file))
-            .Select(file => Path.GetFullPath(file))
+            .Select(file => Path.IsPathRooted(file) ? Path.GetFullPath(file) : Path.GetFullPath(Path.Combine(modulePath, file)))
             .Distinct(PathComparer)
             .OrderBy(file => file, PathComparer)
             .ToArray();
@@ -206,7 +205,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 ["csharp.sourceScope"] = sourceSet
             },
             ClasspathResolutionComplete = false,
-            HasDeclaredDependencies = projectFiles.Length > 0,
+            HasDeclaredDependencies = false,
             IncludeGeneratedCode = false,
             IncludeTestCode = includeTestCode
         };
@@ -276,10 +275,11 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
 
             try
             {
-                foreach (var file in Directory.EnumerateFiles(directory, "*.cs", SearchOption.TopDirectoryOnly))
+                foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0
+                    if (!Path.GetExtension(file).Equals(".cs", StringComparison.OrdinalIgnoreCase)
+                        || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0
                         || IsGeneratedSource(file))
                     {
                         continue;

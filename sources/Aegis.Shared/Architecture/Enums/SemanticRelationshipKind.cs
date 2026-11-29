@@ -17,5 +17,7 @@ public enum SemanticRelationshipKind
     Injects = 8,
     Registers = 9,
     LoadsDynamically = 10,
-    Actualizes = 11
+    Actualizes = 11,
+    Imports = 12,
+    Exports = 13
 }

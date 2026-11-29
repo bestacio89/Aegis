@@ -51,7 +51,7 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
 
         await orchestrator.AnalyzeAsync(context);
 
-        adapter.Requests.Should().HaveCount(2);
+        adapter.Requests.Should().HaveCount(3);
         var production = adapter.Requests.Single(request => request.SourceSetNames.Contains("production"));
         var tests = adapter.Requests.Single(request => request.SourceSetNames.Contains("test"));
 
@@ -64,7 +64,12 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
 
         tests.SourceFiles.Should().ContainSingle().Which.Should().Be(testFile);
         tests.IncludeTestCode.Should().BeTrue();
-        adapter.Requests.SelectMany(request => request.SourceFiles).Should().NotContain(nestedFile);
+        var nestedRequest = adapter.Requests.Single(request =>
+            Path.GetFullPath(request.ProjectPath) == Path.GetFullPath(nestedRoot));
+        nestedRequest.SourceFiles.Should().ContainSingle().Which.Should().Be(nestedFile);
+        adapter.Requests.Where(request =>
+                Path.GetFullPath(request.ProjectPath) == Path.GetFullPath(project.Root))
+            .SelectMany(request => request.SourceFiles).Should().NotContain(nestedFile);
         context.SemanticAnalysisRuns.Should().HaveCount(2);
     }
 
@@ -125,7 +130,7 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
 
         var request = adapter.Requests.Should().ContainSingle().Which;
         request.ClasspathResolutionComplete.Should().BeFalse();
-        request.HasDeclaredDependencies.Should().BeTrue();
+        request.HasDeclaredDependencies.Should().BeFalse();
         request.InputDiagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == "CSharpBuildConfigurationNotEvaluated" && diagnostic.AffectsCoverage);
     }

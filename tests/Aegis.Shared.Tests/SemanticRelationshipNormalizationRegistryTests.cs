@@ -18,6 +18,8 @@ public sealed class SemanticRelationshipNormalizationRegistryTests
     [InlineData(SemanticRelationshipKind.Registers, ArchitectureRelationshipKind.Registration)]
     [InlineData(SemanticRelationshipKind.LoadsDynamically, ArchitectureRelationshipKind.DynamicLoading)]
     [InlineData(SemanticRelationshipKind.Actualizes, ArchitectureRelationshipKind.Actualizes)]
+    [InlineData(SemanticRelationshipKind.Imports, ArchitectureRelationshipKind.Imports)]
+    [InlineData(SemanticRelationshipKind.Exports, ArchitectureRelationshipKind.Exports)]
     [InlineData(SemanticRelationshipKind.DependsOn, ArchitectureRelationshipKind.Unknown)]
     [InlineData(SemanticRelationshipKind.Unknown, ArchitectureRelationshipKind.Unknown)]
     public void Maps_native_kinds_without_promoting_generic_dependencies(

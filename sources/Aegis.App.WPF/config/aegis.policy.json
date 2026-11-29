@@ -5,54 +5,46 @@
     "ReportDetailLevel": "SummaryOnly",
     "EnableGlobalWeighting": true,
     "RuleThresholds": {},
-
     "Cohesion": {
       "MaxMembersPerClass": 35,
-      "MaxMethodFieldRatio": 5.0
+      "MaxMethodFieldRatio": 5
     },
-
     "ErrorHandling": {
       "AllowEmptyCatch": false,
       "AllowGenericCatch": false,
       "RequireLoggingOrRethrow": true
     },
-
     "ApiConsistency": {
       "EnforceLowercaseRoutes": true,
       "EnforceNoTrailingSlash": true,
       "CheckPluralization": true
     },
-
     "DependencyGraph": {
       "MaxDependenciesPerModule": 8
     },
-
     "Complexity": {
       "MaxCyclomaticComplexity": 8,
       "MaxLinesPerMethod": 40
     },
-
     "Maintainability": {
       "MinMaintainabilityIndex": 80,
       "RequireCommentDensityCheck": true,
-      "MinCommentDensity": 8.0,
+      "MinCommentDensity": 8,
       "MaxLinesPerFile": 400,
       "ComplexityWeight": 2.5,
       "LineWeight": 0.015,
       "IncludeDocCommentsInScore": true,
-      "Factor": 1.0,
+      "Factor": 1,
       "HealthImpactWeight": 0.5,
       "CriticalThreshold": 50
     },
-
     "Security": {
       "ScanForHardcodedSecrets": true,
       "EnforceSafeCryptography": true,
       "DetectWeakSSLProtocols": true,
       "Enabled": true,
-      "MinimumScore": 75.0
+      "MinimumScore": 75
     },
-
     "Coupling": {
       "MaxImportsPerFile": 20,
       "MaxInternalModuleRefs": 10,
@@ -61,7 +53,6 @@
       "DetectCircularDependencies": true,
       "MaxCouplingRatio": 0.75
     },
-
     "Repository": {
       "RequiredFiles": [
         "README.md",
@@ -79,43 +70,116 @@
       "EnforceGovernanceFiles": true,
       "EnforceCiPresence": true,
       "CheckLargeFiles": true,
-      "CheckTodoDensity": true
+      "CheckTodoDensity": true,
+      "RequireDependencyLock": true
     },
-
     "Architecture": {
       "EnforceLayerBoundaries": true,
-
       "AllowedDependencies": {
-        "Api": ["Application", "Domain", "Infrastructure", "Contracts"],
-        "Application": ["Domain", "Contracts"],
+        "Api": [
+          "Application",
+          "Domain",
+          "Infrastructure",
+          "Contracts"
+        ],
+        "Application": [
+          "Domain",
+          "Contracts"
+        ],
         "Domain": [],
-        "Infrastructure": ["Domain", "Application", "Contracts"],
+        "Infrastructure": [
+          "Domain",
+          "Application",
+          "Contracts"
+        ],
         "Contracts": [],
-        "Presentation": ["Application", "Contracts", "Client"],
-        "Consumer": ["Application", "Domain", "Infrastructure", "Contracts"],
-        "Client": ["Contracts"],
-        "Tests": ["Api", "Application", "Domain", "Infrastructure", "Contracts", "Presentation", "Consumer", "Client", "Tests"]
+        "Presentation": [
+          "Application",
+          "Contracts",
+          "Client"
+        ],
+        "Consumer": [
+          "Application",
+          "Domain",
+          "Infrastructure",
+          "Contracts"
+        ],
+        "Client": [
+          "Contracts"
+        ],
+        "Tests": [
+          "Api",
+          "Application",
+          "Domain",
+          "Infrastructure",
+          "Contracts",
+          "Presentation",
+          "Consumer",
+          "Client",
+          "Tests"
+        ]
       },
-
       "LayerHints": {
-        "Api": ["Api", "Controllers", "CompositionRoot"],
-        "Application": ["Application", "Services", "Handlers", "UseCases"],
-        "Domain": ["Domain", "Core", "Entities", "Models"],
-        "Infrastructure": ["Infrastructure", "Infra", "Data", "Persistence", "Repository"],
-        "Contracts": ["Contracts", "Abstractions", "Dtos", "Interfaces"],
-        "Presentation": ["Admin", "Presentation", "Web", "Ui", "Front"],
-        "Consumer": ["Consumer", "Worker", "Background", "Jobs"],
-        "Client": ["Client", "ClientHttp", "Unity"],
-        "Tests": ["Test", "Tests", "Testing"]
+        "Api": [
+          "Api",
+          "Controllers",
+          "CompositionRoot"
+        ],
+        "Application": [
+          "Application",
+          "Services",
+          "Handlers",
+          "UseCases"
+        ],
+        "Domain": [
+          "Domain",
+          "Core",
+          "Entities",
+          "Models"
+        ],
+        "Infrastructure": [
+          "Infrastructure",
+          "Infra",
+          "Data",
+          "Persistence",
+          "Repository"
+        ],
+        "Contracts": [
+          "Contracts",
+          "Abstractions",
+          "Dtos",
+          "Interfaces"
+        ],
+        "Presentation": [
+          "Admin",
+          "Presentation",
+          "Web",
+          "Ui",
+          "Front"
+        ],
+        "Consumer": [
+          "Consumer",
+          "Worker",
+          "Background",
+          "Jobs"
+        ],
+        "Client": [
+          "Client",
+          "ClientHttp",
+          "Unity"
+        ],
+        "Tests": [
+          "Test",
+          "Tests",
+          "Testing"
+        ]
       },
-
       "EnforcementByLanguage": {
         "C#": "Strict",
         "Java": "Strict",
         "Python": "Advisory",
         "TypeScript": "Strict"
       },
-
       "DesignPatterns": {
         "EnforceRepositoryPattern": true,
         "RequireRepositoryInterface": true,
@@ -180,7 +244,7 @@
         "MaxAllowedMethodsForAnemic": 1,
         "CheckEncapsulation": true,
         "LayerScaling": {
-          "Domain": 1.0,
+          "Domain": 1,
           "Application": 1.25,
           "Infrastructure": 1.5,
           "Api": 1.2
@@ -222,7 +286,6 @@
         }
       }
     },
-
     "Node": {
       "DisallowEval": true,
       "DisallowChildProcess": true,
@@ -231,7 +294,6 @@
       "EnforceESModules": true,
       "EnforceRequireUsage": true
     },
-
     "Frontend": {
       "Enabled": true,
       "EnforceSelectorNaming": true,
@@ -263,14 +325,12 @@
       "EnforceDependencyInjection": true,
       "DetectBusinessLogicInUI": true
     },
-
     "CircularDependency": {
       "Enabled": true,
       "MaxDependencyDepth": 8,
       "TreatAsError": true,
       "CrossLanguageDetection": true
     },
-
     "Configuration": {
       "Enabled": true,
       "RequiredFiles": [
@@ -295,7 +355,6 @@
         "requirements-dev.txt"
       ]
     },
-
     "Transaction": {
       "Enabled": true,
       "FrameworkHints": {
@@ -327,7 +386,6 @@
       "MaxTransactionBlockLines": 100,
       "DetectNestedTransactions": true
     },
-
     "Performance": {
       "Enabled": true,
       "MaxNestedLoopDepth": 3,
@@ -342,7 +400,6 @@
       "DetectSynchronousWaits": true,
       "SuggestAsyncStreams": true
     },
-
     "Dependency": {
       "Enabled": true,
       "CheckOutdatedPackages": true,
@@ -386,7 +443,6 @@
       "FailOnUnpinnedVersions": true,
       "FailOnHighRiskDependencies": true
     },
-
     "Naming": {
       "Enabled": true,
       "EnforcePascalCase": true,

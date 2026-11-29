@@ -124,10 +124,10 @@ flowchart TB
     MODULES --> REQUEST["SemanticAnalysisRequest"]
     REQUEST --> JAVA["Java adapter / Eclipse JDT worker"]
     REQUEST --> KOTLIN["Kotlin adapter / K2 worker"]
-    REQUEST --> CS["C# semantic adapter / Roslyn"]
+    REQUEST --> CS["C# project analyzer → Roslyn adapter"]
     CS --> CSC["Target-scoped CSharpCompilationContext"]
     CSC --> CPROV["ASP.NET · HttpClient · EF Core<br/>MassTransit · gRPC providers"]
-    REQUEST --> TS["TypeScript / JavaScript adapters<br/>TypeScript compiler API worker"]
+    REQUEST --> TS["TypeScript / JavaScript adapters<br/>TypeScript compiler API worker<br/>module imports / exports"]
     REQUEST --> PY["Python discovery and specialized evaluators"]
 
     JAVA --> RUN["SemanticAnalysisRun"]
@@ -137,8 +137,8 @@ flowchart TB
     TS --> SPECIAL
     PY --> SPECIAL
 
-    RUN --> SYMBOLS["Semantic symbols"]
-    RUN --> RELS["Semantic relationships"]
+    RUN --> SYMBOLS["Semantic symbols<br/>including source-file modules"]
+    RUN --> RELS["Semantic relationships<br/>including module imports / exports"]
     RUN --> INTEGRATIONS["API / messaging integration evidence"]
     RUN --> DIAG["Diagnostics, capabilities and coverage"]
     SPECIAL --> INTEGRATIONS
@@ -249,6 +249,8 @@ flowchart TB
 6. D1-B7 — end-to-end polyglot validation.
 
 The Java adapter is a reference baseline, not a ceiling. Known Java limitations—such as incomplete external classpath closure—must not be copied as permanent constraints.
+
+**Current parity PR:** C# project-level orchestration now routes discovered C# modules through the existing Roslyn adapter and the shared semantic pipeline. TypeScript/JavaScript module import/export relationships are emitted from compiler module resolution. Existing C# relationship extraction and the previously validated relationship implementations remain unchanged. Python general semantic analysis remains deferred; this PR does not claim full cross-language parity.
 
 ## 7. ADR extraction guide
 

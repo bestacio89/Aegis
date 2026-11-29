@@ -5,6 +5,7 @@ using Aegis.Shared.Architecture.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Aegis.Architecture.Analysis.Semantics;
 
@@ -195,9 +196,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             if (diagnostic.Severity == DiagnosticSeverity.Hidden)
                 continue;
 
-            var line = diagnostic.Location.IsInSource
+            LinePosition? line = diagnostic.Location.IsInSource
                 ? diagnostic.Location.GetLineSpan().StartLinePosition
-                : (LinePosition?)null;
+                : null;
 
             diagnostics.Add(new AnalysisDiagnostic
             {

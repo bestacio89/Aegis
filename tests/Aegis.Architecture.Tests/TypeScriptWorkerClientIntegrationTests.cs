@@ -836,7 +836,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             packageName.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(packageDirectory);
         File.WriteAllText(Path.Combine(packageDirectory, "package.json"),
-            $"""{"name":"{{packageName}}","types":"index.d.ts"}""");
+            System.Text.Json.JsonSerializer.Serialize(new { name = packageName, types = "index.d.ts" }));
         File.WriteAllText(Path.Combine(packageDirectory, "index.d.ts"), declaration);
     }
 

@@ -74,11 +74,14 @@ public sealed class ArchitectureDependencyInjectionTests
             .ToArray();
         var pipeline = provider.GetRequiredService<SemanticAnalysisPipeline>();
 
-        Assert.Equal(["Java", "JavaScript", "Kotlin", "TypeScript"], analyzers);
-        Assert.Equal(["Java", "JavaScript", "Kotlin", "TypeScript"], pipeline.RegisteredLanguages);
+        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "TypeScript"], analyzers);
+        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "TypeScript"], pipeline.RegisteredLanguages);
+        Assert.NotNull(provider.GetRequiredService<CSharpSemanticAnalysisOrchestrator>());
         Assert.NotNull(provider.GetRequiredService<KotlinSemanticAnalysisOrchestrator>());
         Assert.NotNull(provider.GetRequiredService<TypeScriptSemanticAnalysisOrchestrator>());
         Assert.NotNull(provider.GetRequiredService<JavaScriptSemanticAnalysisOrchestrator>());
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("C#", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
             adapter.Language.Equals("Java", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>

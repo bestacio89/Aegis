@@ -106,6 +106,10 @@ public sealed class SemanticAnalysisPipeline
             cancellationToken).ConfigureAwait(false);
 
         ProjectArchitectureComponents(context, architectureMap.Configuration);
+        context.IntegrationEvidenceCatalog = new IntegrationEvidenceCatalog(
+            context.MessageIntegrationEvidenceRegistry,
+            context.RpcIntegrationEvidenceRegistry,
+            context.DataAccessEvidenceRegistry);
         MatchApiClientRequestsToServerEndpoints(context);
         context.ArchitectureClassificationDiagnostics.InsertRange(0, architectureMap.Diagnostics);
     }
@@ -128,8 +132,48 @@ public sealed class SemanticAnalysisPipeline
                 ?? Array.Empty<ApiEndpointEvidence>())
             .Concat(context.SemanticAnalysisRuns.SelectMany(run => run.ServerApiEndpoints))
             .ToArray();
-        context.ServerApiEndpointDiscoveryRegistry = new ServerApiEndpointDiscoveryRegistry(evidence);
+        var reconciled = evidence
+            .GroupBy(item => (
+                File: Path.GetFullPath(item.SourceFile),
+                item.StartLine,
+                item.StartColumn,
+                item.HandlerIdentity,
+                Route: item.RouteTemplate ?? string.Empty,
+                Methods: string.Join(",", item.HttpMethods.OrderBy(method => method, StringComparer.Ordinal))),
+                new ApiEndpointOccurrenceComparer())
+            .Select(group => group
+                .OrderByDescending(item => item.ProviderId.StartsWith("typescript-semantic-", StringComparison.Ordinal))
+                .First())
+            .ToArray();
+        context.ServerApiEndpointDiscoveryRegistry = new ServerApiEndpointDiscoveryRegistry(reconciled);
     }
+
+
+    private sealed class ApiEndpointOccurrenceComparer :
+        IEqualityComparer<(string File, int StartLine, int StartColumn, string HandlerIdentity, string Route, string Methods)>
+    {
+        public bool Equals(
+            (string File, int StartLine, int StartColumn, string HandlerIdentity, string Route, string Methods) left,
+            (string File, int StartLine, int StartColumn, string HandlerIdentity, string Route, string Methods) right) =>
+            PathComparer.Equals(left.File, right.File)
+            && left.StartLine == right.StartLine
+            && left.StartColumn == right.StartColumn
+            && string.Equals(left.HandlerIdentity, right.HandlerIdentity, StringComparison.Ordinal)
+            && string.Equals(left.Route, right.Route, StringComparison.Ordinal)
+            && string.Equals(left.Methods, right.Methods, StringComparison.Ordinal);
+
+        public int GetHashCode((string File, int StartLine, int StartColumn, string HandlerIdentity, string Route, string Methods) value) =>
+            HashCode.Combine(
+                PathComparer.GetHashCode(value.File),
+                value.StartLine,
+                value.StartColumn,
+                StringComparer.Ordinal.GetHashCode(value.HandlerIdentity),
+                StringComparer.Ordinal.GetHashCode(value.Route),
+                StringComparer.Ordinal.GetHashCode(value.Methods));
+    }
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private void RecordMissingLanguageAnalyzers(ProjectArchitectureContext context)
     {

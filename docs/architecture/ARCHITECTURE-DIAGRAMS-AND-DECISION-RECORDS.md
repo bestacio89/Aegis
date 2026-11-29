@@ -127,7 +127,7 @@ flowchart TB
     REQUEST --> CS["C# semantic adapter / Roslyn"]
     CS --> CSC["Target-scoped CSharpCompilationContext"]
     CSC --> CPROV["ASP.NET · HttpClient · EF Core<br/>MassTransit · gRPC providers"]
-    REQUEST --> TS["TypeScript / JavaScript specialized providers"]
+    REQUEST --> TS["TypeScript / JavaScript adapters<br/>TypeScript compiler API worker"]
     REQUEST --> PY["Python discovery and specialized evaluators"]
 
     JAVA --> RUN["SemanticAnalysisRun"]
@@ -154,7 +154,7 @@ flowchart TB
 
 - Java and Kotlin have general semantic adapters and worker-backed analysis.
 - C# now has a general Roslyn semantic adapter and an internal shared compilation context. The target-aware provider overloads consume the same compilation and syntax trees; legacy entry points retain their existing standalone reference-discovery behavior.
-- TypeScript/JavaScript has syntax and framework-specific analysis, but not a general compiler-program/type-checker adapter.
+- TypeScript/JavaScript now has separate language adapters over the pinned TypeScript compiler API worker. The worker constructs module-scoped compiler programs and emits normalized symbols, relationships, compiler diagnostics and supported API/messaging observations. Existing syntax-based providers remain the fallback for patterns not yet semantically bound.
 - Python has discovery and specialized evaluators, but not a general semantic adapter.
 - The diagram deliberately shows specialized providers separately from general semantic adapters. Their existence must not be interpreted as language-wide semantic parity.
 
@@ -262,3 +262,43 @@ When a formal ADR is created, use the relevant diagram and linked technical docu
 6. **Status:** proposed, accepted, superseded or deprecated, with the implementation checkpoint and commit.
 
 Do not retroactively label a proposed target as implemented. Preserve the distinction between the decision date, implementation date and validation evidence.
+
+
+## 6. TypeScript / JavaScript semantic analysis — implemented foundation
+
+TypeScript and JavaScript share the TypeScript compiler engine but remain separate Aegis language identities. Each npm module and declared compiler configuration is analysed in its own request. The worker is host-deployed; it never invokes package scripts, project builds or restore commands.
+
+```mermaid
+flowchart TB
+    MODULE["Discovered npm module ownership"] --> ENUM["Bounded source/config discovery"]
+    ENUM --> TS["tsconfig.json scopes"]
+    ENUM --> JS["jsconfig.json scopes"]
+    TS --> REQUEST["SemanticAnalysisRequest"]
+    JS --> REQUEST
+    REQUEST --> ADAPTER["TypeScript / JavaScript adapters"]
+    ADAPTER --> NODE["Host-controlled Node.js worker"]
+    NODE --> CONFIG["Static compiler configuration parsing"]
+    CONFIG --> PROGRAM["TypeScript Program + TypeChecker"]
+    PROGRAM --> SYMBOLS["Normalized symbols"]
+    PROGRAM --> RELS["Resolved calls / inheritance / implementations"]
+    PROGRAM --> DIAG["Compiler and configuration diagnostics"]
+    SYMBOLS --> RUN["SemanticAnalysisRun"]
+    RELS --> RUN
+    DIAG --> RUN
+    RUN --> PIPELINE["Shared SemanticAnalysisPipeline"]
+    PIPELINE --> GRAPH["Architecture component projection"]
+```
+
+### Decisions preserved
+
+- TypeScript and JavaScript use distinct adapter IDs, language identities and source-extension scopes while sharing one pinned compiler engine.
+- Each discovered `tsconfig.json` or `jsconfig.json` is an independent compiler scope. Project references are not built; no target build scripts execute.
+- A missing compiler configuration is an inferred analysis and remains partial. Compiler errors, unavailable workers, timeouts and malformed responses cannot become clean results.
+- Source discovery is bounded, excludes generated/build/dependency directories and respects nested npm module ownership.
+- Worker requests and responses have byte limits, request timeouts, a 1 GiB Node heap cap, serialized worker concurrency, process-tree termination and host-controlled executable/worker paths. Hosts can configure `AEGIS_NODE_EXECUTABLE` and `AEGIS_TYPESCRIPT_WORKER_PATH`; otherwise the resolver searches the host output and repository deployment roots.
+- Compiler/parser types remain inside the Node worker. Only language-neutral Aegis semantic contracts cross the process boundary.
+- Compiler-bound API evidence currently covers NestJS controller routes, Axios requests and explicitly imported Fetch implementations. Messaging evidence covers NestJS MessagePattern/EventPattern, KafkaJS producer/consumer calls and AMQP channel operations. Existing syntax providers remain active for additional Express, Fetch and client patterns; same-occurrence endpoint observations are reconciled before API matching.
+- RPC and data-access semantic producers are not claimed by this checkpoint. They remain separate parity work using their existing shared evidence contracts.
+- TypeScript project references are not built. A configuration that declares them is explicitly partial because referenced compiler outputs are not generated or assumed. Missing dependencies, unresolved imports, inaccessible paths, inferred configuration and worker failures likewise preserve incomplete coverage.
+
+**Implementation reference:** D1-B3 on Dependency governance PR #41.

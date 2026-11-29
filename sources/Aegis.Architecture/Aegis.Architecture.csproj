@@ -55,6 +55,10 @@
       Command="npm ci --no-audit --no-fund"
       WorkingDirectory="$(FrontendAnalyzerDirectory)" />
 
+    <Exec
+      Command="node --check typescript-semantic-worker.mjs"
+      WorkingDirectory="$(FrontendAnalyzerDirectory)" />
+
     <Error
       Condition="!Exists('$(FrontendAnalyzerDirectory)/node_modules/typescript/package.json')"
       Text="Frontend analyzer dependency 'typescript' is missing after npm ci." />
@@ -73,6 +77,7 @@
     <ItemGroup>
       <FrontendAnalyzerRuntimeFiles Include="$(FrontendAnalyzerEntryPoint)" />
       <FrontendAnalyzerRuntimeFiles Include="$(FrontendAnalyzerDirectory)/server-api-endpoint-analyzer.mjs" />
+      <FrontendAnalyzerRuntimeFiles Include="$(FrontendAnalyzerDirectory)/typescript-semantic-worker.mjs" />
       <FrontendAnalyzerRuntimeFiles Include="$(FrontendAnalyzerDirectory)/package.json" />
       <FrontendAnalyzerRuntimeFiles Include="$(FrontendAnalyzerDirectory)/package-lock.json" />
       <FrontendAnalyzerRuntimeFiles Include="$(FrontendAnalyzerDirectory)/node_modules/**/*" />

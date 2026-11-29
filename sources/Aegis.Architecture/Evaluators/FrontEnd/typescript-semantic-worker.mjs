@@ -1,0 +1,776 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import ts from "typescript";
+
+const input = await readInput();
+const root = fs.realpathSync.native(path.resolve(input.projectPath));
+const workspaceRoot = fs.realpathSync.native(path.resolve(input.workspaceRoot));
+const language = input.language;
+const startedAtUtc = new Date().toISOString();
+const isJavaScript = language === "JavaScript";
+const sourceExtensions = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
+const languageExtensions = isJavaScript
+    ? new Set([".js", ".jsx", ".mjs", ".cjs"])
+    : new Set([".ts", ".tsx", ".mts", ".cts"]);
+
+function isWithin(candidate, parent) {
+    const relative = path.relative(parent, candidate);
+    return relative === "" || (!path.isAbsolute(relative)
+        && relative !== ".." && !relative.startsWith(".." + path.sep));
+}
+const typeScriptLibraryRoot = path.dirname(ts.getDefaultLibFilePath({}));
+const maximumProjectFiles = 50_000;
+const configEnumeratedPaths = new Set();
+let configEnumerationLimitExceeded = false;
+function isAllowedCompilerPath(candidate) {
+    const absolute = path.resolve(candidate);
+    if (!isWithin(absolute, workspaceRoot) && !isWithin(absolute, typeScriptLibraryRoot))
+        return false;
+    try {
+        const real = fs.realpathSync.native(absolute);
+        return isWithin(real, workspaceRoot) || isWithin(real, typeScriptLibraryRoot);
+    } catch { return true; }
+}
+const safeConfigHost = {
+    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+    fileExists: file => isAllowedCompilerPath(file) && ts.sys.fileExists(file),
+    readFile: file => isAllowedCompilerPath(file) ? ts.sys.readFile(file) : undefined,
+    directoryExists: directory => isAllowedCompilerPath(directory) && ts.sys.directoryExists(directory),
+    getCurrentDirectory: () => root,
+    readDirectory: (directory, extensions, excludes, includes, depth) => {
+        if (!isAllowedCompilerPath(directory)) return [];
+        const discovered = ts.sys.readDirectory(directory, extensions, excludes, includes, depth)
+            .filter(isAllowedCompilerPath);
+        const accepted = [];
+        for (const file of discovered) {
+            const normalized = path.resolve(file);
+            if (configEnumeratedPaths.has(normalized)) continue;
+            if (configEnumeratedPaths.size >= maximumProjectFiles) {
+                configEnumerationLimitExceeded = true;
+                break;
+            }
+            configEnumeratedPaths.add(normalized);
+            accepted.push(file);
+        }
+        return accepted;
+    },
+    realpath: file => isAllowedCompilerPath(file) ? ts.sys.realpath(file) : path.resolve(file)
+};
+
+if (!["TypeScript", "JavaScript"].includes(language)
+    || !isWithin(root, workspaceRoot)
+    || !Array.isArray(input.sourceFiles)
+    || input.sourceFiles.length === 0) {
+    throw new Error("Invalid semantic analysis request.");
+}
+
+const sourceFiles = [...new Set(input.sourceFiles.map(file => path.resolve(file)))];
+if (sourceFiles.some(file => !isWithin(file, root) || !sourceExtensions.has(path.extname(file).toLowerCase())))
+    throw new Error("A source file is outside the module or has an unsupported language extension.");
+
+const configPath = input.providerOptions?.["typescript.configPath"] || "";
+let parsedConfig;
+let configDiagnostics = [];
+if (configPath) {
+    const normalizedConfig = path.resolve(configPath);
+    if (!isWithin(normalizedConfig, root) || !["tsconfig.json", "jsconfig.json"].includes(path.basename(normalizedConfig).toLowerCase()))
+        throw new Error("Compiler configuration path is outside the module or is not a supported config file.");
+
+    if (!isAllowedCompilerPath(normalizedConfig)) throw new Error("Compiler configuration resolves outside the workspace boundary.");
+    const read = ts.readConfigFile(normalizedConfig, safeConfigHost.readFile);
+    if (read.error) {
+        configDiagnostics.push(read.error);
+        parsedConfig = { fileNames: sourceFiles, options: {} };
+    } else {
+        parsedConfig = ts.parseJsonConfigFileContent(
+            read.config,
+            safeConfigHost,
+            path.dirname(normalizedConfig),
+            undefined,
+            normalizedConfig);
+        configDiagnostics.push(...(parsedConfig.errors ?? []));
+    }
+    if (configEnumerationLimitExceeded) {
+        configDiagnostics.push({
+            code: 90006,
+            category: ts.DiagnosticCategory.Error,
+            messageText: "The compiler configuration exceeds the 50,000-file static semantic analysis limit."
+        });
+    }
+} else {
+    parsedConfig = {
+        fileNames: sourceFiles,
+        options: {
+            allowJs: isJavaScript,
+            checkJs: false,
+            noEmit: true,
+            target: ts.ScriptTarget.Latest,
+            moduleResolution: ts.ModuleResolutionKind.Node10,
+            skipLibCheck: true
+        }
+    };
+}
+
+const configFilesOutsideModule = (parsedConfig.fileNames ?? [])
+    .map(file => path.resolve(file))
+    .filter(file => !isWithin(file, root));
+if (configFilesOutsideModule.length > 0) {
+    configDiagnostics.push({
+        code: 90005,
+        category: ts.DiagnosticCategory.Error,
+        messageText: "The compiler configuration selects source files outside the discovered module boundary. Those files were not attributed to this module."
+    });
+}
+const configuredFiles = [...new Set((parsedConfig.fileNames ?? []).map(file => path.resolve(file))
+    .filter(file => isWithin(file, root) && sourceExtensions.has(path.extname(file).toLowerCase())))];
+async function writeResultAndExit(result) {
+    await new Promise((resolve, reject) => {
+        process.stdout.write(JSON.stringify(result), error => error ? reject(error) : resolve());
+    });
+    process.exit(0);
+}
+
+if (isJavaScript && configPath && parsedConfig.options.allowJs !== true) {
+    const now = new Date().toISOString();
+    await writeResultAndExit({
+        runId: crypto.randomUUID().replaceAll("-", ""), language, engineId: "typescript-compiler-api",
+        engineVersion: ts.version, projectPath: root, targetName: input.targetName ?? null,
+        sourceSetNames: input.sourceSetNames ?? [], status: 1, startedAtUtc: now, completedAtUtc: now,
+        analyzedFileCount: 0, skippedFileCount: sourceFiles.length, capabilities: [], symbols: [],
+        relationships: [], serverApiEndpoints: [], apiClientRequests: [], messageIntegrations: [],
+        diagnostics: [{ code: "TypeScriptJavaScriptNotEnabled", component: "typescript-compiler-api",
+            language, engineId: "typescript-compiler-api", severity: "Error", message: "The declared compiler configuration does not enable allowJs; JavaScript files were not included in this program.", target: configPath, affectsCoverage: true }]
+    });
+}
+if (configPath && configuredFiles.length === 0) {
+    const now = new Date().toISOString();
+    await writeResultAndExit({
+        runId: crypto.randomUUID().replaceAll("-", ""), language, engineId: "typescript-compiler-api",
+        engineVersion: ts.version, projectPath: root, targetName: input.targetName ?? null,
+        sourceSetNames: input.sourceSetNames ?? [], status: 1, startedAtUtc: now, completedAtUtc: now,
+        analyzedFileCount: 0, skippedFileCount: sourceFiles.length, capabilities: [],
+        symbols: [], relationships: [], serverApiEndpoints: [], apiClientRequests: [], messageIntegrations: [],
+        diagnostics: [{ code: "TypeScriptConfigurationHasNoSourceFiles", component: "typescript-compiler-api",
+            language, engineId: "typescript-compiler-api", severity: "Error",
+            message: "The declared compiler configuration did not select any module-owned source files.",
+            target: configPath, affectsCoverage: true }]
+    });
+}
+const rootNames = configPath ? configuredFiles : sourceFiles;
+const options = {
+    ...parsedConfig.options,
+    noEmit: true,
+    incremental: false,
+    composite: false,
+    allowJs: isJavaScript || parsedConfig.options.allowJs === true,
+    checkJs: parsedConfig.options.checkJs === true,
+    noResolve: false
+};
+const host = ts.createCompilerHost(options, true);
+const originalFileExists = host.fileExists.bind(host);
+const originalReadFile = host.readFile.bind(host);
+const originalGetSourceFile = host.getSourceFile.bind(host);
+const originalDirectoryExists = host.directoryExists.bind(host);
+const originalGetDirectories = host.getDirectories.bind(host);
+host.fileExists = file => isAllowedCompilerPath(file) && originalFileExists(file);
+host.readFile = file => isAllowedCompilerPath(file) ? originalReadFile(file) : undefined;
+host.getSourceFile = (fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile) =>
+    isAllowedCompilerPath(fileName)
+        ? originalGetSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile)
+        : undefined;
+host.directoryExists = directory => isAllowedCompilerPath(directory) && originalDirectoryExists(directory);
+host.getDirectories = directory => isAllowedCompilerPath(directory)
+    ? originalGetDirectories(directory).filter(isAllowedCompilerPath)
+    : [];
+host.readDirectory = safeConfigHost.readDirectory;
+host.getCurrentDirectory = () => root;
+host.realpath = file => isAllowedCompilerPath(file) ? ts.sys.realpath(file) : path.resolve(file);
+const program = ts.createProgram({ rootNames, options, host });
+const checker = program.getTypeChecker();
+const sourceKey = file => {
+    const normalized = path.resolve(file);
+    return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
+};
+const sourceRootSet = new Set(rootNames.map(sourceKey));
+const diagnostics = [
+    ...configDiagnostics,
+    ...program.getOptionsDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+    ...program.getSyntacticDiagnostics(),
+    ...program.getSemanticDiagnostics()
+];
+if ((parsedConfig.projectReferences ?? []).length > 0) {
+    diagnostics.push({
+        code: 90003,
+        category: ts.DiagnosticCategory.Error,
+        messageText: "The declared compiler configuration contains project references. Referenced projects are not built or executed during static discovery; their compiler outputs must already be available for complete binding."
+    });
+}
+const packageManifest = path.join(root, "package.json");
+if (fs.existsSync(packageManifest) && isAllowedCompilerPath(packageManifest)) {
+    try {
+        const packageJson = JSON.parse(fs.readFileSync(packageManifest, "utf8"));
+        const declaredDependencies = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+            .flatMap(section => Object.keys(packageJson[section] ?? {}));
+        let current = root;
+        let hasNodeModules = false;
+        while (isWithin(current, workspaceRoot)) {
+            const candidate = path.join(current, "node_modules");
+            if (fs.existsSync(candidate) && isAllowedCompilerPath(candidate)) {
+                hasNodeModules = true;
+                break;
+            }
+            if (current === workspaceRoot) break;
+            current = path.dirname(current);
+        }
+        if (declaredDependencies.length > 0 && !hasNodeModules) {
+            diagnostics.push({
+                code: 90001,
+                category: ts.DiagnosticCategory.Error,
+                messageText: "The module declares npm dependencies but no workspace-local node_modules directory is available. External type resolution is incomplete."
+            });
+        }
+    } catch (error) {
+        diagnostics.push({
+            code: 90002,
+            category: ts.DiagnosticCategory.Error,
+            messageText: "The package manifest could not be read for dependency coverage validation: " + error.message
+        });
+    }
+} else if (fs.existsSync(packageManifest)) {
+    diagnostics.push({
+        code: 90004,
+        category: ts.DiagnosticCategory.Error,
+        messageText: "The package manifest resolves outside the workspace boundary and was not read."
+    });
+}
+const symbols = [];
+const relationships = [];
+const symbolIds = new Map();
+const emittedSymbols = new Set();
+const capabilities = ["symbols", "relationships", "compiler-diagnostics"];
+const started = Date.now();
+
+function isProjectOwned(file) {
+    const relative = path.relative(root, path.resolve(file));
+    const segments = relative.split(path.sep);
+    return isWithin(path.resolve(file), root)
+        && !segments.some(segment => [".git", ".hg", ".svn", "node_modules", "dist", "build", "coverage", ".next", ".nuxt", ".angular", ".turbo", ".cache", "out", "generated"].includes(segment.toLowerCase()));
+}
+function normalizeFile(file) {
+    return path.resolve(file).split(path.sep).join("/");
+}
+function symbolKind(declaration) {
+    if (ts.isModuleDeclaration(declaration)) return 2;
+    if (ts.isClassDeclaration(declaration) || ts.isClassExpression(declaration)) return 4;
+    if (ts.isInterfaceDeclaration(declaration)) return 5;
+    if (ts.isEnumDeclaration(declaration)) return 7;
+    if (ts.isTypeAliasDeclaration(declaration)) return 14;
+    if (ts.isConstructorDeclaration(declaration)) return 10;
+    if (ts.isMethodDeclaration(declaration) || ts.isFunctionDeclaration(declaration)
+        || ts.isMethodSignature(declaration) || ts.isFunctionExpression(declaration)
+        || ts.isArrowFunction(declaration)) return 9;
+    if (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration)) return 12;
+    if (ts.isParameter(declaration)) return 13;
+    if (ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration)) return 11;
+    return 0;
+}
+function declarationName(declaration) {
+    return declaration.name && ts.isIdentifier(declaration.name)
+        ? declaration.name.text
+        : declaration.name && (ts.isStringLiteral(declaration.name) || ts.isNumericLiteral(declaration.name))
+            ? declaration.name.text : "<anonymous>";
+}
+function qualifiedName(symbol) {
+    try { return checker.getFullyQualifiedName(symbol).replace(/^"|"$/g, ""); }
+    catch { return symbol.getName(); }
+}
+function combine(prefix, suffix) {
+    let route = [prefix, suffix].filter(Boolean).join("/");
+    while (route.includes("//")) route = route.replaceAll("//", "/");
+    return route;
+}
+function getObjectProperty(expression, propertyName) {
+    if (!expression || !ts.isObjectLiteralExpression(expression)) return null;
+    const property = expression.properties.find(item =>
+        ts.isPropertyAssignment(item)
+        && ((ts.isIdentifier(item.name) && item.name.text === propertyName)
+            || (ts.isStringLiteral(item.name) && item.name.text === propertyName)));
+    return property?.initializer ?? null;
+}
+function sourceProvenance(sourceFile, node) {
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    return {
+        analyzerId: "typescript-compiler-api",
+        source: 2,
+        filePath: normalizeFile(sourceFile.fileName),
+        startLine: pos.line + 1,
+        startColumn: pos.character + 1,
+        confidence: 1
+    };
+}
+function declarationSymbol(node) {
+    if (!node.name) return null;
+    return checker.getSymbolAtLocation(node.name) ?? null;
+}
+function emitSymbol(symbol, declaration) {
+    const kind = symbolKind(declaration);
+    if (kind === 0) return null;
+    const sourceFile = declaration.getSourceFile();
+    const isProjectSource = isProjectOwned(sourceFile.fileName);
+    const qname = qualifiedName(symbol);
+    const symbolLanguage = [".js", ".jsx", ".mjs", ".cjs"].includes(path.extname(sourceFile.fileName).toLowerCase())
+        ? "JavaScript" : "TypeScript";
+    let containingSymbol = null;
+    let containingDeclaration = null;
+    for (let parent = declaration.parent; parent; parent = parent.parent) {
+        if (parent.name && symbolKind(parent) !== 0) {
+            const parentSymbol = declarationSymbol(parent);
+            if (parentSymbol) {
+                containingSymbol = parentSymbol;
+                containingDeclaration = parent;
+                break;
+            }
+        }
+    }
+    const containingSymbolId = containingSymbol
+        ? getOrEmitSymbol(containingSymbol, containingDeclaration)
+        : null;
+    const relativeModulePath = normalizeFile(path.relative(root, sourceFile.fileName));
+    const moduleExtension = path.extname(sourceFile.fileName);
+    const containerName = containingSymbol
+        ? qualifiedName(containingSymbol)
+        : relativeModulePath.slice(0, relativeModulePath.length - moduleExtension.length);
+    const containerKind = containingDeclaration
+        ? ts.SyntaxKind[containingDeclaration.kind]
+        : "Module";
+    const identity = symbolLanguage + "|" + (isProjectSource ? relativeModulePath : "external")
+        + "|" + kind + "|" + qname;
+    const id = crypto.createHash("sha256").update(identity).digest("hex").toUpperCase();
+    if (!emittedSymbols.has(id)) {
+        emittedSymbols.add(id);
+        const pos = sourceFile.getLineAndCharacterOfPosition(declaration.getStart(sourceFile));
+        const modifiers = ts.getModifiers(declaration)?.map(modifier => ts.SyntaxKind[modifier.kind]) ?? [];
+        const isClassMember = ts.isMethodDeclaration(declaration) || ts.isConstructorDeclaration(declaration)
+            || ts.isPropertyDeclaration(declaration) || ts.isGetAccessor(declaration)
+            || ts.isSetAccessor(declaration) || ts.isMethodSignature(declaration)
+            || ts.isPropertySignature(declaration);
+        const isExported = modifiers.includes("ExportKeyword") || modifiers.includes("DefaultKeyword");
+        const isPrivateIdentifier = declaration.name && ts.isPrivateIdentifier(declaration.name);
+        const visibility = modifiers.includes("PrivateKeyword") || isPrivateIdentifier ? "Private"
+            : modifiers.includes("ProtectedKeyword") ? "Protected"
+                : modifiers.includes("PublicKeyword") || isClassMember ? "Public"
+                    : isExported ? "Public" : "Unknown";
+        symbols.push({
+            id, kind, name: declarationName(declaration), qualifiedName: qname,
+            containerName, containerKind, language: symbolLanguage, projectPath: root,
+            owningProjectPath: isProjectSource ? root : null,
+            filePath: isProjectSource ? normalizeFile(sourceFile.fileName) : null,
+            startLine: pos.line + 1, startColumn: pos.character + 1,
+            containingSymbolId,
+            origin: isProjectSource ? 1 : 3, isTestCode: /(^|[/\\])(test|tests|__tests__)([/\\]|$)|\.(spec|test)\.[cm]?[jt]sx?$/i.test(sourceFile.fileName),
+            isPublic: visibility === "Public", declarationKind: ts.SyntaxKind[declaration.kind],
+            visibility, modifiers,
+            provenance: [sourceProvenance(sourceFile, declaration)]
+        });
+    }
+    symbolIds.set(symbol, id);
+    return id;
+}
+function getOrEmitSymbol(symbol, fallbackDeclaration) {
+    if (!symbol) return null;
+    if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+        try { symbol = checker.getAliasedSymbol(symbol); } catch { return null; }
+    }
+    if (symbolIds.has(symbol)) return symbolIds.get(symbol);
+    const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0] ?? fallbackDeclaration;
+    if (!declaration) return null;
+    return emitSymbol(symbol, declaration);
+}
+function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
+    const sourceId = getOrEmitSymbol(sourceSymbol, node);
+    if (!sourceId) return;
+    const targetId = getOrEmitSymbol(targetSymbol, node);
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const targetName = targetSymbol ? qualifiedName(targetSymbol) : node.getText(sourceFile);
+    const identity = sourceId + "|" + (targetId ?? targetName) + "|" + kind + "|" + normalizeFile(sourceFile.fileName) + "|" + node.getStart(sourceFile);
+    relationships.push({
+        id: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+        sourceSymbolId: sourceId,
+        targetSymbolId: targetId,
+        unresolvedTarget: targetId ? null : targetName,
+        kind,
+        resolutionStatus: targetId ? 1 : 3,
+        isTestCode: /(^|[/\\])(test|tests|__tests__)([/\\]|$)|\.(spec|test)\.[cm]?[jt]sx?$/i.test(sourceFile.fileName),
+        provenance: [{
+            analyzerId: "typescript-compiler-api", source: 2,
+            filePath: normalizeFile(sourceFile.fileName),
+            startLine: pos.line + 1, startColumn: pos.character + 1, confidence: 1
+        }]
+    });
+}
+function enclosingSymbol(node) {
+    for (let current = node.parent; current; current = current.parent) {
+        if ((ts.isClassDeclaration(current) || ts.isInterfaceDeclaration(current)
+            || ts.isFunctionDeclaration(current) || ts.isMethodDeclaration(current)
+            || ts.isConstructorDeclaration(current) || ts.isPropertyDeclaration(current)
+            || ts.isMethodSignature(current)) && current.name) {
+            const symbol = declarationSymbol(current);
+            if (symbol) return symbol;
+        }
+    }
+    return null;
+}
+function visit(sourceFile) {
+    function collect(node) {
+        if (node.name && (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)
+            || ts.isEnumDeclaration(node) || ts.isTypeAliasDeclaration(node)
+            || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)
+            || ts.isConstructorDeclaration(node) || ts.isPropertyDeclaration(node)
+            || ts.isPropertySignature(node) || ts.isMethodSignature(node)
+            || ts.isParameter(node) || ts.isVariableDeclaration(node)
+            || ts.isModuleDeclaration(node))) {
+            const symbol = declarationSymbol(node);
+            if (symbol) emitSymbol(symbol, node);
+        }
+        ts.forEachChild(node, collect);
+    }
+    collect(sourceFile);
+
+    function relationshipsVisitor(node) {
+        if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) {
+            const source = declarationSymbol(node);
+            if (source && node.heritageClauses) {
+                for (const clause of node.heritageClauses) {
+                    const kind = clause.token === ts.SyntaxKind.ImplementsKeyword ? 3 : 2;
+                    for (const type of clause.types) {
+                        const target = checker.getSymbolAtLocation(type.expression);
+                        addRelationship(source, target, kind, type, sourceFile);
+                    }
+                }
+            }
+        }
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+            const source = enclosingSymbol(node);
+            const signature = checker.getResolvedSignature(node);
+            const declaration = signature?.getDeclaration();
+            const target = declaration?.name ? checker.getSymbolAtLocation(declaration.name)
+                : declaration ? checker.getSymbolAtLocation(declaration) : null;
+            if (source) addRelationship(source, target, 4, node, sourceFile);
+        }
+        ts.forEachChild(node, relationshipsVisitor);
+    }
+    relationshipsVisitor(sourceFile);
+}
+for (const sourceFile of program.getSourceFiles()) {
+    const file = path.resolve(sourceFile.fileName);
+    if (!isProjectOwned(file) || !sourceRootSet.has(sourceKey(file))
+        || !languageExtensions.has(path.extname(file).toLowerCase()))
+        continue;
+    visit(sourceFile);
+}
+
+
+const serverApiEndpoints = [];
+const apiClientRequests = [];
+const messageIntegrations = [];
+function importsFor(sourceFile) {
+    const bindings = new Map();
+    for (const statement of sourceFile.statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+        const clause = statement.importClause;
+        if (clause?.name) bindings.set(clause.name.text, { imported: "default", moduleName: statement.moduleSpecifier.text });
+        if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+            for (const element of clause.namedBindings.elements)
+                bindings.set(element.name.text, { imported: element.propertyName?.text ?? element.name.text, moduleName: statement.moduleSpecifier.text });
+        }
+        if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings))
+            bindings.set(clause.namedBindings.name.text, { imported: "*", moduleName: statement.moduleSpecifier.text });
+    }
+    return bindings;
+}
+function isBoundImport(sourceFile, localName, modules, importedNames = null) {
+    const binding = importsFor(sourceFile).get(localName);
+    if (!binding || !modules.includes(binding.moduleName)
+        || (importedNames && !importedNames.includes(binding.imported))) return false;
+    const local = sourceFile.locals?.get(localName);
+    if (!local) return false;
+    let resolved = local;
+    if ((local.flags & ts.SymbolFlags.Alias) !== 0) {
+        try { resolved = checker.getAliasedSymbol(local); } catch { return false; }
+    }
+    return (resolved.declarations ?? []).some(declaration =>
+        isProjectOwned(declaration.getSourceFile().fileName) === false
+        && declaration.getSourceFile().fileName.includes("node_modules"));
+}
+function decoratorsOf(node) {
+    return ts.canHaveDecorators(node) ? ts.getDecorators(node) ?? [] : [];
+}
+function staticExpression(expression) {
+    if (!expression) return { value: "", status: 1 };
+    if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression))
+        return { value: expression.text, status: 1 };
+    if (ts.isTemplateExpression(expression))
+        return { value: expression.getText(), status: 2 };
+    return { value: expression.getText(), status: 3 };
+}
+function sourceLocation(sourceFile, node) {
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    return { line: pos.line + 1, column: pos.character + 1 };
+}
+function handlerName(node, sourceFile) {
+    for (let current = node.parent; current; current = current.parent) {
+        if ((ts.isMethodDeclaration(current) || ts.isFunctionDeclaration(current)) && current.name)
+            return current.name.getText(sourceFile);
+    }
+    return "<anonymous>";
+}
+function addNestEvidence(sourceFile) {
+    const imports = importsFor(sourceFile);
+    const nestCommon = new Set(["@nestjs/common"]);
+    const nestMicroservices = new Set(["@nestjs/microservices"]);
+    function importedDecorator(decorator, expectedModules, names) {
+        let expression = decorator.expression;
+        if (ts.isCallExpression(expression)) expression = expression.expression;
+        if (!ts.isIdentifier(expression)) return null;
+        const binding = imports.get(expression.text);
+        if (!binding || !expectedModules.has(binding.moduleName) || !names.includes(binding.imported)) return null;
+        const symbol = checker.getSymbolAtLocation(expression);
+        if (!symbol) return null;
+        let resolved = symbol;
+        if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+            try { resolved = checker.getAliasedSymbol(symbol); } catch { return null; }
+        }
+        if (!(resolved.declarations ?? []).some(item => item.getSourceFile().fileName.includes("node_modules")))
+            return null;
+        return binding.imported;
+    }
+    function visit(node) {
+        if (ts.isClassDeclaration(node) && node.name) {
+            const controllerDecorator = decoratorsOf(node).find(item =>
+                importedDecorator(item, nestCommon, ["Controller"]) === "Controller");
+            const prefix = controllerDecorator && ts.isCallExpression(controllerDecorator.expression)
+                ? staticExpression(controllerDecorator.expression.arguments[0])
+                : { value: "", status: 1 };
+            if (!controllerDecorator) { ts.forEachChild(node, visit); return; }
+            for (const member of node.members) {
+                if (!ts.isMethodDeclaration(member) || !member.name) continue;
+                const routeDecorators = decoratorsOf(member).map(item => ({
+                    decorator: item,
+                    name: importedDecorator(item, nestCommon, ["Get", "Post", "Put", "Patch", "Delete", "Options", "Head", "All"])
+                })).filter(item => item.name);
+                const messageDecorators = decoratorsOf(member).map(item => ({
+                    decorator: item,
+                    name: importedDecorator(item, nestMicroservices, ["MessagePattern", "EventPattern"])
+                })).filter(item => item.name);
+                for (const routeDecorator of routeDecorators) {
+                    const route = ts.isCallExpression(routeDecorator.decorator.expression)
+                        ? staticExpression(routeDecorator.decorator.expression.arguments[0])
+                        : { value: "", status: 1 };
+                    const fullRoute = combine(prefix.value, route.value);
+                    const status = prefix.status === 3 || route.status === 3 ? 3
+                        : prefix.status === 2 || route.status === 2 ? 2 : 1;
+                    const location = sourceLocation(sourceFile, member);
+                    const handlerIdentity = node.name.getText(sourceFile) + "." + member.name.getText(sourceFile);
+                    const identity = normalizeFile(sourceFile.fileName) + "|endpoint|" + member.getStart(sourceFile)
+                        + "|" + routeDecorator.name + "|" + fullRoute;
+                    serverApiEndpoints.push({
+                        evidenceId: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+                        language, framework: "NestJS", providerId: "typescript-semantic-nestjs",
+                        modulePath: root, sourceFile: path.resolve(sourceFile.fileName),
+                        startLine: location.line, startColumn: location.column, handlerIdentity,
+                        httpMethods: [routeDecorator.name === "All" ? "*" : routeDecorator.name.toUpperCase()],
+                        routeTemplate: fullRoute, resolutionStatus: status,
+                        routeCompositionEvidence: ["NestJS decorator symbols resolved through the compiler TypeChecker."],
+                        declarationEvidence: member.getText(sourceFile)
+                    });
+                }
+                for (const messageDecorator of messageDecorators) {
+                    const expression = messageDecorator.decorator.expression;
+                    const destination = ts.isCallExpression(expression) && expression.arguments[0]
+                        ? staticExpression(expression.arguments[0])
+                        : { value: "", status: 3 };
+                    const location = sourceLocation(sourceFile, member);
+                    const identity = normalizeFile(sourceFile.fileName) + "|message|" + member.getStart(sourceFile)
+                        + "|" + messageDecorator.name;
+                    messageIntegrations.push({
+                        evidenceId: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+                        language, framework: "NestJS", providerId: "typescript-semantic-nestjs-messaging",
+                        modulePath: root, sourceFile: path.resolve(sourceFile.fileName),
+                        startLine: location.line, startColumn: location.column,
+                        operation: 1, messageTypeIdentity: null, messageTypeExpression: null,
+                        destinationKind: 0, destinationIdentity: destination.status === 1 ? destination.value : null,
+                        destinationExpression: destination.value, handlerIdentity: node.name.getText(sourceFile) + "." + member.name.getText(sourceFile),
+                        resolutionStatus: destination.status === 1 ? 0 : destination.status === 2 ? 1 : 2,
+                        resolutionEvidence: ["NestJS message decorator symbol resolved through the compiler TypeChecker."],
+                        declarationEvidence: member.getText(sourceFile)
+                    });
+                }
+            }
+        }
+        ts.forEachChild(node, visit);
+    }
+    visit(sourceFile);
+}
+function addApiClientEvidence(sourceFile) {
+    const imports = importsFor(sourceFile);
+    const methods = new Map([["get","GET"],["post","POST"],["put","PUT"],["patch","PATCH"],["delete","DELETE"],["head","HEAD"],["options","OPTIONS"]]);
+    function visit(node) {
+        if (ts.isCallExpression(node)) {
+            let framework = null, providerId = null, method = null, uri = null, bound = false;
+            if (ts.isIdentifier(node.expression)) {
+                const binding = imports.get(node.expression.text);
+                if (binding && ["node-fetch", "undici", "cross-fetch"].includes(binding.moduleName)
+                    && binding.imported === "default" && node.arguments.length > 0) {
+                    bound = isBoundImport(sourceFile, node.expression.text, [binding.moduleName]);
+                    framework = "Fetch API"; providerId = "typescript-semantic-fetch";
+                    method = "GET"; uri = node.arguments[0];
+                }
+            } else if (ts.isPropertyAccessExpression(node.expression)
+                && ts.isIdentifier(node.expression.expression)) {
+                const receiver = node.expression.expression.text;
+                const binding = imports.get(receiver);
+                if (binding?.moduleName === "axios" && node.arguments.length > 0
+                    && methods.has(node.expression.name.text.toLowerCase())) {
+                    bound = isBoundImport(sourceFile, receiver, ["axios"]);
+                    framework = "Axios"; providerId = "typescript-semantic-axios";
+                    method = methods.get(node.expression.name.text.toLowerCase()); uri = node.arguments[0];
+                }
+            }
+            if (bound && framework && uri) {
+                const target = staticExpression(uri);
+                const location = sourceLocation(sourceFile, node);
+                const identity = normalizeFile(sourceFile.fileName) + "|client|" + node.getStart(sourceFile);
+                apiClientRequests.push({
+                    evidenceId: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+                    language, framework, providerId, modulePath: root,
+                    sourceFile: path.resolve(sourceFile.fileName),
+                    startLine: location.line, startColumn: location.column,
+                    callerIdentity: handlerName(node, sourceFile),
+                    httpMethod: method, requestUriExpression: target.value,
+                    baseAddressExpression: null,
+                    resolutionStatus: target.status === 1 ? 0 : target.status === 2 ? 1 : 2,
+                    resolutionEvidence: ["HTTP client function/method import resolved through the compiler TypeChecker."],
+                    declarationEvidence: node.getText(sourceFile)
+                });
+            }
+        }
+        ts.forEachChild(node, visit);
+    }
+    visit(sourceFile);
+}
+function typeComesFromPackage(expression, packageName) {
+    try {
+        const type = checker.getTypeAtLocation(expression);
+        const symbol = type.aliasSymbol ?? type.getSymbol();
+        return (symbol?.declarations ?? []).some(declaration =>
+            declaration.getSourceFile().fileName.includes("node_modules")
+            && declaration.getSourceFile().fileName.includes(packageName));
+    } catch { return false; }
+}
+function addMessagingEvidence(sourceFile) {
+    function visit(node) {
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+            const receiver = node.expression.expression;
+            const method = node.expression.name.text;
+            let operation = null, destinationKind = 0, destinationExpression = null, framework = null;
+            if (typeComesFromPackage(receiver, "kafkajs")) {
+                framework = "KafkaJS";
+                if (method === "send") { operation = 0; destinationKind = 1; destinationExpression = node.arguments[0] && getObjectProperty(node.arguments[0], "topic"); }
+                if (method === "subscribe") { operation = 1; destinationKind = 1; destinationExpression = node.arguments[0] && getObjectProperty(node.arguments[0], "topic"); }
+            } else if (typeComesFromPackage(receiver, "amqplib")) {
+                framework = "AMQP";
+                if (method === "publish") { operation = 0; destinationKind = 3; destinationExpression = node.arguments[0]; }
+                if (method === "sendToQueue") { operation = 2; destinationKind = 2; destinationExpression = node.arguments[0]; }
+                if (method === "consume") { operation = 1; destinationKind = 2; destinationExpression = node.arguments[0]; }
+            }
+            if (operation !== null) {
+                const destination = destinationExpression
+                    ? staticExpression(destinationExpression)
+                    : { value: "", status: 3 };
+                const location = sourceLocation(sourceFile, node);
+                const identity = normalizeFile(sourceFile.fileName) + "|message|" + node.getStart(sourceFile);
+                messageIntegrations.push({
+                    evidenceId: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+                    language, framework, providerId: "typescript-semantic-" + framework.toLowerCase(),
+                    modulePath: root, sourceFile: path.resolve(sourceFile.fileName),
+                    startLine: location.line, startColumn: location.column,
+                    operation, messageTypeIdentity: null, messageTypeExpression: null,
+                    destinationKind, destinationIdentity: destination.status === 1 ? destination.value : null,
+                    destinationExpression: destination.value, handlerIdentity: handlerName(node, sourceFile),
+                    resolutionStatus: destination.status === 1 ? 0 : destination.status === 2 ? 1 : 2,
+                    resolutionEvidence: ["Receiver method type resolved to the declared broker client package through the compiler TypeChecker."],
+                    declarationEvidence: node.getText(sourceFile)
+                });
+            }
+        }
+        ts.forEachChild(node, visit);
+    }
+    visit(sourceFile);
+}
+
+for (const sourceFile of program.getSourceFiles()) {
+    const file = path.resolve(sourceFile.fileName);
+    if (!isProjectOwned(file) || !sourceRootSet.has(file)
+        || !languageExtensions.has(path.extname(file).toLowerCase())) continue;
+    addNestEvidence(sourceFile);
+    addApiClientEvidence(sourceFile);
+    addMessagingEvidence(sourceFile);
+}
+
+function mapDiagnostic(diagnostic) {
+    const location = diagnostic.file && diagnostic.start != null
+        ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start) : null;
+    return {
+        code: "TS" + diagnostic.code,
+        component: "typescript-compiler-api",
+        language,
+        engineId: "typescript-compiler-api",
+        severity: diagnostic.category === ts.DiagnosticCategory.Error ? "Error"
+            : diagnostic.category === ts.DiagnosticCategory.Warning ? "Warning" : "Info",
+        line: location ? location.line + 1 : null,
+        column: location ? location.character + 1 : null,
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+        target: diagnostic.file?.fileName ?? root,
+        affectsCoverage: diagnostic.category === ts.DiagnosticCategory.Error
+    };
+}
+const mappedDiagnostics = diagnostics.map(mapDiagnostic);
+const hasErrors = diagnostics.some(item => item.category === ts.DiagnosticCategory.Error);
+const configMissing = !configPath;
+const elapsed = Date.now() - started;
+const result = {
+    runId: crypto.randomUUID().replaceAll("-", ""),
+    language,
+    engineId: "typescript-compiler-api",
+    engineVersion: ts.version,
+    projectPath: root,
+    targetName: input.targetName ?? null,
+    sourceSetNames: input.sourceSetNames ?? [],
+    status: hasErrors || configMissing ? 3 : 2,
+    startedAtUtc,
+    completedAtUtc: new Date().toISOString(),
+    analyzedFileCount: rootNames.length,
+    skippedFileCount: Math.max(0, sourceFiles.length - rootNames.length),
+    capabilities: [...capabilities, "server-api-endpoints", "api-client-requests", "message-integrations"],
+    symbols,
+    relationships,
+    serverApiEndpoints,
+    apiClientRequests,
+    messageIntegrations,
+    diagnostics: mappedDiagnostics
+};
+process.stdout.write(JSON.stringify(result));
+
+async function readInput() {
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of process.stdin) {
+        length += chunk.length;
+        if (length > 16_777_216) throw new Error("Worker input exceeded its hard limit.");
+        chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}

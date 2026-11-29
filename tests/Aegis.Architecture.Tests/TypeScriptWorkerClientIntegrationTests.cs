@@ -1,0 +1,329 @@
+using Aegis.Architecture.Analysis.Semantics;
+using Aegis.Shared.Architecture.Enums;
+using Aegis.Shared.Architecture.Models;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace Aegis.Architecture.Tests;
+
+public sealed class TypeScriptWorkerClientIntegrationTests
+{
+    [Fact]
+    public async Task Compiler_worker_resolves_symbols_calls_api_and_messaging_evidence()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceRoot);
+        WritePackage(root, "@nestjs/common", """
+            export declare function Controller(path?: string): ClassDecorator;
+            export declare function Get(path?: string): MethodDecorator;
+            export declare function Post(path?: string): MethodDecorator;
+            """);
+        WritePackage(root, "@nestjs/microservices", """
+            export declare function MessagePattern(pattern: string): MethodDecorator;
+            """);
+        WritePackage(root, "axios", """
+            declare const axios: { get(url: string): Promise<unknown> };
+            export default axios;
+            """);
+        WritePackage(root, "kafkajs", """
+            export interface Producer { send(input: { topic: string; messages: unknown[] }): Promise<void>; }
+            export interface Consumer { subscribe(input: { topic: string }): Promise<void>; }
+            export class Kafka {
+                producer(): Producer;
+                consumer(): Consumer;
+            }
+            """);
+
+        var configPath = Path.Combine(root, "tsconfig.json");
+        var packagePath = Path.Combine(root, "package.json");
+        var sourcePath = Path.Combine(sourceRoot, "heroes.controller.ts");
+        await File.WriteAllTextAsync(packagePath, """
+            {
+              "name": "semantic-fixture",
+              "dependencies": {
+                "@nestjs/common": "1.0.0",
+                "@nestjs/microservices": "1.0.0",
+                "axios": "1.0.0",
+                "kafkajs": "1.0.0"
+              }
+            }
+            """);
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "strict": true,
+                "experimentalDecorators": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "moduleResolution": "node",
+                "skipLibCheck": true
+              },
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(sourcePath, """
+            import { Controller, Get, Post } from "@nestjs/common";
+            import { MessagePattern } from "@nestjs/microservices";
+            import axios from "axios";
+            import { Kafka } from "kafkajs";
+
+            interface HeroContract {
+                run(): void;
+            }
+
+            @Controller("/heroes")
+            export class HeroesController implements HeroContract {
+                @Get(":id")
+                @Post("create")
+                @MessagePattern("heroes.created")
+                run(): void {
+                    this.helper();
+                }
+
+                private helper(): void {}
+            }
+
+            export async function browseHeroes(): Promise<unknown> {
+                return axios.get("/heroes");
+            }
+
+            const kafka = new Kafka();
+            const producer = kafka.producer();
+            producer.send({ topic: "heroes", messages: [] });
+            const consumer = kafka.consumer();
+            consumer.subscribe({ topic: "heroes" });
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory,
+                "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            client.IsConfigured.Should().BeTrue();
+
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "semantic-fixture",
+                SourceFiles = [sourcePath],
+                SourceRoots = [root],
+                TargetName = "tsconfig.json",
+                SourceSetNames = ["project"],
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.Completed,
+                because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
+            run.Capabilities.Should().Contain(
+                ["symbols", "relationships", "compiler-diagnostics", "server-api-endpoints",
+                    "api-client-requests", "message-integrations"]);
+            run.Symbols.Should().Contain(symbol => symbol.Name == "HeroesController");
+            run.Symbols.Should().Contain(symbol => symbol.Name == "HeroContract");
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Implements
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.ServerApiEndpoints.Should().HaveCount(2);
+            run.ServerApiEndpoints.Should().Contain(endpoint =>
+                endpoint.Framework == "NestJS" && endpoint.RouteTemplate == "/heroes/:id");
+            run.ServerApiEndpoints.Should().Contain(endpoint =>
+                endpoint.Framework == "NestJS" && endpoint.RouteTemplate == "/heroes/create");
+            run.ApiClientRequests.Should().ContainSingle(requestEvidence =>
+                requestEvidence.Framework == "Axios" && requestEvidence.RequestUriExpression == "/heroes");
+            run.MessageIntegrations.Should().HaveCount(3);
+            run.MessageIntegrations.Should().Contain(evidence =>
+                evidence.Framework == "NestJS" && evidence.DestinationExpression == "heroes.created");
+            run.MessageIntegrations.Should().Contain(evidence =>
+                evidence.Framework == "KafkaJS"
+                && evidence.Operation == MessageIntegrationOperation.Publish
+                && evidence.DestinationIdentity == "heroes");
+            run.MessageIntegrations.Should().Contain(evidence =>
+                evidence.Framework == "KafkaJS"
+                && evidence.Operation == MessageIntegrationOperation.Consume
+                && evidence.DestinationIdentity == "heroes");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+
+    [Fact]
+    public async Task JavaScript_worker_uses_the_declared_allowJs_program_and_preserves_language_identity()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceRoot);
+        var configPath = Path.Combine(root, "jsconfig.json");
+        var packagePath = Path.Combine(root, "package.json");
+        var sourcePath = Path.Combine(sourceRoot, "service.js");
+        await File.WriteAllTextAsync(packagePath, """{"name":"javascript-fixture"}""");
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "allowJs": true,
+                "checkJs": true,
+                "noEmit": true,
+                "target": "ES2022",
+                "module": "commonjs"
+              },
+              "include": ["src/**/*.js"]
+            }
+            """);
+        await File.WriteAllTextAsync(sourcePath, """
+            export class Service {
+                run() { this.helper(); }
+                helper() {}
+            }
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "JavaScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "javascript-fixture",
+                SourceFiles = [sourcePath],
+                SourceRoots = [root],
+                TargetName = "jsconfig.json",
+                SourceSetNames = ["project"],
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.Completed,
+                because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
+            run.Language.Should().Be("JavaScript");
+            run.Symbols.Should().Contain(symbol =>
+                symbol.Language == "JavaScript" && symbol.Name == "Service");
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+
+    [Fact]
+    public async Task JavaScript_worker_returns_a_valid_unsupported_run_when_allowJs_is_disabled()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceRoot);
+        var configPath = Path.Combine(root, "jsconfig.json");
+        var sourcePath = Path.Combine(sourceRoot, "service.js");
+        await File.WriteAllTextAsync(configPath, """{"compilerOptions":{"allowJs":false},"include":["src/**/*.js"]}""");
+        await File.WriteAllTextAsync(sourcePath, "export const value = 42;");
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "JavaScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "javascript-fixture",
+                SourceFiles = [sourcePath],
+                SourceRoots = [root],
+                TargetName = "jsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.Unsupported);
+            run.Diagnostics.Should().ContainSingle(diagnostic =>
+                diagnostic.Code == "TypeScriptJavaScriptNotEnabled" && diagnostic.AffectsCoverage);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void WritePackage(string root, string packageName, string declaration)
+    {
+        var packageDirectory = Path.Combine(root, "node_modules",
+            packageName.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(packageDirectory);
+        File.WriteAllText(Path.Combine(packageDirectory, "package.json"),
+            """{"name":"fixture","types":"index.d.ts"}""");
+        File.WriteAllText(Path.Combine(packageDirectory, "index.d.ts"), declaration);
+    }
+
+    private sealed class StaticOptionsMonitor<TOptions>(TOptions value) : IOptionsMonitor<TOptions>
+        where TOptions : class
+    {
+        public TOptions CurrentValue => value;
+        public TOptions Get(string? name) => value;
+        public IDisposable? OnChange(Action<TOptions, string?> listener) => null;
+    }
+}

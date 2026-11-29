@@ -42,7 +42,7 @@ public sealed class CSharpSemanticAnalysisAdapterTests
         run.Relationships.Should().Contain(relationship =>
             relationship.Kind == SemanticRelationshipKind.Implements
             && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
-            && relationship.TargetSymbolId is not null);
+            && relationship.TargetSymbolId != null);
         run.AnalyzedFileCount.Should().Be(2);
         run.Diagnostics.Should().NotContain(diagnostic => diagnostic.AffectsCoverage);
     }

@@ -49,7 +49,7 @@ An unresolved HTTP client call remains an HTTP request observation with unresolv
 - A database client dependency is not proof of a specific table read/write.
 - An inferred relationship is not equivalent to compiler- or runtime-confirmed evidence.
 
-## Phase 2 implementation boundary
+## Current implementation boundary
 
 This phase introduces the shared enum and executable contract tests for stable family ranges and distinct relationship kinds. It does not yet add an evidence registry, resolver, API discovery, integration analyzers, or graph edges. Those belong to subsequent phases and must consume this taxonomy without bypassing the evidence/provenance dimensions.
 

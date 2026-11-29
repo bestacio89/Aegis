@@ -47,11 +47,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 consume(queue: string, callback: (message: unknown) => void): unknown;
             }
             """);
+        WritePackage(root, "@types/node", """
+            declare function require(id: string): any;
+            declare var exports: any;
+            declare var module: { exports: any };
+            """);
 
         var configPath = Path.Combine(root, "tsconfig.json");
         var packagePath = Path.Combine(root, "package.json");
         var sourcePath = Path.Combine(sourceRoot, "heroes.controller.ts");
         var contractsPath = Path.Combine(sourceRoot, "contracts.ts");
+        var reexportsPath = Path.Combine(sourceRoot, "contracts-reexport.ts");
         var generatedSourcePath = Path.Combine(sourceRoot, "heroes.generated.ts");
         var generatedDirectory = Path.Combine(sourceRoot, "generated");
         Directory.CreateDirectory(generatedDirectory);
@@ -65,6 +71,9 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             export const createSharedHero = (): SharedHero => ({ id: "shared" });
             export const SharedHeroModel = class { id = "shared"; };
             """);
+        await File.WriteAllTextAsync(reexportsPath, """
+            export { SharedHero } from "./contracts";
+            """);
         await File.WriteAllTextAsync(packagePath, """
             {
               "name": "semantic-fixture",
@@ -74,7 +83,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 "axios": "1.0.0",
                 "kafkajs": "1.0.0",
                 "node-fetch": "1.0.0",
-                "amqplib": "1.0.0"
+                "amqplib": "1.0.0",
+                "@types/node": "1.0.0"
               }
             }
             """);
@@ -98,6 +108,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             import { Kafka } from "kafkajs";
             import fetch from "node-fetch";
             import type { SharedHero } from "./contracts";
+            import contracts = require("./contracts");
             import { Channel } from "amqplib";
 
             interface HeroContract {
@@ -117,6 +128,15 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             }
 
             export const sharedHero: SharedHero | null = null;
+            export const sharedHeroFromImportEquals: contracts.SharedHero | null = null;
+            const commonJsContracts = require("./contracts");
+            export const commonJsHero = commonJsContracts.createSharedHero();
+            exports.commonJsHero = commonJsHero;
+            module.exports = commonJsHero;
+
+            export async function loadContracts(): Promise<unknown> {
+                return import("./contracts");
+            }
 
             export async function browseHeroes(): Promise<unknown> {
                 return axios.get("/heroes");
@@ -162,7 +182,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 ProjectPath = root,
                 WorkspaceRoot = root,
                 ModuleName = "semantic-fixture",
-                SourceFiles = [sourcePath, contractsPath, generatedSourcePath, generatedDirectorySourcePath, testSourcePath],
+                SourceFiles = [sourcePath, contractsPath, reexportsPath, generatedSourcePath, generatedDirectorySourcePath, testSourcePath],
                 SourceRoots = [root],
                 IncludeGeneratedCode = false,
                 IncludeTestCode = false,
@@ -181,7 +201,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             run.Capabilities.Should().Contain(
                 ["symbols", "relationships", "compiler-diagnostics", "server-api-endpoints",
                     "api-client-requests", "message-integrations"]);
-            run.AnalyzedFileCount.Should().Be(2);
+            run.AnalyzedFileCount.Should().Be(3);
             run.SkippedFileCount.Should().Be(3);
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroesController");
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroContract");
@@ -193,6 +213,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "heroes.controller").Which;
             var contractsModule = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "contracts").Which;
+            var reexportsModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "contracts-reexport").Which;
             var sharedHeroSymbol = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Name == "SharedHero" && symbol.Kind == SemanticSymbolKind.Interface).Which;
             run.Relationships.Should().Contain(relationship =>
@@ -204,6 +226,27 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Exports
                 && relationship.SourceSymbolId == contractsModule.Id
                 && relationship.TargetSymbolId == sharedHeroSymbol.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Exports
+                && relationship.SourceSymbolId == reexportsModule.Id
+                && relationship.TargetSymbolId == contractsModule.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Where(relationship =>
+                    relationship.Kind == SemanticRelationshipKind.Imports
+                    && relationship.SourceSymbolId == controllerModule.Id
+                    && relationship.TargetSymbolId == contractsModule.Id)
+                .Should().HaveCountGreaterThanOrEqualTo(3);
+            var commonJsHeroSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "commonJsHero" && symbol.Kind == SemanticSymbolKind.Field).Which;
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Exports
+                && relationship.SourceSymbolId == controllerModule.Id
+                && relationship.TargetSymbolId == commonJsHeroSymbol.Id);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.LoadsDynamically
+                && relationship.SourceSymbolId == controllerModule.Id
+                && relationship.TargetSymbolId == contractsModule.Id
                 && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
             run.Symbols.Should().NotContain(symbol =>
                 symbol.Name == "GeneratedHeroMapper"
@@ -379,6 +422,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             import { helper } from "./helper.js";
             export class Service {
                 run() { helper(); }
+                async load() { return import("./helper.js"); }
             }
             """);
         await File.WriteAllTextAsync(helperPath, """
@@ -440,6 +484,11 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Exports
                 && relationship.SourceSymbolId == helperModule.Id
                 && relationship.TargetSymbolId == helperSymbol.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.LoadsDynamically
+                && relationship.SourceSymbolId == serviceModule.Id
+                && relationship.TargetSymbolId == helperModule.Id
                 && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
             run.Relationships.Should().Contain(relationship =>
                 relationship.Kind == SemanticRelationshipKind.Calls

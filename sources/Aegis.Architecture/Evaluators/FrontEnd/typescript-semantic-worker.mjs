@@ -375,7 +375,7 @@ function declarationSymbol(node) {
     }
     return checker.getSymbolAtLocation(node) ?? null;
 }
-function emitSymbol(symbol, declaration) {
+function emitSymbol(symbol, declaration, registerSymbolId = true) {
     const kind = symbolKind(declaration);
     if (kind === 0) return null;
     const sourceFile = declaration.getSourceFile();
@@ -440,7 +440,7 @@ function emitSymbol(symbol, declaration) {
             provenance: [sourceProvenance(sourceFile, declaration)]
         });
     }
-    symbolIds.set(symbol, id);
+    if (registerSymbolId || !symbolIds.has(symbol)) symbolIds.set(symbol, id);
     return id;
 }
 function getOrEmitSymbol(symbol, fallbackDeclaration) {
@@ -545,6 +545,12 @@ function addModuleImportExportRelationships(sourceFile) {
         if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
             addModuleRelationship(sourceFile, resolveModuleSourceFile(statement.moduleSpecifier),
                 12, statement, statement.moduleSpecifier.text);
+        } else if (ts.isImportEqualsDeclaration(statement)
+            && ts.isExternalModuleReference(statement.moduleReference)
+            && statement.moduleReference.expression
+            && ts.isStringLiteral(statement.moduleReference.expression)) {
+            const specifier = statement.moduleReference.expression;
+            addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, statement, specifier.text);
         } else if (ts.isExportDeclaration(statement)) {
             if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
                 addModuleRelationship(sourceFile, resolveModuleSourceFile(statement.moduleSpecifier),
@@ -571,15 +577,54 @@ function addModuleImportExportRelationships(sourceFile) {
                 statement, statement.name.getText(sourceFile));
         }
     }
-    function visitImportTypes(node) {
+    function isNodeGlobal(node) {
+        const symbol = checker.getSymbolAtLocation(node);
+        return (symbol?.declarations ?? []).some(declaration =>
+            normalizeFile(declaration.getSourceFile().fileName)
+                .toLowerCase().includes("/node_modules/@types/node/"));
+    }
+    function isCommonJsExportTarget(expression) {
+        if (!ts.isPropertyAccessExpression(expression)) return false;
+        if (ts.isIdentifier(expression.expression) && expression.expression.text === "exports")
+            return isNodeGlobal(expression.expression);
+        if (ts.isIdentifier(expression.expression) && expression.expression.text === "module"
+            && expression.name.text === "exports")
+            return isNodeGlobal(expression.expression);
+        if (ts.isPropertyAccessExpression(expression.expression)
+            && ts.isIdentifier(expression.expression.expression)
+            && expression.expression.expression.text === "module"
+            && expression.expression.name.text === "exports")
+            return isNodeGlobal(expression.expression.expression);
+        return false;
+    }
+    function visitModuleExpressions(node) {
         if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
             && ts.isStringLiteral(node.argument.literal)) {
             const specifier = node.argument.literal;
             addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, node, specifier.text);
         }
-        ts.forEachChild(node, visitImportTypes);
+        if (ts.isCallExpression(node)) {
+            if (node.expression.kind === ts.SyntaxKind.ImportKeyword
+                && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+                const specifier = node.arguments[0];
+                addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 10, node, specifier.text);
+            } else if (ts.isIdentifier(node.expression) && node.expression.text === "require"
+                && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])
+                && isNodeGlobal(node.expression)) {
+                const specifier = node.arguments[0];
+                addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, node, specifier.text);
+            }
+        }
+        if (ts.isBinaryExpression(node)
+            && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+            && isCommonJsExportTarget(node.left)) {
+            const target = checker.getSymbolAtLocation(node.right);
+            if (target)
+                addModuleSymbolRelationship(sourceFile, target, node, node.right.getText(sourceFile));
+        }
+        ts.forEachChild(node, visitModuleExpressions);
     }
-    visitImportTypes(sourceFile);
+    visitModuleExpressions(sourceFile);
 }
 
 function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
@@ -622,7 +667,7 @@ function visit(sourceFile) {
             || ts.isArrowFunction(node) || ts.isPropertyAssignment(node);
         if (symbolKind(node) !== 0 && (node.name || expressionDeclaration)) {
             const symbol = declarationSymbol(node);
-            if (symbol) emitSymbol(symbol, node);
+            if (symbol) emitSymbol(symbol, node, !expressionDeclaration || !symbolIds.has(symbol));
         }
         ts.forEachChild(node, collect);
     }

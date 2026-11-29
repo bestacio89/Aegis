@@ -59,7 +59,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             .OrderBy(module => module.Path, PathComparer)
             .ToArray();
 
-        if (context.Language.Equals(Language, StringComparison.OrdinalIgnoreCase))
+        if (modules.Length == 0 && context.Language.Equals(Language, StringComparison.OrdinalIgnoreCase))
         {
             var rootPath = Path.GetFullPath(context.RootPath);
             var rootModule = context.Modules.FirstOrDefault(module =>

@@ -147,7 +147,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         {
             cancellationToken.ThrowIfCancellationRequested();
             var root = tree.GetRoot(cancellationToken);
-            var semanticModel = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var semanticModel = compilationContext.GetSemanticModel(tree);
 
             foreach (var declaration in root.DescendantNodesAndSelf().OfType<BaseTypeDeclarationSyntax>())
             {

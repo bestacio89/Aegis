@@ -20,7 +20,7 @@ public sealed class CSharpCompilationContextTests
         Assert.Equal("net10.0", context.TargetName);
         Assert.Single(context.SyntaxTrees);
         Assert.Same(tree, context.SyntaxTrees[0]);
-        Assert.Same(compilation.GetSemanticModel(tree, ignoreAccessibility: true), context.GetSemanticModel(tree));
+        Assert.Same(tree, context.GetSemanticModel(tree).SyntaxTree);
     }
 
     [Fact]

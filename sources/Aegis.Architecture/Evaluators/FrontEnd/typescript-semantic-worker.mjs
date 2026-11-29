@@ -70,6 +70,14 @@ const sourceFiles = [...new Set(input.sourceFiles.map(file => path.resolve(file)
 if (sourceFiles.some(file => !isWithin(file, root) || !sourceExtensions.has(path.extname(file).toLowerCase())))
     throw new Error("A source file is outside the module or has an unsupported language extension.");
 
+const sourceKey = file => {
+    const normalized = path.resolve(file);
+    return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
+};
+// The host manifest is the authoritative module-ownership boundary. Compiler
+// configuration globs must not expand a module run into nested workspace modules.
+const hostOwnedSourceFiles = new Set(sourceFiles.map(sourceKey));
+
 const configPath = input.providerOptions?.["typescript.configPath"] || "";
 let parsedConfig;
 let configDiagnostics = [];
@@ -113,9 +121,8 @@ if (configPath) {
     };
 }
 
-const configFilesOutsideModule = (parsedConfig.fileNames ?? [])
-    .map(file => path.resolve(file))
-    .filter(file => !isWithin(file, root));
+const configuredSourcePaths = [...new Set((parsedConfig.fileNames ?? []).map(file => path.resolve(file)))];
+const configFilesOutsideModule = configuredSourcePaths.filter(file => !isWithin(file, root));
 if (configFilesOutsideModule.length > 0) {
     configDiagnostics.push({
         code: 90005,
@@ -123,8 +130,21 @@ if (configFilesOutsideModule.length > 0) {
         messageText: "The compiler configuration selects source files outside the discovered module boundary. Those files were not attributed to this module."
     });
 }
-const configuredFiles = [...new Set((parsedConfig.fileNames ?? []).map(file => path.resolve(file))
-    .filter(file => isWithin(file, root) && sourceExtensions.has(path.extname(file).toLowerCase())))];
+const configuredFilesOutsideOwnedScope = configuredSourcePaths.filter(file =>
+    isWithin(file, root)
+    && sourceExtensions.has(path.extname(file).toLowerCase())
+    && !hostOwnedSourceFiles.has(sourceKey(file)));
+if (configuredFilesOutsideOwnedScope.length > 0) {
+    configDiagnostics.push({
+        code: 90007,
+        category: ts.DiagnosticCategory.Error,
+        messageText: "The compiler configuration selects source files outside the host-discovered module ownership scope. Nested modules and undiscovered files were not promoted into this module's semantic evidence."
+    });
+}
+const configuredFiles = configuredSourcePaths.filter(file =>
+    isWithin(file, root)
+    && hostOwnedSourceFiles.has(sourceKey(file))
+    && sourceExtensions.has(path.extname(file).toLowerCase()));
 async function writeResultAndExit(result) {
     await new Promise((resolve, reject) => {
         process.stdout.write(JSON.stringify(result), error => error ? reject(error) : resolve());
@@ -189,10 +209,6 @@ host.getCurrentDirectory = () => root;
 host.realpath = file => isAllowedCompilerPath(file) ? ts.sys.realpath(file) : path.resolve(file);
 const program = ts.createProgram({ rootNames, options, host });
 const checker = program.getTypeChecker();
-const sourceKey = file => {
-    const normalized = path.resolve(file);
-    return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
-};
 const includeGeneratedCode = input.includeGeneratedCode === true;
 const includeTestCode = input.includeTestCode === true;
 const generatedDirectoryNames = new Set([
@@ -279,9 +295,9 @@ const capabilities = ["symbols", "relationships", "compiler-diagnostics"];
 const started = Date.now();
 
 function isProjectOwned(file) {
-    const relative = path.relative(root, path.resolve(file));
-    const segments = relative.split(path.sep);
-    return isWithin(path.resolve(file), root)
+    const normalized = path.resolve(file);
+    const segments = path.relative(root, normalized).split(path.sep);
+    return hostOwnedSourceFiles.has(sourceKey(normalized))
         && !segments.some(segment => [".git", ".hg", ".svn", "node_modules"].includes(segment.toLowerCase()));
 }
 function normalizeFile(file) {
@@ -371,7 +387,10 @@ function emitSymbol(symbol, declaration) {
     const containerKind = containingDeclaration
         ? ts.SyntaxKind[containingDeclaration.kind]
         : "Module";
-    const identity = symbolLanguage + "|" + (isProjectSource ? relativeModulePath : "external")
+    const externalSourceIdentity = isWithin(path.resolve(sourceFile.fileName), workspaceRoot)
+        ? "workspace-external/" + normalizeFile(path.relative(workspaceRoot, sourceFile.fileName))
+        : "typescript-library/" + normalizeFile(path.relative(typeScriptLibraryRoot, sourceFile.fileName));
+    const identity = symbolLanguage + "|" + (isProjectSource ? relativeModulePath : externalSourceIdentity)
         + "|" + kind + "|" + qname;
     const id = crypto.createHash("sha256").update(identity).digest("hex").toUpperCase();
     if (!emittedSymbols.has(id)) {

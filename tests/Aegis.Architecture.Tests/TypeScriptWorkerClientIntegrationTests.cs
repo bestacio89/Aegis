@@ -372,6 +372,88 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task Compiler_configuration_cannot_expand_semantic_ownership_into_nested_modules()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        var nestedRoot = Path.Combine(root, "packages", "nested");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(nestedRoot);
+        var configPath = Path.Combine(root, "tsconfig.json");
+        var sourcePath = Path.Combine(sourceRoot, "entry.ts");
+        var nestedSourcePath = Path.Combine(nestedRoot, "nested.ts");
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "strict": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "skipLibCheck": true
+              },
+              "include": ["**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(sourcePath, """
+            import { NestedEntity } from "../packages/nested/nested";
+            export class RootEntity extends NestedEntity {}
+            """);
+        await File.WriteAllTextAsync(nestedSourcePath, "export class NestedEntity {}");
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "root-module",
+                SourceFiles = [sourcePath],
+                SourceRoots = [root],
+                TargetName = "tsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.PartiallyCompleted);
+            run.Diagnostics.Should().Contain(diagnostic =>
+                diagnostic.Code == "TS90007" && diagnostic.AffectsCoverage);
+            run.Symbols.Should().ContainSingle(symbol => symbol.Name == "RootEntity")
+                .Which.OwningProjectPath.Should().Be(root);
+            var nestedSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "NestedEntity").Which;
+            nestedSymbol.Origin.Should().Be(SemanticSymbolOrigin.External);
+            nestedSymbol.FilePath.Should().BeNull();
+            nestedSymbol.OwningProjectPath.Should().BeNull();
+            run.Relationships.Should().Contain(relationship =>
+                relationship.TargetSymbolId == nestedSymbol.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static void WritePackage(string root, string packageName, string declaration)
     {
         var packageDirectory = Path.Combine(root, "node_modules",

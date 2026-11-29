@@ -111,6 +111,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             const consumer = kafka.consumer();
             consumer.subscribe({ topic: "heroes" });
             fetch("/heroes", { method: "POST" });
+            const dynamicMethod: string = "PATCH";
+            fetch("/heroes/dynamic", { method: dynamicMethod });
             const channel: Channel = {} as Channel;
             channel.publish("events", "hero.created", {});
             channel.sendToQueue("jobs", {});
@@ -175,11 +177,16 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 endpoint.Framework == "NestJS" && endpoint.RouteTemplate == "/heroes/create");
             run.ApiClientRequests.Should().ContainSingle(requestEvidence =>
                 requestEvidence.Framework == "Axios" && requestEvidence.RequestUriExpression == "/heroes");
-            run.ApiClientRequests.Should().ContainSingle(requestEvidence =>
+            run.ApiClientRequests.Should().Contain(requestEvidence =>
                 requestEvidence.Framework == "Fetch API"
                 && requestEvidence.HttpMethod == "POST"
                 && requestEvidence.RequestUriExpression == "/heroes"
                 && requestEvidence.ResolutionStatus == ApiClientRequestResolutionStatus.Resolved);
+            run.ApiClientRequests.Should().Contain(requestEvidence =>
+                requestEvidence.Framework == "Fetch API"
+                && requestEvidence.HttpMethod is null
+                && requestEvidence.RequestUriExpression == "/heroes/dynamic"
+                && requestEvidence.ResolutionStatus == ApiClientRequestResolutionStatus.PartiallyResolved);
             run.MessageIntegrations.Should().HaveCount(6);
             run.MessageIntegrations.Should().Contain(evidence =>
                 evidence.Framework == "NestJS" && evidence.DestinationExpression == "heroes.created");

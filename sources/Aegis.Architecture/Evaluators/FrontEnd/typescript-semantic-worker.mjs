@@ -629,14 +629,21 @@ function fetchMethod(call, expression) {
 
     if (expression.properties.some(property =>
         ts.isSpreadAssignment(property)
-        || (ts.isPropertyAssignment(property) && ts.isComputedPropertyName(property.name))))
+        || (property.name && ts.isComputedPropertyName(property.name))))
         return { value: null, status: 2 };
 
-    const methodProperty = getObjectProperty(expression, "method");
-    if (!methodProperty)
+    const methodMember = expression.properties.find(property =>
+        property.name
+        && (ts.isIdentifier(property.name)
+            || ts.isStringLiteral(property.name)
+            || ts.isNoSubstitutionTemplateLiteral(property.name))
+        && property.name.text === "method");
+    if (!methodMember)
         return { value: "GET", status: 1 };
+    if (!ts.isPropertyAssignment(methodMember))
+        return { value: null, status: 2 };
 
-    const method = staticExpression(methodProperty);
+    const method = staticExpression(methodMember.initializer);
     return method.status === 1
         ? { value: method.value.toUpperCase(), status: 1 }
         : { value: null, status: 2 };

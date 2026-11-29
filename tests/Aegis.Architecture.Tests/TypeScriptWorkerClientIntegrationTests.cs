@@ -238,6 +238,92 @@ public sealed class TypeScriptWorkerClientIntegrationTests
 
 
     [Fact]
+    public async Task Compiler_worker_separates_test_source_evidence_from_production_dependencies()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        var testRoot = Path.Combine(root, "tests");
+        Directory.CreateDirectory(sourceRoot);
+        Directory.CreateDirectory(testRoot);
+        var configPath = Path.Combine(root, "tsconfig.json");
+        var productionPath = Path.Combine(sourceRoot, "service.ts");
+        var testPath = Path.Combine(testRoot, "service.test.ts");
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "strict": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "skipLibCheck": true
+              },
+              "include": ["src/**/*.ts", "tests/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(productionPath, "export class ProductionService {}");
+        await File.WriteAllTextAsync(testPath, """
+            import { ProductionService } from "../src/service";
+            export class ProductionServiceTests extends ProductionService {}
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "source-scope-fixture",
+                SourceFiles = [productionPath, testPath],
+                SourceRoots = [root],
+                TargetName = "tsconfig.json",
+                SourceSetNames = ["test"],
+                IncludeTestCode = true,
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath,
+                    ["typescript.sourceScope"] = "test"
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.Completed,
+                because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
+            run.AnalyzedFileCount.Should().Be(1);
+            run.SkippedFileCount.Should().Be(1);
+            run.SourceSetNames.Should().ContainSingle().Which.Should().Be("test");
+            var testSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "ProductionServiceTests").Which;
+            testSymbol.IsTestCode.Should().BeTrue();
+            var productionSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "ProductionService").Which;
+            productionSymbol.IsTestCode.Should().BeFalse();
+            run.Relationships.Should().Contain(relationship =>
+                relationship.TargetSymbolId == productionSymbol.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task JavaScript_worker_uses_the_declared_allowJs_program_and_preserves_language_identity()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

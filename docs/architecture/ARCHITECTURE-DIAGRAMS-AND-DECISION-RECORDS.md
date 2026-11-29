@@ -278,7 +278,8 @@ flowchart TB
     REQUEST --> ADAPTER["TypeScript / JavaScript adapters"]
     ADAPTER --> NODE["Host-controlled Node.js worker"]
     NODE --> CONFIG["Static compiler configuration parsing"]
-    CONFIG --> PROGRAM["TypeScript Program + TypeChecker"]
+    CONFIG --> SCOPE["Independent production / test evidence scopes"]
+    SCOPE --> PROGRAM["TypeScript Program + TypeChecker"]
     PROGRAM --> SYMBOLS["Normalized symbols"]
     PROGRAM --> RELS["Resolved calls / inheritance / implementations"]
     PROGRAM --> DIAG["Compiler and configuration diagnostics"]
@@ -292,10 +293,10 @@ flowchart TB
 ### Decisions preserved
 
 - TypeScript and JavaScript use distinct adapter IDs, language identities and source-extension scopes while sharing one pinned compiler engine.
-- Each discovered `tsconfig.json` or `jsconfig.json` is an independent compiler scope. Project references are not built; no target build scripts execute.
+- Each discovered `tsconfig.json` or `jsconfig.json` is an independent compiler scope. Production and test declarations are emitted in separate source-set runs; compiler inputs remain available for cross-scope binding without promoting excluded declarations as first-class evidence. Project references are not built; no target build scripts execute.
 - A missing compiler configuration is an inferred analysis and remains partial. Compiler errors, unavailable workers, timeouts and malformed responses cannot become clean results.
 - Source discovery is bounded, excludes generated/build/dependency directories and respects nested npm module ownership.
-- Worker requests and responses have byte limits, request timeouts, a 1 GiB Node heap cap, serialized worker concurrency, process-tree termination and host-controlled executable/worker paths. Hosts can configure `AEGIS_NODE_EXECUTABLE` and `AEGIS_TYPESCRIPT_WORKER_PATH`; otherwise the resolver searches the host output and repository deployment roots.
+- Worker requests and responses have byte limits, request timeouts, a 1 GiB Node heap cap, serialized worker concurrency, process-tree termination and host-controlled executable/worker paths. Hosts can configure `AEGIS_NODE_EXECUTABLE` and `AEGIS_TYPESCRIPT_WORKER_PATH`; otherwise the resolver searches only the host application's deployed output.
 - Compiler/parser types remain inside the Node worker. Only language-neutral Aegis semantic contracts cross the process boundary.
 - Compiler-bound API evidence currently covers NestJS controller routes, Axios requests and explicitly imported Fetch implementations. Messaging evidence covers NestJS MessagePattern/EventPattern, KafkaJS producer/consumer calls and AMQP channel operations. Existing syntax providers remain active for additional Express, Fetch and client patterns; same-occurrence endpoint observations are reconciled before API matching.
 - RPC and data-access semantic producers are not claimed by this checkpoint. They remain separate parity work using their existing shared evidence contracts.

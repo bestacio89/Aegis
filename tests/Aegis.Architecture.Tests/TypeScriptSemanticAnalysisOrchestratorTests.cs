@@ -18,9 +18,11 @@ public sealed class TypeScriptSemanticAnalysisOrchestratorTests
         Directory.CreateDirectory(source);
         Directory.CreateDirectory(nested);
         var sourceFile = Path.Combine(source, "entry.ts");
+        var testSourceFile = Path.Combine(source, "entry.test.ts");
         var nestedFile = Path.Combine(nested, "nested.ts");
         var config = Path.Combine(root, "tsconfig.json");
         await File.WriteAllTextAsync(sourceFile, "export class Entry {}");
+        await File.WriteAllTextAsync(testSourceFile, "export class EntryTests {}");
         await File.WriteAllTextAsync(nestedFile, "export class Nested {}");
         await File.WriteAllTextAsync(config, """{"compilerOptions":{"strict":true},"include":["src/**/*.ts"]}""");
         await File.WriteAllTextAsync(Path.Combine(root, "package.json"), """{"name":"root"}""");
@@ -43,15 +45,26 @@ public sealed class TypeScriptSemanticAnalysisOrchestratorTests
 
             await orchestrator.AnalyzeAsync(context);
 
-            adapter.Requests.Should().HaveCount(2);
-            var rootRequest = adapter.Requests.Single(request => request.ProjectPath == root);
-            rootRequest.Language.Should().Be("TypeScript");
-            rootRequest.TargetName.Should().Be("tsconfig.json");
-            rootRequest.ProviderOptions["typescript.configPath"].Should().Be(config);
-            rootRequest.SourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
+            adapter.Requests.Should().HaveCount(3);
+            var rootProductionRequest = adapter.Requests.Single(request =>
+                request.ProjectPath == root && request.SourceSetNames.Contains("production"));
+            var rootTestRequest = adapter.Requests.Single(request =>
+                request.ProjectPath == root && request.SourceSetNames.Contains("test"));
+            rootProductionRequest.Language.Should().Be("TypeScript");
+            rootProductionRequest.TargetName.Should().Be("tsconfig.json");
+            rootProductionRequest.ProviderOptions["typescript.configPath"].Should().Be(config);
+            rootProductionRequest.ProviderOptions["typescript.sourceScope"].Should().Be("production");
+            rootProductionRequest.IncludeTestCode.Should().BeFalse();
+            rootProductionRequest.SourceFiles.Should().Contain(sourceFile);
+            rootProductionRequest.SourceFiles.Should().Contain(testSourceFile);
+            rootTestRequest.SourceSetNames.Should().ContainSingle().Which.Should().Be("test");
+            rootTestRequest.ProviderOptions["typescript.sourceScope"].Should().Be("test");
+            rootTestRequest.IncludeTestCode.Should().BeTrue();
+            rootTestRequest.SourceFiles.Should().Contain(sourceFile);
+            rootTestRequest.SourceFiles.Should().Contain(testSourceFile);
             adapter.Requests.Single(request => request.ProjectPath == nested).SourceFiles
                 .Should().ContainSingle().Which.Should().Be(nestedFile);
-            context.SemanticAnalysisRuns.Should().HaveCount(2);
+            context.SemanticAnalysisRuns.Should().HaveCount(3);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -84,6 +97,9 @@ public sealed class TypeScriptSemanticAnalysisOrchestratorTests
             adapter.Requests[0].Language.Should().Be("JavaScript");
             adapter.Requests[0].TargetName.Should().Be("jsconfig.json");
             adapter.Requests[0].SourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
+            adapter.Requests[0].SourceSetNames.Should().ContainSingle().Which.Should().Be("production");
+            adapter.Requests[0].ProviderOptions["typescript.sourceScope"].Should().Be("production");
+            adapter.Requests[0].IncludeTestCode.Should().BeFalse();
             context.SemanticAnalysisRuns.Should().ContainSingle().Which.Language.Should().Be("JavaScript");
         }
         finally { Directory.Delete(root, recursive: true); }

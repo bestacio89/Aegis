@@ -1,4 +1,5 @@
 using System.Security;
+using System.Text.RegularExpressions;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Microsoft.Extensions.Logging;
@@ -179,52 +180,71 @@ public sealed class TypeScriptSemanticAnalysisOrchestrator : ISemanticAnalysisPr
                 if (scopedFiles.Length == 0)
                     continue;
 
-                var request = new SemanticAnalysisRequest
+                var sourceScopes = new List<(string Name, bool IncludeTestCode)>();
+                if (scopedFiles.Any(file => !IsTestSourceFile(file)))
+                    sourceScopes.Add(("production", false));
+                if (scopedFiles.Any(IsTestSourceFile))
+                    sourceScopes.Add(("test", true));
+
+                foreach (var sourceScope in sourceScopes)
                 {
-                    Language = language,
-                    ProjectPath = modulePath,
-                    WorkspaceRoot = Path.GetFullPath(context.RootPath),
-                    ModuleName = module.Name,
-                    BuildSystem = module.BuildSystem.ToString(),
-                    SourceFiles = scopedFiles,
-                    SourceRoots = [modulePath],
-                    InputDiagnostics = discovery.Diagnostics,
-                    TargetName = configuration is null
-                        ? "inferred"
-                        : Path.GetRelativePath(modulePath, configuration).Replace(Path.DirectorySeparatorChar, '/'),
-                    SourceSetNames = ["project"],
-                    RequestedCapabilities = [],
-                    ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var request = new SemanticAnalysisRequest
                     {
-                        ["typescript.configPath"] = configuration ?? string.Empty,
-                        ["typescript.configurationMode"] = configuration is null ? "inferred" : "declared"
-                    },
-                    IncludeGeneratedCode = false,
-                    IncludeTestCode = true
-                };
+                        Language = language,
+                        ProjectPath = modulePath,
+                        WorkspaceRoot = Path.GetFullPath(context.RootPath),
+                        ModuleName = module.Name,
+                        BuildSystem = module.BuildSystem.ToString(),
+                        SourceFiles = scopedFiles,
+                        SourceRoots = [modulePath],
+                        InputDiagnostics = discovery.Diagnostics,
+                        TargetName = configuration is null
+                            ? "inferred"
+                            : Path.GetRelativePath(modulePath, configuration).Replace(Path.DirectorySeparatorChar, '/'),
+                        SourceSetNames = [sourceScope.Name],
+                        RequestedCapabilities = [],
+                        ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["typescript.configPath"] = configuration ?? string.Empty,
+                            ["typescript.configurationMode"] = configuration is null ? "inferred" : "declared",
+                            ["typescript.sourceScope"] = sourceScope.Name
+                        },
+                        IncludeGeneratedCode = false,
+                        IncludeTestCode = sourceScope.IncludeTestCode
+                    };
 
-                var run = await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
-                if (configuration is null)
-                    run = MarkInferredConfiguration(run, request);
-                context.SemanticAnalysisRuns.Add(run);
+                    var run = await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
+                    if (configuration is null)
+                        run = MarkInferredConfiguration(run, request);
+                    context.SemanticAnalysisRuns.Add(run);
 
-                if (run.MessageIntegrations.Count > 0)
-                {
-                    var existing = context.MessageIntegrationEvidenceRegistry?.Evidence
-                        ?? Array.Empty<MessageIntegrationEvidence>();
-                    context.MessageIntegrationEvidenceRegistry =
-                        new IntegrationEvidenceRegistry<MessageIntegrationEvidence>(
-                            existing.Concat(run.MessageIntegrations));
+                    if (run.MessageIntegrations.Count > 0)
+                    {
+                        var existing = context.MessageIntegrationEvidenceRegistry?.Evidence
+                            ?? Array.Empty<MessageIntegrationEvidence>();
+                        context.MessageIntegrationEvidenceRegistry =
+                            new IntegrationEvidenceRegistry<MessageIntegrationEvidence>(
+                                existing.Concat(run.MessageIntegrations));
+                    }
+
+                    ReconcileApiEvidence(context, run, modulePath);
+                    _logger.LogInformation(
+                        "{Language} semantic analysis for {ModulePath} ({Target}/{SourceScope}) completed with {Status}: {Symbols} symbols, {Relationships} relationships, {Diagnostics} diagnostics.",
+                        language, modulePath, request.TargetName, sourceScope.Name, run.Status,
+                        run.Symbols.Count, run.Relationships.Count, run.Diagnostics.Count);
                 }
-
-                ReconcileApiEvidence(context, run, modulePath);
-                _logger.LogInformation(
-                    "{Language} semantic analysis for {ModulePath} ({Target}) completed with {Status}: {Symbols} symbols, {Relationships} relationships, {Diagnostics} diagnostics.",
-                    language, modulePath, request.TargetName, run.Status,
-                    run.Symbols.Count, run.Relationships.Count, run.Diagnostics.Count);
             }
         }
     }
+
+    private static readonly Regex TestSourcePattern = new(
+        @"(^|[/\\])(test|tests|__tests__)([/\\]|$)|\.(spec|test)\.[cm]?[jt]sx?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static bool IsTestSourceFile(string filePath) =>
+        TestSourcePattern.IsMatch(filePath);
 
     private static SemanticAnalysisRun MarkInferredConfiguration(
         SemanticAnalysisRun run,

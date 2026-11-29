@@ -223,10 +223,18 @@ function isGeneratedSource(file) {
     return relative.split(path.sep).some(segment => generatedDirectoryNames.has(segment.toLowerCase()))
         || /\.(generated|gen|g)\.[cm]?[jt]sx?$/i.test(path.basename(file));
 }
+const sourceScope = input.providerOptions?.["typescript.sourceScope"] ?? "all";
+if (!["all", "production", "test"].includes(sourceScope))
+    throw new Error("The requested TypeScript source scope is unsupported.");
+
 function isExcludedByAnalysisOptions(file) {
+    const testSource = isTestSource(file);
+    const outsideRequestedScope = sourceScope === "production" && testSource
+        || sourceScope === "test" && !testSource;
     return isWithin(path.resolve(file), root)
-        && ((!includeTestCode && isTestSource(file))
-            || (!includeGeneratedCode && isGeneratedSource(file)));
+        && ((!includeTestCode && testSource)
+            || (!includeGeneratedCode && isGeneratedSource(file))
+            || outsideRequestedScope);
 }
 const sourceRootSet = new Set(rootNames
     .filter(file => !isExcludedByAnalysisOptions(file))
@@ -826,9 +834,17 @@ function mapDiagnostic(diagnostic) {
         affectsCoverage: diagnostic.category === ts.DiagnosticCategory.Error
     };
 }
+if (eligibleRootNames.length === 0) {
+    diagnostics.push({
+        code: 90008,
+        category: ts.DiagnosticCategory.Warning,
+        messageText: "No compiler-selected source files belong to the requested production/test source scope."
+    });
+}
 const mappedDiagnostics = diagnostics.map(mapDiagnostic);
 const hasErrors = diagnostics.some(item => item.category === ts.DiagnosticCategory.Error);
 const configMissing = !configPath;
+const noSelectedSourceScope = eligibleRootNames.length === 0 && !hasErrors;
 const elapsed = Date.now() - started;
 const result = {
     runId: crypto.randomUUID().replaceAll("-", ""),
@@ -838,13 +854,13 @@ const result = {
     projectPath: root,
     targetName: input.targetName ?? null,
     sourceSetNames: input.sourceSetNames ?? [],
-    status: hasErrors || configMissing ? 3 : 2,
+    status: noSelectedSourceScope ? 0 : hasErrors || configMissing ? 3 : 2,
     startedAtUtc,
     completedAtUtc: new Date().toISOString(),
     analyzedFileCount: eligibleRootNames.length,
     skippedFileCount: Math.max(0, sourceFiles.length - rootNames.length)
         + rootNames.length - eligibleRootNames.length,
-    capabilities: [...capabilities, "server-api-endpoints", "api-client-requests", "message-integrations"],
+    capabilities: noSelectedSourceScope ? [] : [...capabilities, "server-api-endpoints", "api-client-requests", "message-integrations"],
     symbols,
     relationships,
     serverApiEndpoints,

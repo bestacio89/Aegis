@@ -68,9 +68,8 @@ public sealed class CSharpMassTransitMessageProvider
 
         foreach (var root in roots)
         {
-            var semanticModel = compilation.GetSemanticModel(
-                root.SyntaxTree,
-                ignoreAccessibility: true);
+            var semanticModel = sharedContext?.GetSemanticModel(root.SyntaxTree)
+                ?? compilation.GetSemanticModel(root.SyntaxTree, ignoreAccessibility: true);
 
             DiscoverConsumers(root, semanticModel, module, receiveEndpoints, evidence);
             DiscoverPublishCalls(root, semanticModel, module, evidence);

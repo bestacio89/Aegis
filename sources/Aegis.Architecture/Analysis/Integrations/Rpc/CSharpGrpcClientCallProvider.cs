@@ -34,7 +34,7 @@ public sealed class CSharpGrpcClientCallProvider
     private IReadOnlyList<RpcIntegrationEvidence> DiscoverCore(
         IEnumerable<string> sourceFiles,
         string modulePath,
-        IReadOnlyCollection<RpcIntegrationEvidence>? serviceContracts = null, CSharpCompilationContext? sharedContext)
+        IReadOnlyCollection<RpcIntegrationEvidence>? serviceContracts, CSharpCompilationContext? sharedContext)
     {
         ArgumentNullException.ThrowIfNull(sourceFiles);
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);

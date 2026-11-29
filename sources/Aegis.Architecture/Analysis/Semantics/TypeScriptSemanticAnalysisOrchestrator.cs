@@ -65,27 +65,54 @@ public sealed class TypeScriptSemanticAnalysisOrchestrator : ISemanticAnalysisPr
             .OrderBy(module => module.Path, PathComparer)
             .ToArray();
 
-        if (modules.Length == 0 && context.Modules.Count == 0)
+        if (modules.Length == 0)
         {
+            var rootPath = Path.GetFullPath(context.RootPath);
+            var nestedModulePaths = context.Modules
+                .Select(module => Path.GetFullPath(module.Path))
+                .Where(modulePath => IsDescendant(modulePath, rootPath))
+                .ToArray();
             var rootDiscovery = EnumerateModuleFiles(
-                Path.GetFullPath(context.RootPath),
-                Array.Empty<string>(),
+                rootPath,
+                nestedModulePaths,
                 cancellationToken);
+            context.DiscoveryDiagnostics.AddRange(rootDiscovery.Diagnostics);
+
             var expectedExtensions = language.Equals("TypeScript", StringComparison.OrdinalIgnoreCase)
                 ? new HashSet<string>([".ts", ".tsx", ".mts", ".cts"], StringComparer.OrdinalIgnoreCase)
                 : new HashSet<string>([".js", ".jsx", ".mjs", ".cjs"], StringComparer.OrdinalIgnoreCase);
             if (rootDiscovery.Files.Any(file => expectedExtensions.Contains(Path.GetExtension(file))))
             {
-                context.DiscoveryDiagnostics.AddRange(rootDiscovery.Diagnostics);
-                modules =
-                [
-                    new ProjectModuleContext
-                    {
-                        Name = context.ProjectName,
-                        Path = context.RootPath,
-                        Languages = [language]
-                    }
-                ];
+                var rootModule = context.Modules.FirstOrDefault(module =>
+                    PathComparer.Equals(Path.GetFullPath(module.Path), rootPath));
+                if (rootModule is not null)
+                {
+                    if (!rootModule.Languages.Contains(language, StringComparer.OrdinalIgnoreCase))
+                        rootModule.Languages.Add(language);
+                    modules = [rootModule];
+                }
+                else
+                {
+                    modules =
+                    [
+                        new ProjectModuleContext
+                        {
+                            Name = context.ProjectName,
+                            Path = rootPath,
+                            Languages = [language]
+                        }
+                    ];
+                }
+            }
+            else if (rootDiscovery.Diagnostics.Count > 0
+                || context.Language.Equals(language, StringComparison.OrdinalIgnoreCase))
+            {
+                AddUnavailableRun(
+                    context,
+                    rootPath,
+                    language,
+                    "TypeScriptRootSourceScopeUnavailable",
+                    "The project language was detected, but no complete module-owned source scope could be established.");
             }
         }
 

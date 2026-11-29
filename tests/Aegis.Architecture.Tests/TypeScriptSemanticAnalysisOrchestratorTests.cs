@@ -117,6 +117,58 @@ public sealed class TypeScriptSemanticAnalysisOrchestratorTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+
+    [Fact]
+    public async Task Root_owned_sources_are_analysed_without_absorbing_unrelated_nested_modules()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(root, "src");
+        var nested = Path.Combine(root, "packages", "dotnet-module");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(Path.Combine(nested, "src"));
+        var rootSource = Path.Combine(source, "entry.ts");
+        var nestedSource = Path.Combine(nested, "ignored.ts");
+        await File.WriteAllTextAsync(rootSource, "export class RootEntry {}");
+        await File.WriteAllTextAsync(nestedSource, "export class NestedEntry {}");
+        await File.WriteAllTextAsync(Path.Combine(root, "tsconfig.json"),
+            """{"compilerOptions":{"strict":true},"include":["src/**/*.ts"]}""");
+
+        try
+        {
+            var adapter = new RecordingSemanticAdapter("TypeScript");
+            var orchestrator = new TypeScriptSemanticAnalysisOrchestrator(
+                [adapter], NullLogger<TypeScriptSemanticAnalysisOrchestrator>.Instance);
+            var context = new ProjectArchitectureContext
+            {
+                ProjectName = "workspace",
+                RootPath = root,
+                Language = "Multi-Language",
+                Modules =
+                [
+                    new ProjectModuleContext
+                    {
+                        Name = "dotnet-module",
+                        Path = nested,
+                        Languages = ["C#"]
+                    }
+                ]
+            };
+
+            await orchestrator.AnalyzeAsync(context);
+
+            adapter.Requests.Should().ContainSingle();
+            adapter.Requests[0].ProjectPath.Should().Be(root);
+            adapter.Requests[0].SourceFiles.Should().ContainSingle().Which.Should().Be(rootSource);
+            adapter.Requests[0].SourceFiles.Should().NotContain(nestedSource);
+            context.SemanticAnalysisRuns.Should().ContainSingle()
+                .Which.Language.Should().Be("TypeScript");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class RecordingSemanticAdapter(string language) : ISemanticAnalysisAdapter
     {
         public List<SemanticAnalysisRequest> Requests { get; } = [];

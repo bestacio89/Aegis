@@ -298,6 +298,7 @@ if (fs.existsSync(packageManifest) && isAllowedCompilerPath(packageManifest)) {
 const symbols = [];
 const relationships = [];
 const symbolIds = new Map();
+const moduleSymbolIds = new Map();
 const emittedSymbols = new Set();
 const capabilities = ["symbols", "relationships", "compiler-diagnostics"];
 const started = Date.now();
@@ -327,10 +328,15 @@ function symbolKind(declaration) {
     return 0;
 }
 function declarationName(declaration) {
-    return declaration.name && ts.isIdentifier(declaration.name)
-        ? declaration.name.text
-        : declaration.name && (ts.isStringLiteral(declaration.name) || ts.isNumericLiteral(declaration.name))
-            ? declaration.name.text : "<anonymous>";
+    if (declaration.name && ts.isIdentifier(declaration.name)) return declaration.name.text;
+    if (declaration.name && (ts.isStringLiteral(declaration.name) || ts.isNumericLiteral(declaration.name)))
+        return declaration.name.text;
+    const parent = declaration.parent;
+    if ((ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration)
+            || ts.isClassExpression(declaration))
+        && (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent))
+        && ts.isIdentifier(parent.name)) return parent.name.text;
+    return "<anonymous>";
 }
 function qualifiedName(symbol) {
     try { return checker.getFullyQualifiedName(symbol).replace(/^"|"$/g, ""); }
@@ -361,8 +367,13 @@ function sourceProvenance(sourceFile, node) {
     };
 }
 function declarationSymbol(node) {
-    if (!node.name) return null;
-    return checker.getSymbolAtLocation(node.name) ?? null;
+    if (node.name) return checker.getSymbolAtLocation(node.name) ?? null;
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isClassExpression(node)) {
+        const parent = node.parent;
+        if (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent))
+            return checker.getSymbolAtLocation(parent.name) ?? null;
+    }
+    return checker.getSymbolAtLocation(node) ?? null;
 }
 function emitSymbol(symbol, declaration) {
     const kind = symbolKind(declaration);
@@ -442,6 +453,134 @@ function getOrEmitSymbol(symbol, fallbackDeclaration) {
     if (!declaration) return null;
     return emitSymbol(symbol, declaration);
 }
+
+function moduleSymbolFor(sourceFile) {
+    const file = path.resolve(sourceFile.fileName);
+    if (moduleSymbolIds.has(file)) return moduleSymbolIds.get(file);
+    const owned = isProjectOwned(file);
+    const normalized = normalizeFile(file);
+    const symbolLanguage = [".js", ".jsx", ".mjs", ".cjs"].includes(path.extname(file).toLowerCase())
+        ? "JavaScript" : "TypeScript";
+    const externalIdentity = isWithin(file, workspaceRoot)
+        ? "workspace-external/" + normalizeFile(path.relative(workspaceRoot, file))
+        : "typescript-library/" + normalizeFile(path.relative(typeScriptLibraryRoot, file));
+    const identity = symbolLanguage + "|module|" + (owned
+        ? normalizeFile(path.relative(root, file)) : externalIdentity);
+    const id = crypto.createHash("sha256").update(identity).digest("hex").toUpperCase();
+    const relativePath = isWithin(file, root) ? normalizeFile(path.relative(root, file)) : normalized;
+    if (!emittedSymbols.has(id)) {
+        emittedSymbols.add(id);
+        symbols.push({
+            id, kind: 3, name: path.basename(file, path.extname(file)),
+            qualifiedName: "module:" + normalized, containerName: relativePath,
+            containerKind: "Module", language: symbolLanguage, projectPath: root,
+            owningProjectPath: owned ? root : null, filePath: owned ? normalized : null,
+            startLine: 1, startColumn: 1, containingSymbolId: null,
+            origin: owned ? (isGeneratedSource(file) ? 2 : 1) : 3,
+            isTestCode: isTestSource(file), isPublic: false,
+            declarationKind: "SourceFile", visibility: "Unknown", modifiers: [],
+            provenance: [{
+                analyzerId: "typescript-compiler-api", source: 2, filePath: normalized,
+                startLine: 1, startColumn: 1, confidence: 1
+            }]
+        });
+    }
+    moduleSymbolIds.set(file, id);
+    return id;
+}
+function resolveModuleSourceFile(specifier) {
+    let symbol = checker.getSymbolAtLocation(specifier);
+    if (!symbol) return null;
+    if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+        try { symbol = checker.getAliasedSymbol(symbol); } catch { return null; }
+    }
+    const declaration = (symbol.declarations ?? []).find(item => typeof item.getSourceFile === "function");
+    return declaration ? declaration.getSourceFile() : null;
+}
+function addModuleRelationship(sourceFile, targetSourceFile, kind, node, unresolvedName) {
+    const sourceId = moduleSymbolFor(sourceFile);
+    const targetId = targetSourceFile ? moduleSymbolFor(targetSourceFile) : null;
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const identity = sourceId + "|" + (targetId ?? unresolvedName) + "|" + kind
+        + "|" + normalizeFile(sourceFile.fileName) + "|" + node.getStart(sourceFile);
+    relationships.push({
+        id: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+        sourceSymbolId: sourceId, targetSymbolId: targetId,
+        unresolvedTarget: targetId ? null : unresolvedName, kind,
+        resolutionStatus: targetId ? 1 : 3, isTestCode: isTestSource(sourceFile.fileName),
+        provenance: [{
+            analyzerId: "typescript-compiler-api", source: 2,
+            filePath: normalizeFile(sourceFile.fileName),
+            startLine: pos.line + 1, startColumn: pos.character + 1, confidence: 1
+        }]
+    });
+}
+function addModuleSymbolRelationship(sourceFile, targetSymbol, node, unresolvedName) {
+    const sourceId = moduleSymbolFor(sourceFile);
+    const targetId = targetSymbol ? getOrEmitSymbol(targetSymbol, node) : null;
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const identity = sourceId + "|" + (targetId ?? unresolvedName) + "|13|"
+        + normalizeFile(sourceFile.fileName) + "|" + node.getStart(sourceFile);
+    relationships.push({
+        id: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+        sourceSymbolId: sourceId, targetSymbolId: targetId,
+        unresolvedTarget: targetId ? null : unresolvedName, kind: 13,
+        resolutionStatus: targetId ? 1 : 3, isTestCode: isTestSource(sourceFile.fileName),
+        provenance: [{
+            analyzerId: "typescript-compiler-api", source: 2,
+            filePath: normalizeFile(sourceFile.fileName),
+            startLine: pos.line + 1, startColumn: pos.character + 1, confidence: 1
+        }]
+    });
+}
+function hasExportModifier(node) {
+    const modifiers = ts.canHaveModifiers(node) ? ts.getModifiers(node) ?? [] : [];
+    return modifiers.some(item => item.kind === ts.SyntaxKind.ExportKeyword
+        || item.kind === ts.SyntaxKind.DefaultKeyword);
+}
+function addModuleImportExportRelationships(sourceFile) {
+    moduleSymbolFor(sourceFile);
+    for (const statement of sourceFile.statements) {
+        if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+            addModuleRelationship(sourceFile, resolveModuleSourceFile(statement.moduleSpecifier),
+                12, statement, statement.moduleSpecifier.text);
+        } else if (ts.isExportDeclaration(statement)) {
+            if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+                addModuleRelationship(sourceFile, resolveModuleSourceFile(statement.moduleSpecifier),
+                    13, statement, statement.moduleSpecifier.text);
+            } else if (statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+                for (const element of statement.exportClause.elements) {
+                    const localName = element.propertyName ?? element.name;
+                    addModuleSymbolRelationship(sourceFile, checker.getSymbolAtLocation(localName),
+                        element, localName.getText(sourceFile));
+                }
+            }
+        } else if (ts.isExportAssignment(statement)) {
+            addModuleSymbolRelationship(sourceFile,
+                checker.getSymbolAtLocation(statement.expression), statement,
+                statement.expression.getText(sourceFile));
+        } else if (ts.isVariableStatement(statement) && hasExportModifier(statement)) {
+            for (const declaration of statement.declarationList.declarations) {
+                if (declaration.name)
+                    addModuleSymbolRelationship(sourceFile, checker.getSymbolAtLocation(declaration.name),
+                        declaration, declaration.name.getText(sourceFile));
+            }
+        } else if (hasExportModifier(statement) && statement.name) {
+            addModuleSymbolRelationship(sourceFile, checker.getSymbolAtLocation(statement.name),
+                statement, statement.name.getText(sourceFile));
+        }
+    }
+    function visitImportTypes(node) {
+        if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+            && ts.isStringLiteral(node.argument.literal)) {
+            const specifier = node.argument.literal;
+            addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, node, specifier.text);
+        }
+        ts.forEachChild(node, visitImportTypes);
+    }
+    visitImportTypes(sourceFile);
+}
+
 function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
     const sourceId = getOrEmitSymbol(sourceSymbol, node);
     if (!sourceId) return;
@@ -478,13 +617,9 @@ function enclosingSymbol(node) {
 }
 function visit(sourceFile) {
     function collect(node) {
-        if (node.name && (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)
-            || ts.isEnumDeclaration(node) || ts.isTypeAliasDeclaration(node)
-            || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)
-            || ts.isConstructorDeclaration(node) || ts.isPropertyDeclaration(node)
-            || ts.isPropertySignature(node) || ts.isMethodSignature(node)
-            || ts.isParameter(node) || ts.isVariableDeclaration(node)
-            || ts.isModuleDeclaration(node))) {
+        const expressionDeclaration = ts.isClassExpression(node) || ts.isFunctionExpression(node)
+            || ts.isArrowFunction(node) || ts.isPropertyAssignment(node);
+        if (symbolKind(node) !== 0 && (node.name || expressionDeclaration)) {
             const symbol = declarationSymbol(node);
             if (symbol) emitSymbol(symbol, node);
         }
@@ -516,6 +651,7 @@ function visit(sourceFile) {
         ts.forEachChild(node, relationshipsVisitor);
     }
     relationshipsVisitor(sourceFile);
+    addModuleImportExportRelationships(sourceFile);
 }
 for (const sourceFile of program.getSourceFiles()) {
     const file = path.resolve(sourceFile.fileName);

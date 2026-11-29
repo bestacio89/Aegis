@@ -1,0 +1,261 @@
+# Architecture diagrams and decision records
+
+This document is the visual index of significant Aegis architectural boundaries and changes. It is intended to preserve the reasoning and system shape that future Architecture Decision Records (ADRs) will need.
+
+The diagrams distinguish **implemented architecture** from **approved target design**. A target diagram is not evidence that its components have already been implemented.
+
+## Status and source of truth
+
+- **Implemented** diagrams describe behavior and boundaries present in the repository at the referenced baseline.
+- **Approved target** diagrams record an accepted architectural direction whose implementation is tracked by its own checkpoints.
+- Detailed contracts, constraints, tests and limitations remain in the linked technical documents. This atlas is an entry point, not a replacement for those documents.
+- When implementation changes, update the corresponding diagram in the same checkpoint that changes the architecture.
+
+## 1. Policy configuration lifecycle — implemented
+
+The configuration architecture separates persisted JSON, typed policy models, per-analysis snapshots and concurrent publication. An analysis receives one immutable-in-practice scoped snapshot; a save affects later scopes and does not mutate an analysis already in progress.
+
+```mermaid
+flowchart TB
+    JSON["Policy JSON documents"] --> ROOT["IConfigurationRoot"]
+    ROOT --> GATE["Singleton PolicyConfigurationGate<br/>SemaphoreSlim"]
+    GATE --> FACTORY["Scoped policy factory"]
+    FACTORY --> MONITOR["IOptionsMonitor&lt;T&gt;.CurrentValue"]
+    MONITOR --> SNAPSHOT["Scoped AegisArchitecturePolicy snapshot"]
+    SNAPSHOT --> ANALYSIS["Analysis scope / evaluators"]
+
+    UI["WPF Configuration workspace"] --> EDIT["Typed setting editors<br/>scalar / enum / structured"]
+    EDIT --> VALIDATE["Complete-document typed validation"]
+    VALIDATE --> DIRTY["Dirty-document selection"]
+    DIRTY --> GATE
+    GATE --> STAGE["Fingerprint check + stage replacements<br/>and recovery copies"]
+    STAGE --> REPLACE["Same-directory file replacement"]
+    REPLACE --> COMMIT["Commit document fingerprints"]
+    REPLACE --> ROLLBACK["Reverse-order rollback on failure"]
+    ROLLBACK --> RECOVERY["Retain recovery artifacts<br/>if rollback cannot complete"]
+```
+
+### Decisions preserved
+
+- The typed CLR policy models are the authoritative schema; JSON is persistence.
+- Unknown members and non-writable paths are rejected rather than silently discarded.
+- Structured editors preserve distinctions such as null versus explicit empty collections.
+- Dirty documents are validated and staged before publication. External modifications are detected using SHA-256 fingerprints.
+- Replacement is recoverable across multiple files, but it is **not** a crash-atomic multi-file transaction.
+- A single SDK-owned gate serializes policy snapshot reload/binding with WPF batch publication/rollback. Existing scopes retain their captured snapshot.
+
+**Detailed reference:** [Configuration Policy Lifecycle](../../Docs/Configuration-Policy-Lifecycle.md)
+
+## 2. Analysis-scope isolation and policy publication — implemented
+
+This diagram isolates the C1/C4 lifecycle guarantee: a new scope cannot capture policy values while a save batch is publishing or rolling back. Existing scopes do not reacquire the gate.
+
+```mermaid
+sequenceDiagram
+    participant Save as WPF SaveDocuments
+    participant Gate as PolicyConfigurationGate
+    participant Files as Policy files
+    participant Scope as New analysis scope
+    participant Factory as Scoped policy factory
+    participant Run as Existing analysis
+
+    Run->>Run: Continue with captured policy snapshot
+    Save->>Gate: Enter shared gate
+    Gate-->>Save: Lease acquired
+    Save->>Files: Validate, stage, replace
+    Scope->>Gate: Enter shared gate
+    Note over Scope,Gate: Waits while save owns the gate
+    alt Save succeeds
+        Save->>Files: Commit fingerprints
+        Save->>Gate: Release
+        Gate-->>Scope: Lease acquired
+        Scope->>Factory: Reload and bind current values
+        Factory-->>Scope: Capture one scoped snapshot
+        Scope->>Gate: Release
+    else Save fails
+        Save->>Files: Roll back replaced files
+        Save->>Gate: Release
+        Gate-->>Scope: Lease acquired
+        Scope->>Factory: Reload and bind resulting file state
+        Factory-->>Scope: Capture one scoped snapshot
+        Scope->>Gate: Release
+    end
+```
+
+The gate protects publication consistency; it does not serialize the entire analysis and does not mutate snapshots already held by active scopes.
+
+## 3. Typed configuration editing and persistence — implemented
+
+The WPF configuration workspace is a typed editor over existing policy models, not a second schema system.
+
+```mermaid
+flowchart LR
+    MODEL["Authoritative CLR policy model"] --> REFLECT["Resolved writable property metadata"]
+    REFLECT --> KIND{"Property shape"}
+    KIND --> BOOL["Boolean editor"]
+    KIND --> ENUM["Enum selector"]
+    KIND --> SCALAR["Typed scalar editor"]
+    KIND --> STRUCT["Mapping / collection editor"]
+    BOOL --> VALUE["Typed candidate value"]
+    ENUM --> VALUE
+    SCALAR --> VALUE
+    STRUCT --> VALUE
+    VALUE --> DOC["Reconstruct complete JSON document"]
+    DOC --> STRICT["Strict typed deserialization<br/>unknown members rejected"]
+    STRICT --> STAGE["Fingerprint and staged persistence"]
+    STAGE --> RESULT["Save or rollback"]
+```
+
+### Decisions preserved
+
+- UI control selection follows the resolved CLR type.
+- Enum values are restricted to declared names; numeric overflow and malformed scalar values are rejected.
+- Nested collections and mappings are edited as typed structures.
+- Full-document validation occurs before file replacement.
+- Invalid unrelated documents do not block saving a separate valid dirty document.
+
+## 4. Semantic analysis pipeline — implemented foundation
+
+Aegis uses language-specific analysis engines behind Aegis-owned contracts. Compiler and parser types remain inside their adapters/workers. The shared pipeline consumes normalized evidence and retains run scope, provenance, diagnostics and completeness.
+
+```mermaid
+flowchart TB
+    DISC["Repository / build discovery"] --> MODULES["Build modules and source-set ownership"]
+    MODULES --> REQUEST["SemanticAnalysisRequest"]
+    REQUEST --> JAVA["Java adapter / Eclipse JDT worker"]
+    REQUEST --> KOTLIN["Kotlin adapter / K2 worker"]
+    REQUEST --> CS["C# specialized Roslyn providers"]
+    REQUEST --> TS["TypeScript / JavaScript specialized providers"]
+    REQUEST --> PY["Python discovery and specialized evaluators"]
+
+    JAVA --> RUN["SemanticAnalysisRun"]
+    KOTLIN --> RUN
+    CS --> SPECIAL["Specialized evidence providers"]
+    TS --> SPECIAL
+    PY --> SPECIAL
+
+    RUN --> SYMBOLS["Semantic symbols"]
+    RUN --> RELS["Semantic relationships"]
+    RUN --> INTEGRATIONS["API / messaging integration evidence"]
+    RUN --> DIAG["Diagnostics, capabilities and coverage"]
+    SPECIAL --> INTEGRATIONS
+
+    SYMBOLS --> REG["Occurrence-preserving registries"]
+    RELS --> REG
+    INTEGRATIONS --> REG
+    REG --> PROJECT["Architecture component projection"]
+    PROJECT --> GRAPH["Architecture graph / relationship ledger"]
+```
+
+### Current implementation qualification
+
+- Java and Kotlin have general semantic adapters and worker-backed analysis.
+- C# has Roslyn semantic resolution in selected specialized providers, but does not yet have a general semantic adapter.
+- TypeScript/JavaScript has syntax and framework-specific analysis, but not a general compiler-program/type-checker adapter.
+- Python has discovery and specialized evaluators, but not a general semantic adapter.
+- The diagram deliberately shows specialized providers separately from general semantic adapters. Their existence must not be interpreted as language-wide semantic parity.
+
+**Detailed references:**
+- [Java semantic-engine evaluation](JAVA-SEMANTIC-ENGINE-EVALUATION.md)
+- [Polyglot integration evidence](POLYGLOT-INTEGRATION-EVIDENCE.md)
+- [Polyglot API contract matching](POLYGLOT-API-CONTRACT-MATCHING.md)
+- [Architectural dependency intelligence](ARCHITECTURAL-DEPENDENCY-INTELLIGENCE.md)
+
+## 5. Evidence domains and architecture projection — implemented
+
+Build dependencies, native semantic relationships and runtime-integration declarations are distinct evidence domains. They may contribute to a common architecture view only through explicit normalization and projection.
+
+```mermaid
+flowchart TB
+    BUILD["Build dependency evidence<br/>manifest / project references"]
+    SEM["Native semantic relationships<br/>symbols / calls / inheritance"]
+    API["API request and endpoint evidence"]
+    MSG["Messaging evidence<br/>publish / consume"]
+    RPC["RPC evidence<br/>call / endpoint"]
+    DATA["Data access evidence<br/>read / write / mapping"]
+
+    BUILD --> NORMAL["Domain-specific normalization<br/>and occurrence-preserving registries"]
+    SEM --> NORMAL
+    API --> NORMAL
+    MSG --> NORMAL
+    RPC --> NORMAL
+    DATA --> NORMAL
+
+    NORMAL --> MATCH["Explicit relationship matching<br/>with ambiguity retained"]
+    MATCH --> PROJECTION["Architecture component projection"]
+    PROJECTION --> GRAPH["Architecture graph and ledger"]
+
+    COVERAGE["Diagnostics / completeness / provenance"] -.-> NORMAL
+    COVERAGE -.-> MATCH
+    COVERAGE -.-> PROJECTION
+```
+
+### Evidence rules
+
+- A package reference is not proof of a source-level call.
+- A message type match is not proof that a publisher reaches a consumer.
+- A route candidate is not proof of runtime reachability or successful execution.
+- A shared database name is not proof that two modules access the same data.
+- Duplicate provider IDs remain separate occurrences; registry occurrence identity is used where references must be stable.
+- Missing, unresolved, dynamic, unsupported or partial evidence is never promoted to a clean result.
+
+**Detailed references:**
+- [Polyglot integration evidence](POLYGLOT-INTEGRATION-EVIDENCE.md)
+- [Polyglot API contract matching](POLYGLOT-API-CONTRACT-MATCHING.md)
+- [Polyglot relationship evidence registry](POLYGLOT-RELATIONSHIP-EVIDENCE-REGISTRY.md)
+- [Polyglot semantic symbol index](POLYGLOT-SEMANTIC-SYMBOL-INDEX.md)
+
+## 6. Approved target — cross-language semantic parity
+
+<blockquote>
+**Status: approved design; implementation not yet complete.** This diagram records the direction approved for D1-B. It must not be read as a description of current language coverage.
+</blockquote>
+
+Each language uses its native compiler or semantic infrastructure while publishing equivalent Aegis-owned evidence. Capabilities are reported both as adapter support and as run-level exercised coverage.
+
+```mermaid
+flowchart TB
+    DISC["Build-aware module and source-set discovery"] --> ADAPTERS
+
+    subgraph ADAPTERS["Language-specific adapters"]
+        CS["C# / Roslyn"]
+        JAVA["Java / Eclipse JDT"]
+        KT["Kotlin / K2"]
+        TS["TypeScript + JavaScript / Compiler API"]
+        PY["Python / selected semantic engine"]
+    end
+
+    ADAPTERS --> CONTRACT["Aegis semantic contracts"]
+    CONTRACT --> COMMON["Symbols · relationships · diagnostics<br/>provenance · scope · coverage"]
+    COMMON --> DOMAINS["API · messaging · RPC · data access<br/>and normalized dependency evidence"]
+    DOMAINS --> MATCH["Cross-language relationship resolution"]
+    MATCH --> GRAPH["Unified architecture graph"]
+    GRAPH --> GOVERNANCE["Architecture and dependency governance"]
+
+    LIMITS["Declared / resolved / observed distinctions<br/>partial coverage · ambiguity · unsupported constructs"] -.-> COMMON
+    LIMITS -.-> MATCH
+```
+
+### Approved implementation sequence
+
+1. D1-B2 — C# / Roslyn general semantic adapter.
+2. D1-B3 — TypeScript / JavaScript semantic adapter.
+3. D1-B4 — Python semantic adapter.
+4. D1-B5 — Java/Kotlin capability and dependency-evidence parity.
+5. D1-B6 — cross-language relationship and integration resolution.
+6. D1-B7 — end-to-end polyglot validation.
+
+The Java adapter is a reference baseline, not a ceiling. Known Java limitations—such as incomplete external classpath closure—must not be copied as permanent constraints.
+
+## 7. ADR extraction guide
+
+When a formal ADR is created, use the relevant diagram and linked technical documents as evidence, then record:
+
+1. **Context:** the architectural pressure, observed failure mode or missing capability.
+2. **Decision:** the selected boundary, contract or lifecycle.
+3. **Alternatives:** credible alternatives considered and why they were rejected.
+4. **Consequences:** operational, performance, compatibility and maintenance consequences.
+5. **Evidence:** exact source files, tests, CI runs and accepted limitations.
+6. **Status:** proposed, accepted, superseded or deprecated, with the implementation checkpoint and commit.
+
+Do not retroactively label a proposed target as implemented. Preserve the distinction between the decision date, implementation date and validation evidence.

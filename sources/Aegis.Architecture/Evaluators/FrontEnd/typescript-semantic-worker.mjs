@@ -489,13 +489,14 @@ function moduleSymbolFor(sourceFile) {
     return id;
 }
 function resolveModuleSourceFile(specifier) {
-    let symbol = checker.getSymbolAtLocation(specifier);
-    if (!symbol) return null;
-    if ((symbol.flags & ts.SymbolFlags.Alias) !== 0) {
-        try { symbol = checker.getAliasedSymbol(symbol); } catch { return null; }
-    }
-    const declaration = (symbol.declarations ?? []).find(item => typeof item.getSourceFile === "function");
-    return declaration ? declaration.getSourceFile() : null;
+    const resolved = ts.resolveModuleName(
+        specifier.text,
+        specifier.getSourceFile().fileName,
+        options,
+        host).resolvedModule;
+    if (!resolved) return null;
+    const resolvedKey = sourceKey(path.resolve(resolved.resolvedFileName));
+    return program.getSourceFiles().find(sourceFile => sourceKey(sourceFile.fileName) === resolvedKey) ?? null;
 }
 function addModuleRelationship(sourceFile, targetSourceFile, kind, node, unresolvedName) {
     const sourceId = moduleSymbolFor(sourceFile);

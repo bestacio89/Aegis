@@ -193,14 +193,39 @@ const sourceKey = file => {
     const normalized = path.resolve(file);
     return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
 };
-const sourceRootSet = new Set(rootNames.map(sourceKey));
+const includeGeneratedCode = input.includeGeneratedCode === true;
+const includeTestCode = input.includeTestCode === true;
+const generatedDirectoryNames = new Set([
+    "generated", "__generated__", "codegen", "dist", "build", "coverage",
+    ".next", ".nuxt", ".angular", ".turbo", ".cache", "out"
+]);
+function isTestSource(file) {
+    return /(^|[/\\])(test|tests|__tests__)([/\\]|$)|\.(spec|test)\.[cm]?[jt]sx?$/i.test(file);
+}
+function isGeneratedSource(file) {
+    const relative = path.relative(root, path.resolve(file));
+    return relative.split(path.sep).some(segment => generatedDirectoryNames.has(segment.toLowerCase()))
+        || /\.(generated|gen|g)\.[cm]?[jt]sx?$/i.test(path.basename(file));
+}
+function isExcludedByAnalysisOptions(file) {
+    return isWithin(path.resolve(file), root)
+        && ((!includeTestCode && isTestSource(file))
+            || (!includeGeneratedCode && isGeneratedSource(file)));
+}
+const sourceRootSet = new Set(rootNames
+    .filter(file => !isExcludedByAnalysisOptions(file))
+    .map(sourceKey));
+const eligibleRootNames = rootNames.filter(file =>
+    sourceRootSet.has(sourceKey(file))
+    && languageExtensions.has(path.extname(file).toLowerCase()));
 const diagnostics = [
     ...configDiagnostics,
     ...program.getOptionsDiagnostics(),
     ...program.getGlobalDiagnostics(),
     ...program.getSyntacticDiagnostics(),
     ...program.getSemanticDiagnostics()
-];
+].filter(diagnostic =>
+    !diagnostic.file || !isExcludedByAnalysisOptions(diagnostic.file.fileName));
 if ((parsedConfig.projectReferences ?? []).length > 0) {
     diagnostics.push({
         code: 90003,
@@ -257,7 +282,7 @@ function isProjectOwned(file) {
     const relative = path.relative(root, path.resolve(file));
     const segments = relative.split(path.sep);
     return isWithin(path.resolve(file), root)
-        && !segments.some(segment => [".git", ".hg", ".svn", "node_modules", "dist", "build", "coverage", ".next", ".nuxt", ".angular", ".turbo", ".cache", "out", "generated"].includes(segment.toLowerCase()));
+        && !segments.some(segment => [".git", ".hg", ".svn", "node_modules"].includes(segment.toLowerCase()));
 }
 function normalizeFile(file) {
     return path.resolve(file).split(path.sep).join("/");
@@ -370,7 +395,8 @@ function emitSymbol(symbol, declaration) {
             filePath: isProjectSource ? normalizeFile(sourceFile.fileName) : null,
             startLine: pos.line + 1, startColumn: pos.character + 1,
             containingSymbolId,
-            origin: isProjectSource ? 1 : 3, isTestCode: /(^|[/\\])(test|tests|__tests__)([/\\]|$)|\.(spec|test)\.[cm]?[jt]sx?$/i.test(sourceFile.fileName),
+            origin: isProjectSource ? (isGeneratedSource(sourceFile.fileName) ? 2 : 1) : 3,
+            isTestCode: isTestSource(sourceFile.fileName),
             isPublic: visibility === "Public", declarationKind: ts.SyntaxKind[declaration.kind],
             visibility, modifiers,
             provenance: [sourceProvenance(sourceFile, declaration)]
@@ -403,7 +429,7 @@ function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
         unresolvedTarget: targetId ? null : targetName,
         kind,
         resolutionStatus: targetId ? 1 : 3,
-        isTestCode: /(^|[/\\])(test|tests|__tests__)([/\\]|$)|\.(spec|test)\.[cm]?[jt]sx?$/i.test(sourceFile.fileName),
+        isTestCode: isTestSource(sourceFile.fileName),
         provenance: [{
             analyzerId: "typescript-compiler-api", source: 2,
             filePath: normalizeFile(sourceFile.fileName),
@@ -796,8 +822,9 @@ const result = {
     status: hasErrors || configMissing ? 3 : 2,
     startedAtUtc,
     completedAtUtc: new Date().toISOString(),
-    analyzedFileCount: rootNames.length,
-    skippedFileCount: Math.max(0, sourceFiles.length - rootNames.length),
+    analyzedFileCount: eligibleRootNames.length,
+    skippedFileCount: Math.max(0, sourceFiles.length - rootNames.length)
+        + rootNames.length - eligibleRootNames.length,
     capabilities: [...capabilities, "server-api-endpoints", "api-client-requests", "message-integrations"],
     symbols,
     relationships,

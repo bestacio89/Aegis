@@ -51,6 +51,14 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         var configPath = Path.Combine(root, "tsconfig.json");
         var packagePath = Path.Combine(root, "package.json");
         var sourcePath = Path.Combine(sourceRoot, "heroes.controller.ts");
+        var generatedSourcePath = Path.Combine(sourceRoot, "heroes.generated.ts");
+        var generatedDirectory = Path.Combine(sourceRoot, "generated");
+        Directory.CreateDirectory(generatedDirectory);
+        var generatedDirectorySourcePath = Path.Combine(generatedDirectory, "automatic.ts");
+        var testSourcePath = Path.Combine(sourceRoot, "heroes.test.ts");
+        await File.WriteAllTextAsync(generatedSourcePath, "export class GeneratedHeroMapper {}");
+        await File.WriteAllTextAsync(generatedDirectorySourcePath, "export class GeneratedDirectoryMapper {}");
+        await File.WriteAllTextAsync(testSourcePath, "export class HeroTestFixture {}");
         await File.WriteAllTextAsync(packagePath, """
             {
               "name": "semantic-fixture",
@@ -145,8 +153,10 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 ProjectPath = root,
                 WorkspaceRoot = root,
                 ModuleName = "semantic-fixture",
-                SourceFiles = [sourcePath],
+                SourceFiles = [sourcePath, generatedSourcePath, generatedDirectorySourcePath, testSourcePath],
                 SourceRoots = [root],
+                IncludeGeneratedCode = false,
+                IncludeTestCode = false,
                 TargetName = "tsconfig.json",
                 SourceSetNames = ["project"],
                 ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -162,8 +172,12 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             run.Capabilities.Should().Contain(
                 ["symbols", "relationships", "compiler-diagnostics", "server-api-endpoints",
                     "api-client-requests", "message-integrations"]);
+            run.AnalyzedFileCount.Should().Be(1);
+            run.SkippedFileCount.Should().Be(3);
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroesController");
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroContract");
+            run.Symbols.Should().NotContain(symbol =>
+                symbol.Name is "GeneratedHeroMapper" or "GeneratedDirectoryMapper" or "HeroTestFixture");
             run.Relationships.Should().Contain(relationship =>
                 relationship.Kind == SemanticRelationshipKind.Implements
                 && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);

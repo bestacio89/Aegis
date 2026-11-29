@@ -64,6 +64,7 @@ public sealed class TypeScriptWorkerClient : ITypeScriptWorkerClient, IAsyncDisp
             sourceFiles = request.SourceFiles,
             sourceRoots = request.SourceRoots,
             providerOptions = request.ProviderOptions,
+            includeGeneratedCode = request.IncludeGeneratedCode,
             includeTestCode = request.IncludeTestCode
         }, JsonOptions);
 

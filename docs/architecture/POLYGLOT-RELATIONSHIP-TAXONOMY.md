@@ -9,7 +9,7 @@ Define a stable, language-neutral vocabulary before changing symbol identity, ev
 | Range | Family | Kinds | Meaning |
 |---|---|---|---|
 | 100–199 | Build topology | BuildProjectReference, BuildModuleDependency, BuildPackageDependency | Declared build/package reachability. Not proof of a source-level call or runtime interaction. |
-| 200–299 | Native semantic | Declares, Inherits, Implements, Calls, References, DependencyInjection, Registration, DynamicLoading, Actualizes, UsesAnnotation | Language/compiler/parser facts about declarations and source-level semantics. |
+| 200–299 | Native semantic | Declares, Inherits, Implements, Calls, References, DependencyInjection, Registration, DynamicLoading, Actualizes, UsesAnnotation, Imports, Exports | Language/compiler/parser facts about declarations and source-level semantics, including module imports and exports. |
 | 300–399 | HTTP/API | HttpRequest, HttpRoute | Client-to-route or route-to-handler integration evidence. |
 | 400–499 | Messaging | MessagePublish, MessageConsume | Producer and consumer observations. Matching a topic/channel is correlation, not proof of delivery. |
 | 500–599 | RPC | RpcCall, RpcEndpoint | Remote invocation and exposed endpoint evidence. |
@@ -51,8 +51,8 @@ An unresolved HTTP client call remains an HTTP request observation with unresolv
 
 ## Current implementation boundary
 
-This phase introduces the shared enum and executable contract tests for stable family ranges and distinct relationship kinds. It does not yet add an evidence registry, resolver, API discovery, integration analyzers, or graph edges. Those belong to subsequent phases and must consume this taxonomy without bypassing the evidence/provenance dimensions.
+The shared enum and normalization contract are active. The TypeScript/JavaScript compiler worker emits Imports and Exports for ESM, import-equals, statically resolved CommonJS bindings and re-exports; dynamic import() remains a distinct LoadsDynamically observation. These are static compiler facts, not proof of runtime loading or execution. Other providers retain their existing relationship extraction paths.
 
 ## Compatibility
 
-The existing `SemanticRelationshipKind` and build dependency models remain source-compatible. The new taxonomy is additive and is not yet populated by existing analyzers. No current graph output changes as a result of this phase.
+Existing `SemanticRelationshipKind` numeric values are unchanged; Imports and Exports are additive values. Existing relationship extraction and graph eligibility rules are unchanged. New module evidence flows through the existing normalization and projection boundaries.

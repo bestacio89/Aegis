@@ -96,6 +96,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 "target": "ES2022",
                 "module": "commonjs",
                 "moduleResolution": "node",
+                "typeRoots": ["./node_modules/@types"],
+                "types": ["node"],
                 "skipLibCheck": true
               },
               "include": ["src/**/*.ts"]
@@ -715,7 +717,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             packageName.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(packageDirectory);
         File.WriteAllText(Path.Combine(packageDirectory, "package.json"),
-            """{"name":"fixture","types":"index.d.ts"}""");
+            $"""{"name":"{{packageName}}","types":"index.d.ts"}""");
         File.WriteAllText(Path.Combine(packageDirectory, "index.d.ts"), declaration);
     }
 

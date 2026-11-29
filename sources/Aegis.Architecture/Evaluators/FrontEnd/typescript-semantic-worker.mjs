@@ -783,7 +783,7 @@ function addMessagingEvidence(sourceFile) {
 
 for (const sourceFile of program.getSourceFiles()) {
     const file = path.resolve(sourceFile.fileName);
-    if (!isProjectOwned(file) || !sourceRootSet.has(file)
+    if (!isProjectOwned(file) || !sourceRootSet.has(sourceKey(file))
         || !languageExtensions.has(path.extname(file).toLowerCase())) continue;
     addNestEvidence(sourceFile);
     addApiClientEvidence(sourceFile);

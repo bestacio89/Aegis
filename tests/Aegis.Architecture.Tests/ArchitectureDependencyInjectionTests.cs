@@ -61,7 +61,7 @@ public sealed class ArchitectureDependencyInjectionTests
     }
 
     [Fact]
-    public async Task AddAegisCore_registers_both_java_and_kotlin_semantic_providers()
+    public async Task AddAegisCore_registers_all_semantic_language_providers()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -74,13 +74,19 @@ public sealed class ArchitectureDependencyInjectionTests
             .ToArray();
         var pipeline = provider.GetRequiredService<SemanticAnalysisPipeline>();
 
-        Assert.Equal(["Java", "Kotlin"], analyzers);
-        Assert.Equal(["Java", "Kotlin"], pipeline.RegisteredLanguages);
+        Assert.Equal(["Java", "JavaScript", "Kotlin", "TypeScript"], analyzers);
+        Assert.Equal(["Java", "JavaScript", "Kotlin", "TypeScript"], pipeline.RegisteredLanguages);
         Assert.NotNull(provider.GetRequiredService<KotlinSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<TypeScriptSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<JavaScriptSemanticAnalysisOrchestrator>());
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
             adapter.Language.Equals("Java", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
             adapter.Language.Equals("Kotlin", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("TypeScript", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("JavaScript", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

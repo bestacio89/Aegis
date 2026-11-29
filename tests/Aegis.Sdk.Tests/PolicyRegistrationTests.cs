@@ -1,9 +1,11 @@
 using Aegis.SDK.Extensions;
+using Aegis.SDK.Services;
 using Aegis.Shared.Architecture.Models.Policies;
 using Aegis.Shared.Architecture.Models.Policies.Architecture;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Aegis.Sdk.Tests;
@@ -221,6 +223,40 @@ public sealed class PolicyRegistrationTests
                 Directory.Delete(configurationDirectory);
             }
         }
+    }
+
+
+    [Fact]
+    public async Task Policy_snapshot_waits_until_a_policy_publication_critical_section_finishes()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection()
+            .Build();
+        var services = new ServiceCollection();
+        services.AddAegisPolicies(configuration);
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+        var gate = provider.GetRequiredService<PolicyConfigurationGate>();
+        using var lease = gate.Enter();
+
+        var resolutionStarted = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var snapshotTask = Task.Run(() =>
+        {
+            resolutionStarted.SetResult();
+            return scope.ServiceProvider.GetRequiredService<AegisArchitecturePolicy>();
+        });
+
+        await resolutionStarted.Task;
+        await Task.Delay(75);
+
+        Assert.False(snapshotTask.IsCompleted);
+
+        lease.Dispose();
+        var snapshot = await snapshotTask;
+
+        Assert.NotNull(snapshot);
     }
 
     private static void RestoreFile(string path, string? content)

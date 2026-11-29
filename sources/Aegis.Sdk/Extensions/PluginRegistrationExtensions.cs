@@ -16,6 +16,7 @@ using Aegis.Sdk.Contracts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Aegis.SDK.Services;
 
 namespace Aegis.SDK.Extensions;
 
@@ -79,6 +80,7 @@ public static class PluginRegistrationExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         var policyConfiguration = BuildPolicyConfiguration(configuration);
+        services.AddSingleton<PolicyConfigurationGate>();
         services.AddSingleton<IConfigurationRoot>(policyConfiguration);
         RegisterPolicyOptions(services, policyConfiguration);
 
@@ -88,10 +90,14 @@ public static class PluginRegistrationExtensions
         // engine consume that exact same policy object for the entire analysis.
         services.AddScoped<AegisArchitecturePolicy>(serviceProvider =>
         {
-            serviceProvider.GetRequiredService<IConfigurationRoot>().Reload();
-            return serviceProvider
-                .GetRequiredService<IOptionsMonitor<AegisArchitecturePolicy>>()
-                .CurrentValue;
+            var gate = serviceProvider.GetRequiredService<PolicyConfigurationGate>();
+            using (gate.Enter())
+            {
+                serviceProvider.GetRequiredService<IConfigurationRoot>().Reload();
+                return serviceProvider
+                    .GetRequiredService<IOptionsMonitor<AegisArchitecturePolicy>>()
+                    .CurrentValue;
+            }
         });
         services.AddScoped<IOptions<AegisArchitecturePolicy>>(serviceProvider =>
             Options.Create(serviceProvider.GetRequiredService<AegisArchitecturePolicy>()));

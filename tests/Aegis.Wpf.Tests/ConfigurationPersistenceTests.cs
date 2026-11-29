@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using Aegis.Wpf.Services.Configuration;
+using Aegis.SDK.Services;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Xunit;
 
@@ -213,6 +215,50 @@ public sealed class ConfigurationPersistenceTests
         complexity.IsDirty.Should().BeTrue();
         maintainability.IsDirty.Should().BeTrue();
         Directory.GetFiles(directory.DirectoryPath).Should().HaveCount(2);
+    }
+
+
+    [Fact]
+    public async Task Save_documents_waits_for_the_shared_policy_configuration_gate()
+    {
+        using var directory = new PolicyDirectory();
+        directory.Write(
+            "complexity.policy.json",
+            """
+            {
+              "Complexity": {
+                "MaxCyclomaticComplexity": 10,
+                "MaxLinesPerMethod": 50
+              }
+            }
+            """);
+
+        var gate = new PolicyConfigurationGate();
+        var service = new ConfigurationDocumentService(directory.DirectoryPath, gate);
+        var document = GetDocument(service, "complexity.policy.json");
+        SetSetting(document, "MaxCyclomaticComplexity", "14");
+
+        using var lease = gate.Enter();
+        var saveStarted = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var saveTask = Task.Run(() =>
+        {
+            saveStarted.SetResult();
+            service.SaveDocuments([document]);
+        });
+
+        await saveStarted.Task;
+        await Task.Delay(75);
+
+        saveTask.IsCompleted.Should().BeFalse();
+
+        lease.Dispose();
+        await saveTask;
+
+        document.IsDirty.Should().BeFalse();
+        JsonNode.Parse(File.ReadAllText(directory.FilePath("complexity.policy.json")))!
+            ["Complexity"]!["MaxCyclomaticComplexity"]!.GetValue<int>()
+            .Should().Be(14);
     }
 
     [Fact]

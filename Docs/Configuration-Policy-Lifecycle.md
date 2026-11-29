@@ -38,4 +38,6 @@ If a file changes outside Aegis after it was loaded, Save All refuses to overwri
 
 Policy providers are reloaded when a new analysis scope resolves its aggregate policy. Each analysis receives one scoped policy snapshot. Saving a policy affects the next analysis; it does not mutate policy objects already captured by an in-progress analysis.
 
-The SDK integration tests verify this behavior using actual JSON policy files, in addition to the isolated in-memory provider tests.
+A singleton SDK-owned `PolicyConfigurationGate` serializes the short reload-and-bind operation with the complete WPF batch publication/rollback operation. The DI policy factory is synchronous, so it enters the `SemaphoreSlim` synchronously; the critical section contains no analysis execution or other long-running work. A new analysis scope waits until the save batch either completes or rolls back, preventing it from observing a mixture of policy-file versions. Existing analysis scopes retain their already-captured snapshots and do not acquire the gate again.
+
+The SDK and WPF regression tests verify both sides of this coordination boundary, in addition to the file-backed snapshot isolation tests.

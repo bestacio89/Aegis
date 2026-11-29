@@ -18,6 +18,7 @@ using Aegis.Shared.Architecture.Models.Policies.Naming;
 using Aegis.Shared.Architecture.Models.Policies.Performance;
 using Aegis.Shared.Architecture.Models.Policies.Persistence;
 using Aegis.Security.Bootstrap;
+using Aegis.SDK.Services;
 
 namespace Aegis.Wpf.Services.Configuration;
 
@@ -103,16 +104,26 @@ public sealed class ConfigurationDocumentService
     };
 
     private readonly string _configurationDirectory;
+    private readonly PolicyConfigurationGate _policyConfigurationGate;
 
-    public ConfigurationDocumentService()
-        : this(ResolveConfigurationDirectory())
+    public ConfigurationDocumentService(PolicyConfigurationGate policyConfigurationGate)
+        : this(ResolveConfigurationDirectory(), policyConfigurationGate)
     {
     }
 
     internal ConfigurationDocumentService(string configurationDirectory)
+        : this(configurationDirectory, new PolicyConfigurationGate())
+    {
+    }
+
+    internal ConfigurationDocumentService(
+        string configurationDirectory,
+        PolicyConfigurationGate policyConfigurationGate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configurationDirectory);
+        ArgumentNullException.ThrowIfNull(policyConfigurationGate);
         _configurationDirectory = Path.GetFullPath(configurationDirectory);
+        _policyConfigurationGate = policyConfigurationGate;
     }
 
     public string ConfigurationDirectory => _configurationDirectory;
@@ -262,6 +273,10 @@ public sealed class ConfigurationDocumentService
     public void SaveDocuments(IEnumerable<ConfigurationDocument> documents)
     {
         ArgumentNullException.ThrowIfNull(documents);
+
+        // Hold the same gate used by SDK snapshot creation for the entire batch.
+        // A new analysis can only reload after publication or rollback has completed.
+        using var policyConfigurationLease = _policyConfigurationGate.Enter();
 
         var dirtyDocuments = documents
             .Where(document => document.IsDirty)

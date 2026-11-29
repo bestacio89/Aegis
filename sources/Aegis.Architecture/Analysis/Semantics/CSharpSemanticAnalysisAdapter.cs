@@ -116,6 +116,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 OutputKind.DynamicallyLinkedLibrary,
                 deterministic: true,
                 nullableContextOptions: NullableContextOptions.Enable));
+        var compilationContext = new CSharpCompilationContext(compilation, request.TargetName);
 
         var sourceTreeSet = trees.ToHashSet();
         var symbols = new Dictionary<string, SemanticSymbol>(StringComparer.Ordinal);
@@ -126,7 +127,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         {
             cancellationToken.ThrowIfCancellationRequested();
             var root = tree.GetRoot(cancellationToken);
-            var semanticModel = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var semanticModel = compilationContext.GetSemanticModel(tree);
 
             foreach (var node in root.DescendantNodesAndSelf())
             {

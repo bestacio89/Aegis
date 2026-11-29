@@ -8,6 +8,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
+using Aegis.Architecture.Analysis.Semantics;
+
 namespace Aegis.Architecture.Analysis.Integrations.Messaging;
 
 /// <summary>
@@ -22,7 +24,17 @@ public sealed class CSharpMassTransitMessageProvider
 
     public IReadOnlyList<MessageIntegrationEvidence> Discover(
         IEnumerable<string> sourceFiles,
-        string modulePath)
+        string modulePath) => DiscoverCore(sourceFiles, modulePath, null);
+
+    internal IReadOnlyList<MessageIntegrationEvidence> Discover(CSharpCompilationContext context, string modulePath)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return DiscoverCore(context.SyntaxTrees.Select(tree => tree.FilePath), modulePath, context);
+    }
+
+    private IReadOnlyList<MessageIntegrationEvidence> DiscoverCore(
+        IEnumerable<string> sourceFiles,
+        string modulePath, CSharpCompilationContext? sharedContext)
     {
         ArgumentNullException.ThrowIfNull(sourceFiles);
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
@@ -39,13 +51,12 @@ public sealed class CSharpMassTransitMessageProvider
         if (files.Length == 0)
             return Array.Empty<MessageIntegrationEvidence>();
 
-        var metadataReferences = CreateMetadataReferences(module);
-        if (metadataReferences.Count == 0)
+        var metadataReferences = sharedContext is null ? CreateMetadataReferences(module) : Array.Empty<MetadataReference>();
+        if (sharedContext is null && metadataReferences.Count == 0)
             return Array.Empty<MessageIntegrationEvidence>();
-
-        var trees = files.Select(file =>
+        var trees = sharedContext?.SyntaxTrees.ToArray() ?? files.Select(file =>
             CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: file)).ToArray();
-        var compilation = CSharpCompilation.Create(
+        var compilation = sharedContext?.Compilation ?? CSharpCompilation.Create(
             "Aegis.MassTransitMessageDiscovery",
             trees,
             metadataReferences,
@@ -67,6 +78,7 @@ public sealed class CSharpMassTransitMessageProvider
         }
 
         return Array.AsReadOnly(evidence.ToArray());
+    
     }
 
     private static IReadOnlyList<MetadataReference> CreateMetadataReferences(string modulePath)

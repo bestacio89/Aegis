@@ -124,13 +124,16 @@ flowchart TB
     MODULES --> REQUEST["SemanticAnalysisRequest"]
     REQUEST --> JAVA["Java adapter / Eclipse JDT worker"]
     REQUEST --> KOTLIN["Kotlin adapter / K2 worker"]
-    REQUEST --> CS["C# specialized Roslyn providers"]
+    REQUEST --> CS["C# semantic adapter / Roslyn"]
+    CS --> CSC["Target-scoped CSharpCompilationContext"]
+    CSC --> CPROV["ASP.NET · HttpClient · EF Core<br/>MassTransit · gRPC providers"]
     REQUEST --> TS["TypeScript / JavaScript specialized providers"]
     REQUEST --> PY["Python discovery and specialized evaluators"]
 
     JAVA --> RUN["SemanticAnalysisRun"]
     KOTLIN --> RUN
-    CS --> SPECIAL["Specialized evidence providers"]
+    CS --> RUN
+    CPROV --> SPECIAL["Specialized evidence providers"]
     TS --> SPECIAL
     PY --> SPECIAL
 
@@ -150,7 +153,7 @@ flowchart TB
 ### Current implementation qualification
 
 - Java and Kotlin have general semantic adapters and worker-backed analysis.
-- C# has Roslyn semantic resolution in selected specialized providers, but does not yet have a general semantic adapter.
+- C# now has a general Roslyn semantic adapter and an internal shared compilation context. The target-aware provider overloads consume the same compilation and syntax trees; legacy entry points retain their existing standalone reference-discovery behavior.
 - TypeScript/JavaScript has syntax and framework-specific analysis, but not a general compiler-program/type-checker adapter.
 - Python has discovery and specialized evaluators, but not a general semantic adapter.
 - The diagram deliberately shows specialized providers separately from general semantic adapters. Their existence must not be interpreted as language-wide semantic parity.

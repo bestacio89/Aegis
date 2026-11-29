@@ -7,6 +7,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
+using Aegis.Architecture.Analysis.Semantics;
+
 namespace Aegis.Architecture.Analysis.Integrations.Rpc;
 
 /// <summary>
@@ -21,7 +23,18 @@ public sealed class CSharpGrpcClientCallProvider
     public IReadOnlyList<RpcIntegrationEvidence> Discover(
         IEnumerable<string> sourceFiles,
         string modulePath,
-        IReadOnlyCollection<RpcIntegrationEvidence>? serviceContracts = null)
+        IReadOnlyCollection<RpcIntegrationEvidence>? serviceContracts = null) => DiscoverCore(sourceFiles, modulePath, serviceContracts, null);
+
+    internal IReadOnlyList<RpcIntegrationEvidence> Discover(CSharpCompilationContext context, string modulePath, IReadOnlyCollection<RpcIntegrationEvidence>? serviceContracts = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return DiscoverCore(context.SyntaxTrees.Select(tree => tree.FilePath), modulePath, serviceContracts, context);
+    }
+
+    private IReadOnlyList<RpcIntegrationEvidence> DiscoverCore(
+        IEnumerable<string> sourceFiles,
+        string modulePath,
+        IReadOnlyCollection<RpcIntegrationEvidence>? serviceContracts = null, CSharpCompilationContext? sharedContext)
     {
         ArgumentNullException.ThrowIfNull(sourceFiles);
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
@@ -37,10 +50,10 @@ public sealed class CSharpGrpcClientCallProvider
         if (files.Length == 0)
             return Array.Empty<RpcIntegrationEvidence>();
 
-        var references = CreateMetadataReferences(module);
-        var trees = files.Select(file =>
+        var references = sharedContext is null ? CreateMetadataReferences(module) : Array.Empty<MetadataReference>();
+        var trees = sharedContext?.SyntaxTrees.ToArray() ?? files.Select(file =>
             CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: file)).ToArray();
-        var compilation = CSharpCompilation.Create(
+        var compilation = sharedContext?.Compilation ?? CSharpCompilation.Create(
             "Aegis.GrpcClientDiscovery",
             trees,
             references,
@@ -50,7 +63,7 @@ public sealed class CSharpGrpcClientCallProvider
         foreach (var tree in trees)
         {
             var root = tree.GetCompilationUnitRoot();
-            var semanticModel = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var semanticModel = sharedContext?.GetSemanticModel(tree) ?? compilation.GetSemanticModel(tree, ignoreAccessibility: true);
             foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var method = semanticModel.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
@@ -121,6 +134,7 @@ public sealed class CSharpGrpcClientCallProvider
         }
 
         return Array.AsReadOnly(evidence.ToArray());
+    
     }
 
     private static bool IsGeneratedGrpcClient(INamedTypeSymbol? type)

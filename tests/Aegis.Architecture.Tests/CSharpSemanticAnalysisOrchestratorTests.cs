@@ -18,7 +18,10 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         var nestedRoot = project.PathFor("packages/Nested");
         Directory.CreateDirectory(nestedRoot);
         var nestedFile = project.Write("packages/Nested/src/Nested.cs", "public sealed class Nested { }");
+        var unrelatedFile = project.Write("misc/NotOwned.cs", "public sealed class NotOwned { }");
         var projectFile = project.Write("Orders.csproj", "<Project />");
+        var productionRoot = project.PathFor("src");
+        var testRoot = project.PathFor("tests");
 
         var adapter = new RecordingSemanticAdapter();
         var orchestrator = new CSharpSemanticAnalysisOrchestrator(
@@ -38,6 +41,21 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
                     ProjectFile = projectFile,
                     ProjectFiles = [projectFile],
                     Languages = ["C#"],
+                    SourceRoots =
+                    [
+                        new ProjectSourceRoot
+                        {
+                            Directory = productionRoot,
+                            Ownership = ProjectSourceRootOwnership.Production,
+                            Languages = ["C#"]
+                        },
+                        new ProjectSourceRoot
+                        {
+                            Directory = testRoot,
+                            Ownership = ProjectSourceRootOwnership.Test,
+                            Languages = ["C#"]
+                        }
+                    ],
                     BuildSystem = ArchitectureBuildSystem.DotNet
                 },
                 new ProjectModuleContext
@@ -60,18 +78,20 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         production.SourceFiles.Should().ContainSingle().Which.Should().Be(productionFile);
         production.IncludeTestCode.Should().BeFalse();
         production.BuildFiles.Should().ContainSingle().Which.Should().Be(projectFile);
-        production.SourceRoots.Should().ContainSingle().Which.Should().Be(project.Root);
+        production.SourceRoots.Should().ContainSingle().Which.Should().Be(productionRoot);
         production.InputDiagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == "CSharpBuildConfigurationNotEvaluated" && diagnostic.AffectsCoverage);
 
         tests.SourceFiles.Should().ContainSingle().Which.Should().Be(testFile);
         tests.IncludeTestCode.Should().BeTrue();
+        tests.SourceRoots.Should().ContainSingle().Which.Should().Be(testRoot);
         var nestedRequest = adapter.Requests.Single(request =>
             Path.GetFullPath(request.ProjectPath) == Path.GetFullPath(nestedRoot));
         nestedRequest.SourceFiles.Should().ContainSingle().Which.Should().Be(nestedFile);
         adapter.Requests.Where(request =>
                 Path.GetFullPath(request.ProjectPath) == Path.GetFullPath(project.Root))
-            .SelectMany(request => request.SourceFiles).Should().NotContain(nestedFile);
+            .SelectMany(request => request.SourceFiles).Should().NotContain(nestedFile)
+            .And.NotContain(unrelatedFile);
         context.SemanticAnalysisRuns.Should().HaveCount(3);
     }
 
@@ -80,6 +100,7 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
     {
         using var project = new TemporaryProject();
         var sourceFile = project.Write("src/Program.cs", "public static class Program { }");
+        var uppercaseSourceFile = project.Write("src/Uppercase.CS", "public static class Uppercase { }");
         var adapter = new RecordingSemanticAdapter();
         var orchestrator = new CSharpSemanticAnalysisOrchestrator(
             [adapter],
@@ -94,7 +115,7 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         await orchestrator.AnalyzeAsync(context);
 
         adapter.Requests.Should().ContainSingle();
-        adapter.Requests[0].SourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
+        adapter.Requests[0].SourceFiles.Should().BeEquivalentTo([sourceFile, uppercaseSourceFile]);
         context.Modules.Should().ContainSingle(module =>
             Path.GetFullPath(module.Path) == Path.GetFullPath(project.Root)
             && module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase));
@@ -135,6 +156,42 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         request.HasDeclaredDependencies.Should().BeFalse();
         request.InputDiagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == "CSharpBuildConfigurationNotEvaluated" && diagnostic.AffectsCoverage);
+    }
+
+
+    [Fact]
+    public async Task AnalyzeAsync_classifies_test_support_modules_as_test_code()
+    {
+        using var project = new TemporaryProject();
+        var supportRoot = project.PathFor("shared/TestSupport");
+        var sourceFile = project.Write("shared/TestSupport/Fixtures.cs", "public sealed class Fixtures { }");
+        var adapter = new RecordingSemanticAdapter();
+        var orchestrator = new CSharpSemanticAnalysisOrchestrator(
+            [adapter],
+            NullLogger<CSharpSemanticAnalysisOrchestrator>.Instance);
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "Shared",
+            RootPath = project.Root,
+            Language = "C#",
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "TestSupport",
+                    Path = supportRoot,
+                    Languages = ["C#"],
+                    IsTestSupport = true
+                }
+            ]
+        };
+
+        await orchestrator.AnalyzeAsync(context);
+
+        var request = adapter.Requests.Should().ContainSingle().Which;
+        request.SourceSetNames.Should().ContainSingle().Which.Should().Be("test");
+        request.IncludeTestCode.Should().BeTrue();
+        request.SourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
     }
 
     private sealed class RecordingSemanticAdapter : ISemanticAnalysisAdapter

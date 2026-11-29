@@ -1,4 +1,5 @@
 using System.Security;
+using Aegis.Architecture.Analysis.Detectors;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Microsoft.Extensions.Logging;
@@ -12,12 +13,6 @@ namespace Aegis.Architecture.Analysis.Semantics;
 public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjectAnalyzer
 {
     private const int MaximumSourceFiles = 50_000;
-
-    private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".git", ".hg", ".svn", ".vs", "bin", "obj", "packages", "node_modules",
-        "generated", "coverage", "testresults"
-    };
 
     private readonly SemanticAnalysisCoordinator _coordinator;
     private readonly ILogger<CSharpSemanticAnalysisOrchestrator> _logger;
@@ -64,46 +59,31 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             .OrderBy(module => module.Path, PathComparer)
             .ToArray();
 
-        if (modules.Length == 0 && context.Language.Equals(Language, StringComparison.OrdinalIgnoreCase))
+        if (context.Language.Equals(Language, StringComparison.OrdinalIgnoreCase))
         {
             var rootPath = Path.GetFullPath(context.RootPath);
-            var nestedModules = GetNestedModulePaths(context.Modules, rootPath);
-            var discovery = EnumerateSourceFiles(rootPath, nestedModules, cancellationToken);
+            var rootModule = context.Modules.FirstOrDefault(module =>
+                PathComparer.Equals(Path.GetFullPath(module.Path), rootPath));
 
-            if (discovery.Files.Count > 0)
+            if (rootModule is null)
             {
-                var rootModule = context.Modules.FirstOrDefault(module =>
-                    PathComparer.Equals(Path.GetFullPath(module.Path), rootPath));
-
-                if (rootModule is null)
+                rootModule = new ProjectModuleContext
                 {
-                    rootModule = new ProjectModuleContext
-                    {
-                        Name = context.ProjectName,
-                        Path = rootPath,
-                        Languages = [Language]
-                    };
-                    context.Modules.Add(rootModule);
-                }
-                else if (!rootModule.Languages.Contains(Language, StringComparer.OrdinalIgnoreCase))
-                {
-                    rootModule.Languages.Add(Language);
-                }
-
-                modules = [rootModule];
-                context.DiscoveryDiagnostics.AddRange(discovery.Diagnostics);
+                    Name = context.ProjectName,
+                    Path = rootPath,
+                    Languages = [Language]
+                };
+                context.Modules.Add(rootModule);
             }
-            else
+            else if (!rootModule.Languages.Contains(Language, StringComparer.OrdinalIgnoreCase))
             {
-                context.DiscoveryDiagnostics.AddRange(discovery.Diagnostics);
-                AddUnavailableRun(
-                    context,
-                    rootPath,
-                    discovery.Diagnostics.Count > 0 ? "CSharpSourceScopeUnavailable" : "CSharpNoSourceFiles",
-                    discovery.Diagnostics.Count > 0
-                        ? "C# was detected, but a complete module-owned source scope could not be established."
-                        : "C# was detected, but no eligible source files were found.");
+                rootModule.Languages.Add(Language);
             }
+
+            modules = context.Modules
+                .Where(module => module.Languages.Contains(Language, StringComparer.OrdinalIgnoreCase))
+                .OrderBy(module => module.Path, PathComparer)
+                .ToArray();
         }
 
         foreach (var module in modules)
@@ -128,13 +108,27 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 continue;
             }
 
+            var isTestModule = IsTestModule(module);
+            var productionRoots = ResolveSourceRoots(module, modulePath, includeTestCode: false);
+            var testRoots = ResolveSourceRoots(module, modulePath, includeTestCode: true);
             var productionFiles = discovery.Files
-                .Where(file => !IsTestSource(file, module.IsTestProject || module.IsTestSupport
-                    || module.ProjectKind.Equals("Test", StringComparison.OrdinalIgnoreCase)))
+                .Where(file => !IsTestSource(file, isTestModule)
+                    && IsWithinAnyRoot(file, productionRoots))
                 .ToArray();
             var testFiles = discovery.Files
-                .Where(file => IsTestSource(file, module.IsTestProject))
+                .Where(file => IsTestSource(file, isTestModule)
+                    && IsWithinAnyRoot(file, testRoots))
                 .ToArray();
+
+            if (productionFiles.Length == 0 && testFiles.Length == 0)
+            {
+                AddUnavailableRun(
+                    context,
+                    modulePath,
+                    "CSharpSourceRootsDoNotCoverFiles",
+                    "C# files were discovered, but none belong to the module's declared source-root ownership.");
+                continue;
+            }
 
             if (productionFiles.Length > 0)
             {
@@ -237,8 +231,10 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                     || (includeTestCode
                         ? root.Ownership == ProjectSourceRootOwnership.Test
                         : root.Ownership == ProjectSourceRootOwnership.Production)))
-            .Select(root => Path.GetFullPath(root.Directory))
-            .Where(path => IsWithin(path, modulePath))
+            .Select(root => Path.IsPathRooted(root.Directory)
+                ? Path.GetFullPath(root.Directory)
+                : Path.GetFullPath(Path.Combine(modulePath, root.Directory)))
+            .Where(path => PathComparer.Equals(path, modulePath) || IsWithin(path, modulePath))
             .Distinct(PathComparer)
             .OrderBy(path => path, PathComparer)
             .ToArray();
@@ -272,8 +268,11 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             cancellationToken.ThrowIfCancellationRequested();
             var directory = pending.Pop();
 
-            if (nestedModules.Any(path => PathComparer.Equals(path, directory)))
+            if (nestedModules.Any(path => PathComparer.Equals(path, directory))
+                || FileExclusions.IsExcluded(directory))
+            {
                 continue;
+            }
 
             try
             {
@@ -281,8 +280,8 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!Path.GetExtension(file).Equals(".cs", StringComparison.OrdinalIgnoreCase)
-                        || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0
-                        || IsGeneratedSource(file))
+                        || FileExclusions.IsExcluded(file)
+                        || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
                     {
                         continue;
                     }
@@ -303,7 +302,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 foreach (var child in Directory.EnumerateDirectories(directory, "*", SearchOption.TopDirectoryOnly))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (ExcludedDirectories.Contains(Path.GetFileName(child))
+                    if (FileExclusions.IsExcluded(child)
                         || nestedModules.Any(path => PathComparer.Equals(path, Path.GetFullPath(child))))
                     {
                         continue;
@@ -328,26 +327,23 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
         return (files, diagnostics);
     }
 
-    private static bool IsGeneratedSource(string filePath)
-    {
-        var name = Path.GetFileName(filePath);
-        return name.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsTestModule(ProjectModuleContext module) =>
+        module.IsTestProject
+        || module.IsTestSupport
+        || string.Equals(module.Type, "Test", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(module.Type, "TestSupport", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(module.ProjectKind, "Test", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(module.ProjectKind, "TestSupport", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsTestSource(string filePath, bool testProject)
-    {
-        if (testProject)
-            return true;
+    private static bool IsTestSource(string filePath, bool testProject) =>
+        testProject
+        || FileExclusions.ClassifySourceOwnership(filePath)
+            .Equals("Test", StringComparison.OrdinalIgnoreCase)
+        || Path.GetFileName(filePath).Contains(".Tests.", StringComparison.OrdinalIgnoreCase)
+        || Path.GetFileName(filePath).Contains(".Test.", StringComparison.OrdinalIgnoreCase);
 
-        var normalized = filePath.Replace(Path.DirectorySeparatorChar, '/');
-        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments.Any(segment =>
-                segment.Equals("test", StringComparison.OrdinalIgnoreCase)
-                || segment.Equals("tests", StringComparison.OrdinalIgnoreCase))
-            || Path.GetFileName(filePath).Contains(".Tests.", StringComparison.OrdinalIgnoreCase)
-            || Path.GetFileName(filePath).Contains(".Test.", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsWithinAnyRoot(string filePath, IReadOnlyList<string> roots) =>
+        roots.Any(root => IsWithin(filePath, root));
 
     private static bool IsWithin(string candidate, string parent)
     {

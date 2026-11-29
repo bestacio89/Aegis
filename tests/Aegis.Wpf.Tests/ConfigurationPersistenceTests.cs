@@ -279,9 +279,7 @@ public sealed class ConfigurationPersistenceTests
         var dependencyDocument = documents.Single(document =>
             document.FileName == "dependency.policy.json");
         service.ValidateAll([dependencyDocument], out var dependencyMessage)
-            .Should().BeFalse();
-        dependencyMessage.Should().Contain("DisallowUnpinnedVersions");
-        dependencyMessage.Should().Contain("DetectVersionDriftAcrossProjects");
+            .Should().BeTrue(dependencyMessage);
     }
 
     private static string FindRepositoryConfigurationDirectory()

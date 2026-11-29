@@ -153,6 +153,89 @@ public sealed class PolicyRegistrationTests
         Assert.Same(secondPolicy.ApiConsistency, secondServices.GetRequiredService<ApiConsistencyPolicy>());
     }
 
+    [Fact]
+    public void AddAegisPolicies_reads_updated_json_for_the_next_scope_without_mutating_the_current_snapshot()
+    {
+        var configurationDirectory = Path.Combine(AppContext.BaseDirectory, "config");
+        var architecturePath = Path.Combine(configurationDirectory, "architecture.policy.json");
+        var complexityPath = Path.Combine(configurationDirectory, "complexity.policy.json");
+        var directoryExisted = Directory.Exists(configurationDirectory);
+        var previousArchitectureDocument = File.Exists(architecturePath)
+            ? File.ReadAllText(architecturePath)
+            : null;
+        var previousComplexityDocument = File.Exists(complexityPath)
+            ? File.ReadAllText(complexityPath)
+            : null;
+
+        try
+        {
+            Directory.CreateDirectory(configurationDirectory);
+            File.WriteAllText(architecturePath, "{}");
+            File.WriteAllText(
+                complexityPath,
+                """
+                {
+                  "Complexity": {
+                    "MaxCyclomaticComplexity": 12
+                  }
+                }
+                """);
+
+            var services = new ServiceCollection();
+            services.AddAegisPolicies();
+
+            using var provider = services.BuildServiceProvider(validateScopes: true);
+            using var firstScope = provider.CreateScope();
+            var firstPolicy = firstScope.ServiceProvider
+                .GetRequiredService<AegisArchitecturePolicy>();
+
+            Assert.Equal(12, firstPolicy.Complexity.MaxCyclomaticComplexity);
+
+            File.WriteAllText(
+                complexityPath,
+                """
+                {
+                  "Complexity": {
+                    "MaxCyclomaticComplexity": 21
+                  }
+                }
+                """);
+
+            using var secondScope = provider.CreateScope();
+            var secondPolicy = secondScope.ServiceProvider
+                .GetRequiredService<AegisArchitecturePolicy>();
+
+            Assert.Equal(21, secondPolicy.Complexity.MaxCyclomaticComplexity);
+            Assert.Equal(12, firstPolicy.Complexity.MaxCyclomaticComplexity);
+            Assert.NotSame(firstPolicy, secondPolicy);
+        }
+        finally
+        {
+            RestoreFile(architecturePath, previousArchitectureDocument);
+            RestoreFile(complexityPath, previousComplexityDocument);
+
+            if (!directoryExisted
+                && Directory.Exists(configurationDirectory)
+                && !Directory.EnumerateFileSystemEntries(configurationDirectory).Any())
+            {
+                Directory.Delete(configurationDirectory);
+            }
+        }
+    }
+
+    private static void RestoreFile(string path, string? content)
+    {
+        if (content is null)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+
+            return;
+        }
+
+        File.WriteAllText(path, content);
+    }
+
     private sealed class MutablePolicyState
     {
         public int MaxComplexity { get; set; }

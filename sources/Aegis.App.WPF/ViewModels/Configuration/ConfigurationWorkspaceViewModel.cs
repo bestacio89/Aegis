@@ -95,10 +95,18 @@ public sealed class ConfigurationWorkspaceViewModel : INotifyPropertyChanged
         NotifySummaryProperties();
 
         var brokenDocuments = Documents.Where(document => !document.IsLoaded).ToArray();
+        var invalidSettingCount = Documents.Sum(document =>
+            document.Settings.Count(setting => setting.HasError));
+
         if (brokenDocuments.Length > 0)
         {
             StatusKind = "Error";
             StatusMessage = $"{brokenDocuments.Length} policy file(s) could not be loaded. Select a file marked with an error to inspect its status.";
+        }
+        else if (invalidSettingCount > 0)
+        {
+            StatusKind = "Error";
+            StatusMessage = $"Loaded {LoadedDocumentCount} policy files and {TotalSettingsCount} editable settings, but {invalidSettingCount} setting(s) do not match their typed policy models or contain invalid values. Affected documents cannot be saved until those settings are reconciled.";
         }
         else
         {
@@ -109,13 +117,6 @@ public sealed class ConfigurationWorkspaceViewModel : INotifyPropertyChanged
 
     private void SaveAll()
     {
-        if (!_documentService.ValidateAll(Documents, out var validationMessage))
-        {
-            StatusKind = "Error";
-            StatusMessage = "Save blocked. Correct the invalid values first." + Environment.NewLine + validationMessage;
-            return;
-        }
-
         var dirtyDocuments = Documents.Where(document => document.IsDirty).ToArray();
         if (dirtyDocuments.Length == 0)
         {
@@ -124,15 +125,19 @@ public sealed class ConfigurationWorkspaceViewModel : INotifyPropertyChanged
             return;
         }
 
+        if (!_documentService.ValidateAll(dirtyDocuments, out var validationMessage))
+        {
+            StatusKind = "Error";
+            StatusMessage = "Save blocked. Correct the invalid values in the modified policy files first." + Environment.NewLine + validationMessage;
+            return;
+        }
+
         try
         {
-            foreach (var document in dirtyDocuments)
-            {
-                _documentService.SaveDocument(document);
-            }
+            _documentService.SaveDocuments(dirtyDocuments);
 
             StatusKind = "Success";
-            StatusMessage = $"Saved {dirtyDocuments.Length} policy file(s). Updated policies are captured by the next analysis; analyses already in progress retain their original policy snapshot.";
+            StatusMessage = $"Saved {dirtyDocuments.Length} policy file(s). All modified files were validated and staged before replacement. Updated policies are captured by the next analysis; analyses already in progress retain their original policy snapshot.";
             NotifySummaryProperties();
         }
         catch (Exception ex)

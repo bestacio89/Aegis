@@ -809,7 +809,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             var run = await client.AnalyzeAsync(request);
 
             run.Status.Should().Be(SemanticAnalysisStatus.PartiallyCompleted);
-            run.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == "90003");
+            run.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == "TS90003");
             var appModule = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "entry").Which;
             var importRelationship = run.Relationships.Should().ContainSingle(relationship =>

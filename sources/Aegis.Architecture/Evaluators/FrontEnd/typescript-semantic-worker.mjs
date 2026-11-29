@@ -207,7 +207,22 @@ host.getDirectories = directory => isAllowedCompilerPath(directory)
 host.readDirectory = safeConfigHost.readDirectory;
 host.getCurrentDirectory = () => root;
 host.realpath = file => isAllowedCompilerPath(file) ? ts.sys.realpath(file) : path.resolve(file);
-const program = ts.createProgram({ rootNames, options, host });
+const projectReferences = [];
+for (const reference of parsedConfig.projectReferences ?? []) {
+    const referencePath = path.isAbsolute(reference.path)
+        ? path.resolve(reference.path)
+        : path.resolve(path.dirname(configPath), reference.path);
+    if (!isAllowedCompilerPath(referencePath)) {
+        configDiagnostics.push({
+            code: 90009,
+            category: ts.DiagnosticCategory.Error,
+            messageText: "A referenced project resolves outside the workspace boundary and was not loaded."
+        });
+        continue;
+    }
+    projectReferences.push({ ...reference, path: referencePath });
+}
+const program = ts.createProgram({ rootNames, options, host, projectReferences });
 const checker = program.getTypeChecker();
 const includeGeneratedCode = input.includeGeneratedCode === true;
 const includeTestCode = input.includeTestCode === true;
@@ -254,7 +269,7 @@ if ((parsedConfig.projectReferences ?? []).length > 0) {
     diagnostics.push({
         code: 90003,
         category: ts.DiagnosticCategory.Error,
-        messageText: "The declared compiler configuration contains project references. Referenced projects are not built or executed during static discovery; their compiler outputs must already be available for complete binding."
+        messageText: "The declared compiler configuration contains project references. Referenced projects are not built, restored, or freshness-validated during static discovery; existing compiler outputs may participate in binding, but project-reference coverage remains incomplete."
     });
 }
 const packageManifest = path.join(root, "package.json");

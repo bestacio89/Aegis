@@ -711,6 +711,125 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         }
     }
 
+
+    [Fact]
+    public async Task Compiler_worker_resolves_prebuilt_project_reference_outputs_without_building_referenced_projects()
+    {
+        var workspaceRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var appRoot = Path.Combine(workspaceRoot, "app");
+        var contractRoot = Path.Combine(workspaceRoot, "contracts");
+        var appSourceRoot = Path.Combine(appRoot, "src");
+        var contractSourceRoot = Path.Combine(contractRoot, "src");
+        var contractOutputRoot = Path.Combine(contractRoot, "dist");
+        Directory.CreateDirectory(appSourceRoot);
+        Directory.CreateDirectory(contractSourceRoot);
+        Directory.CreateDirectory(contractOutputRoot);
+
+        var appConfigPath = Path.Combine(appRoot, "tsconfig.json");
+        var contractConfigPath = Path.Combine(contractRoot, "tsconfig.json");
+        var appSourcePath = Path.Combine(appSourceRoot, "entry.ts");
+        var contractSourcePath = Path.Combine(contractSourceRoot, "index.ts");
+        var contractDeclarationPath = Path.Combine(contractOutputRoot, "index.d.ts");
+
+        await File.WriteAllTextAsync(appConfigPath, """
+            {
+              "compilerOptions": {
+                "strict": true,
+                "noEmit": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "moduleResolution": "node",
+                "baseUrl": ".",
+                "paths": {
+                  "@sample/contracts": ["../contracts/dist/index.d.ts"]
+                },
+                "skipLibCheck": true
+              },
+              "references": [{ "path": "../contracts" }],
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(contractConfigPath, """
+            {
+              "compilerOptions": {
+                "composite": true,
+                "declaration": true,
+                "declarationDir": "dist",
+                "rootDir": "src",
+                "target": "ES2022",
+                "module": "commonjs",
+                "skipLibCheck": true
+              },
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(appSourcePath, """
+            import { SharedContract } from "@sample/contracts";
+            export const value: SharedContract = { id: "resolved" };
+            """);
+        await File.WriteAllTextAsync(contractSourcePath, """
+            export interface SharedContract { id: string; }
+            """);
+        await File.WriteAllTextAsync(contractDeclarationPath, """
+            export interface SharedContract { id: string; }
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript",
+                ProjectPath = appRoot,
+                WorkspaceRoot = workspaceRoot,
+                ModuleName = "project-reference-app",
+                SourceFiles = [appSourcePath],
+                SourceRoots = [appRoot],
+                TargetName = "tsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = appConfigPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.PartiallyCompleted);
+            run.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == "90003");
+            var appModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "entry").Which;
+            var importRelationship = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Imports
+                && relationship.SourceSymbolId == appModule.Id
+                && relationship.TargetSymbolId != null
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved).Which;
+            var referencedModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Id == importRelationship.TargetSymbolId).Which;
+            referencedModule.OwningProjectPath.Should().BeNull();
+            referencedModule.FilePath.Should().BeNull();
+            Directory.GetFiles(contractRoot, "*.tsbuildinfo", SearchOption.AllDirectories)
+                .Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(workspaceRoot, recursive: true);
+        }
+    }
+
     private static void WritePackage(string root, string packageName, string declaration)
     {
         var packageDirectory = Path.Combine(root, "node_modules",

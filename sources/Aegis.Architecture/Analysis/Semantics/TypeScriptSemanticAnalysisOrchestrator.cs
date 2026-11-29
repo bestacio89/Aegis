@@ -93,15 +93,14 @@ public sealed class TypeScriptSemanticAnalysisOrchestrator : ISemanticAnalysisPr
                 }
                 else
                 {
-                    modules =
-                    [
-                        new ProjectModuleContext
-                        {
-                            Name = context.ProjectName,
-                            Path = rootPath,
-                            Languages = [language]
-                        }
-                    ];
+                    var rootModule = new ProjectModuleContext
+                    {
+                        Name = context.ProjectName,
+                        Path = rootPath,
+                        Languages = [language]
+                    };
+                    context.Modules.Add(rootModule);
+                    modules = [rootModule];
                 }
             }
             else if (rootDiscovery.Diagnostics.Count > 0

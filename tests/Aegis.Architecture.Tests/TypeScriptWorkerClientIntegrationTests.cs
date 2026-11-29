@@ -36,6 +36,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 consumer(): Consumer;
             }
             """);
+        WritePackage(root, "node-fetch", """
+            declare function fetch(url: string, init?: { method?: string }): Promise<unknown>;
+            export default fetch;
+            """);
+        WritePackage(root, "amqplib", """
+            export interface Channel {
+                publish(exchange: string, routingKey: string, content: unknown): boolean;
+                sendToQueue(queue: string, content: unknown): boolean;
+                consume(queue: string, callback: (message: unknown) => void): unknown;
+            }
+            """);
 
         var configPath = Path.Combine(root, "tsconfig.json");
         var packagePath = Path.Combine(root, "package.json");
@@ -47,7 +58,9 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 "@nestjs/common": "1.0.0",
                 "@nestjs/microservices": "1.0.0",
                 "axios": "1.0.0",
-                "kafkajs": "1.0.0"
+                "kafkajs": "1.0.0",
+                "node-fetch": "1.0.0",
+                "amqplib": "1.0.0"
               }
             }
             """);
@@ -69,6 +82,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             import { MessagePattern } from "@nestjs/microservices";
             import axios from "axios";
             import { Kafka } from "kafkajs";
+            import fetch from "node-fetch";
+            import { Channel } from "amqplib";
 
             interface HeroContract {
                 run(): void;
@@ -95,6 +110,11 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             producer.send({ topic: "heroes", messages: [] });
             const consumer = kafka.consumer();
             consumer.subscribe({ topic: "heroes" });
+            fetch("/heroes", { method: "POST" });
+            const channel: Channel = {} as Channel;
+            channel.publish("events", "hero.created", {});
+            channel.sendToQueue("jobs", {});
+            channel.consume("jobs", () => {});
             """);
 
         try
@@ -155,7 +175,12 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 endpoint.Framework == "NestJS" && endpoint.RouteTemplate == "/heroes/create");
             run.ApiClientRequests.Should().ContainSingle(requestEvidence =>
                 requestEvidence.Framework == "Axios" && requestEvidence.RequestUriExpression == "/heroes");
-            run.MessageIntegrations.Should().HaveCount(3);
+            run.ApiClientRequests.Should().ContainSingle(requestEvidence =>
+                requestEvidence.Framework == "Fetch API"
+                && requestEvidence.HttpMethod == "POST"
+                && requestEvidence.RequestUriExpression == "/heroes"
+                && requestEvidence.ResolutionStatus == ApiClientRequestResolutionStatus.Resolved);
+            run.MessageIntegrations.Should().HaveCount(6);
             run.MessageIntegrations.Should().Contain(evidence =>
                 evidence.Framework == "NestJS" && evidence.DestinationExpression == "heroes.created");
             run.MessageIntegrations.Should().Contain(evidence =>
@@ -166,6 +191,21 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 evidence.Framework == "KafkaJS"
                 && evidence.Operation == MessageIntegrationOperation.Consume
                 && evidence.DestinationIdentity == "heroes");
+            run.MessageIntegrations.Should().Contain(evidence =>
+                evidence.Framework == "AMQP"
+                && evidence.Operation == MessageIntegrationOperation.Publish
+                && evidence.DestinationKind == MessageDestinationKind.Exchange
+                && evidence.DestinationIdentity == "events");
+            run.MessageIntegrations.Should().Contain(evidence =>
+                evidence.Framework == "AMQP"
+                && evidence.Operation == MessageIntegrationOperation.Send
+                && evidence.DestinationKind == MessageDestinationKind.Queue
+                && evidence.DestinationIdentity == "jobs");
+            run.MessageIntegrations.Should().Contain(evidence =>
+                evidence.Framework == "AMQP"
+                && evidence.Operation == MessageIntegrationOperation.Consume
+                && evidence.DestinationKind == MessageDestinationKind.Queue
+                && evidence.DestinationIdentity == "jobs");
         }
         finally
         {

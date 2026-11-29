@@ -614,19 +614,50 @@ function addNestEvidence(sourceFile) {
     }
     visit(sourceFile);
 }
+function fetchMethod(call, expression) {
+    if (!expression) {
+        let type;
+        try { type = checker.getTypeAtLocation(call.arguments[0]); } catch { return { value: null, status: 2 }; }
+        const isString = candidate => (candidate.flags & ts.TypeFlags.StringLike) !== 0;
+        const definitelyString = isString(type)
+            || (type.isUnion?.() === true && type.types.every(isString));
+        return definitelyString ? { value: "GET", status: 1 } : { value: null, status: 2 };
+    }
+
+    if (!ts.isObjectLiteralExpression(expression))
+        return { value: null, status: 2 };
+
+    if (expression.properties.some(property =>
+        ts.isSpreadAssignment(property)
+        || (ts.isPropertyAssignment(property) && ts.isComputedPropertyName(property.name))))
+        return { value: null, status: 2 };
+
+    const methodProperty = getObjectProperty(expression, "method");
+    if (!methodProperty)
+        return { value: "GET", status: 1 };
+
+    const method = staticExpression(methodProperty);
+    return method.status === 1
+        ? { value: method.value.toUpperCase(), status: 1 }
+        : { value: null, status: 2 };
+}
+
 function addApiClientEvidence(sourceFile) {
     const imports = importsFor(sourceFile);
     const methods = new Map([["get","GET"],["post","POST"],["put","PUT"],["patch","PATCH"],["delete","DELETE"],["head","HEAD"],["options","OPTIONS"]]);
     function visit(node) {
         if (ts.isCallExpression(node)) {
-            let framework = null, providerId = null, method = null, uri = null, bound = false;
+            let framework = null, providerId = null, method = null, methodStatus = 1, uri = null, bound = false;
             if (ts.isIdentifier(node.expression)) {
                 const binding = imports.get(node.expression.text);
                 if (binding && ["node-fetch", "undici", "cross-fetch"].includes(binding.moduleName)
                     && binding.imported === "default" && node.arguments.length > 0) {
                     bound = isBoundImport(sourceFile, node.expression.text, [binding.moduleName]);
                     framework = "Fetch API"; providerId = "typescript-semantic-fetch";
-                    method = "GET"; uri = node.arguments[0];
+                    const resolvedMethod = fetchMethod(node, node.arguments[1]);
+                    method = resolvedMethod.value;
+                    methodStatus = resolvedMethod.status;
+                    uri = node.arguments[0];
                 }
             } else if (ts.isPropertyAccessExpression(node.expression)
                 && ts.isIdentifier(node.expression.expression)) {
@@ -651,8 +682,14 @@ function addApiClientEvidence(sourceFile) {
                     callerIdentity: handlerName(node, sourceFile),
                     httpMethod: method, requestUriExpression: target.value,
                     baseAddressExpression: null,
-                    resolutionStatus: target.status === 1 ? 0 : target.status === 2 ? 1 : 2,
-                    resolutionEvidence: ["HTTP client function/method import resolved through the compiler TypeChecker."],
+                    resolutionStatus: target.status === 3 ? 2
+                        : target.status === 2 || methodStatus !== 1 ? 1 : 0,
+                    resolutionEvidence: [
+                        "HTTP client function/method import resolved through the compiler TypeChecker.",
+                        framework === "Fetch API"
+                            ? methodStatus === 1 ? "Fetch request method was statically determined." : "Fetch request method could not be statically determined."
+                            : "HTTP method is established by the resolved Axios method."
+                    ],
                     declarationEvidence: node.getText(sourceFile)
                 });
             }

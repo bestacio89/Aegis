@@ -305,3 +305,27 @@ flowchart TB
 - TypeScript project references are not built. A configuration that declares them is explicitly partial because referenced compiler outputs are not generated or assumed. Missing dependencies, unresolved imports, inaccessible paths, inferred configuration and worker failures likewise preserve incomplete coverage.
 
 **Implementation reference:** D1-B3 on Dependency governance PR #41.
+
+
+## 6. C# target-specific compilation inputs — implemented with explicit partial-coverage boundary
+
+Each C# target framework receives its own Roslyn compilation. Existing NuGet restore metadata and installed framework reference packs are read as data; unresolved project outputs and unevaluated compiler settings remain visible as coverage diagnostics.
+
+```mermaid
+flowchart TB
+    MOD["C# module + literal target frameworks"] --> TARGET["One target-scoped request per TFM"]
+    TARGET --> ASSETS["Existing obj/project.assets.json"]
+    TARGET --> PACK["Installed .NET reference packs"]
+    ASSETS --> COMPILE["Package compile assets"]
+    ASSETS --> PROJECT["Project-reference compile entries"]
+    PACK --> REFS["Target-compatible framework references"]
+    COMPILE --> REFS
+    PROJECT --> UNRESOLVED["Unresolved until existing output identity and TFM are verified"]
+    REFS --> ROSLYN["Roslyn compilation"]
+    UNKNOWN["Conditional MSBuild properties / generated inputs / global usings / compiler options"] -.-> PARTIAL["Coverage remains partial"]
+    UNRESOLVED --> PARTIAL
+    ROSLYN --> PARTIAL
+    PARTIAL --> RUN["SemanticAnalysisRun with target name and diagnostics"]
+```
+
+**Detailed decision and limitations:** [C# compilation reference resolution](CSHARP-COMPILATION-REFERENCE-RESOLUTION.md)

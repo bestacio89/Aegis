@@ -12,7 +12,7 @@ public sealed class DependencyPolicyDocumentTests
     {
         var policyPath = FindCliDependencyPolicyPath();
 
-        using var configuration = new ConfigurationBuilder()
+        var configuration = new ConfigurationBuilder()
             .AddJsonFile(policyPath, optional: false, reloadOnChange: false)
             .Build();
 

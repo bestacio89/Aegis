@@ -16,10 +16,12 @@ public sealed class CSharpSemanticAnalysisAdapterTests
         using var workspace = new TemporaryCSharpWorkspace();
         workspace.Write("Contracts.cs", """
             namespace Sample.Contracts;
+            using System;
             public interface IClock { DateTimeOffset Now { get; } }
             """);
         workspace.Write("Clock.cs", """
             namespace Sample.Domain;
+            using System;
             using Sample.Contracts;
             public sealed class Clock : IClock
             {

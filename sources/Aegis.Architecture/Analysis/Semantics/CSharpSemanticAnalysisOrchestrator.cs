@@ -15,6 +15,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
     private const int MaximumSourceFiles = 50_000;
 
     private readonly SemanticAnalysisCoordinator _coordinator;
+    private readonly CSharpCompilationReferenceResolver _referenceResolver = new();
     private readonly ILogger<CSharpSemanticAnalysisOrchestrator> _logger;
 
     public string Language => "C#";
@@ -165,58 +166,92 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             .OrderBy(file => file, PathComparer)
             .ToArray();
 
-        var inputDiagnostics = discoveryDiagnostics.ToList();
-        if (projectFiles.Length > 0)
+        var targets = _referenceResolver.Resolve(module, modulePath, projectFiles);
+        foreach (var target in targets)
         {
-            inputDiagnostics.Add(CreateDiagnostic(
-                "CSharpBuildConfigurationNotEvaluated",
-                "The C# project file was discovered but was not evaluated. Roslyn uses conservative host references; target-specific properties, package assets, generated compiler inputs and project-reference outputs are not claimed as resolved.",
-                modulePath));
-        }
-        else
-        {
-            inputDiagnostics.Add(CreateDiagnostic(
-                "CSharpProjectConfigurationInferred",
-                "No C# project file was discovered for this source scope. Roslyn analysis uses conservative inferred compiler inputs.",
-                modulePath));
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            var inputDiagnostics = discoveryDiagnostics
+                .Concat(target.Diagnostics)
+                .ToList();
 
-        var request = new SemanticAnalysisRequest
-        {
-            Language = Language,
-            ProjectPath = modulePath,
-            WorkspaceRoot = Path.GetFullPath(context.RootPath),
-            ModuleName = module.Name,
-            BuildSystem = module.BuildSystem.ToString(),
-            SourceFiles = sourceFiles,
-            SourceRoots = sourceRoots,
-            BuildFiles = projectFiles,
-            TargetName = "static-inferred",
-            SourceSetNames = [sourceSet],
-            InputDiagnostics = inputDiagnostics,
-            RequestedCapabilities = [],
-            ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            if (projectFiles.Length > 0)
             {
-                ["csharp.configurationMode"] = "static-inferred",
-                ["csharp.sourceScope"] = sourceSet
-            },
-            ClasspathResolutionComplete = false,
-            HasDeclaredDependencies = false,
-            IncludeGeneratedCode = false,
-            IncludeTestCode = includeTestCode
-        };
+                inputDiagnostics.Add(CreateDiagnostic(
+                    "CSharpCompilerOptionsNotFullyEvaluated",
+                    "Target-specific compiler options, conditional properties, preprocessor symbols, nullable settings, implicit/global usings and generated compiler inputs are not evaluated. Resolved references do not imply a complete project compilation.",
+                    modulePath));
+            }
 
-        var run = await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
-        context.SemanticAnalysisRuns.Add(run);
+            if (projectFiles.Length > 0)
+            {
+                inputDiagnostics.Add(CreateDiagnostic(
+                    "CSharpCompilerOptionsNotFullyEvaluated",
+                    "Target-specific compiler options, conditional properties, preprocessor symbols, nullable settings, implicit/global usings and generated compiler inputs are not evaluated. Resolved references do not imply a complete project compilation.",
+                    modulePath));
+            }
 
-        _logger.LogInformation(
-            "C# semantic analysis for {ModulePath} ({SourceSet}) completed with {Status}: {Symbols} symbols, {Relationships} relationships, {Diagnostics} diagnostics.",
-            modulePath,
-            sourceSet,
-            run.Status,
-            run.Symbols.Count,
-            run.Relationships.Count,
-            run.Diagnostics.Count);
+            if (projectFiles.Length > 0 && target.TargetFramework == "static-inferred")
+            {
+                inputDiagnostics.Add(CreateDiagnostic(
+                    "CSharpBuildConfigurationNotEvaluated",
+                    "The C# project file was discovered but no literal target framework could be established. MSBuild evaluation, build and restore were not invoked.",
+                    modulePath));
+            }
+            else if (projectFiles.Length == 0)
+            {
+                inputDiagnostics.Add(CreateDiagnostic(
+                    "CSharpProjectConfigurationInferred",
+                    "No C# project file was discovered for this source scope. Roslyn uses host references only as a non-authoritative fallback.",
+                    modulePath));
+            }
+
+            var request = new SemanticAnalysisRequest
+            {
+                Language = Language,
+                ProjectPath = modulePath,
+                WorkspaceRoot = Path.GetFullPath(context.RootPath),
+                ModuleName = module.Name,
+                BuildSystem = module.BuildSystem.ToString(),
+                SourceFiles = sourceFiles,
+                SourceRoots = sourceRoots,
+                BuildFiles = projectFiles,
+                TargetName = projectFiles.Length > 0 && target.TargetFramework == "static-inferred"
+                    ? "static-inferred-project"
+                    : target.TargetFramework,
+                SourceSetNames = [sourceSet],
+                InputDiagnostics = inputDiagnostics,
+                RequestedCapabilities = [],
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["csharp.configurationMode"] = target.TargetFramework == "static-inferred"
+                        ? "static-inferred"
+                        : "restored-target-assets",
+                    ["csharp.sourceScope"] = sourceSet,
+                    ["csharp.targetFramework"] = target.TargetFramework
+                },
+                ClasspathEntries = target.ReferencePaths,
+                UnresolvedClasspathDependencies = target.UnresolvedDependencies,
+                ClasspathResolutionComplete = target.IsComplete,
+                HasDeclaredDependencies = target.UnresolvedDependencies.Any(dependency =>
+                    !StringComparer.Ordinal.Equals(dependency, "project.assets.json")
+                    && !StringComparer.Ordinal.Equals(dependency, "TargetFramework")),
+                IncludeGeneratedCode = false,
+                IncludeTestCode = includeTestCode
+            };
+
+            var run = await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
+            context.SemanticAnalysisRuns.Add(run);
+
+            _logger.LogInformation(
+                "C# semantic analysis for {ModulePath} ({SourceSet}, {TargetFramework}) completed with {Status}: {Symbols} symbols, {Relationships} relationships, {Diagnostics} diagnostics.",
+                modulePath,
+                sourceSet,
+                target.TargetFramework,
+                run.Status,
+                run.Symbols.Count,
+                run.Relationships.Count,
+                run.Diagnostics.Count);
+        }
     }
 
     private static IReadOnlyList<string> ResolveSourceRoots(

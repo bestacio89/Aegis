@@ -100,11 +100,11 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         var references = ResolveMetadataReferences(request, diagnostics);
         if (references.Count == 0)
         {
-            return new ValueTask<SemanticAnalysisRun>(CreateUnavailableRun(
-                request,
-                SemanticAnalysisStatus.Unsupported,
-                "CSharpReferenceAssembliesUnavailable",
-                "The host runtime did not expose trusted platform assemblies; Roslyn cannot construct a safe compilation."));
+            diagnostics.Add(CreateDiagnostic(
+                "CSharpCompilationHasNoMetadataReferences",
+                "No target-compatible metadata references were resolved. Source declarations are still analyzed, but compiler binding is incomplete.",
+                request.ProjectPath,
+                affectsCoverage: true));
         }
 
         var assemblyName = "Aegis.CSharp." + CreateStableId(Path.GetFullPath(request.ProjectPath));
@@ -259,11 +259,17 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         ICollection<AnalysisDiagnostic> diagnostics)
     {
         var paths = new HashSet<string>(PathComparer);
-        var trustedAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
-        if (!string.IsNullOrWhiteSpace(trustedAssemblies))
+        var mayUseHostReferences = (request.TargetName is null
+                || StringComparer.Ordinal.Equals(request.TargetName, "static-inferred"))
+            && !request.HasDeclaredDependencies;
+        if (mayUseHostReferences)
         {
-            foreach (var path in trustedAssemblies.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-                paths.Add(path);
+            var trustedAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+            if (!string.IsNullOrWhiteSpace(trustedAssemblies))
+            {
+                foreach (var path in trustedAssemblies.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                    paths.Add(path);
+            }
         }
 
         foreach (var path in request.ClasspathEntries)

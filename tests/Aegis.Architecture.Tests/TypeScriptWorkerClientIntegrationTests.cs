@@ -177,7 +177,9 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroesController");
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroContract");
             run.Symbols.Should().NotContain(symbol =>
-                symbol.Name is "GeneratedHeroMapper" or "GeneratedDirectoryMapper" or "HeroTestFixture");
+                symbol.Name == "GeneratedHeroMapper"
+                || symbol.Name == "GeneratedDirectoryMapper"
+                || symbol.Name == "HeroTestFixture");
             run.Relationships.Should().Contain(relationship =>
                 relationship.Kind == SemanticRelationshipKind.Implements
                 && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
@@ -198,7 +200,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 && requestEvidence.ResolutionStatus == ApiClientRequestResolutionStatus.Resolved);
             run.ApiClientRequests.Should().Contain(requestEvidence =>
                 requestEvidence.Framework == "Fetch API"
-                && requestEvidence.HttpMethod is null
+                && requestEvidence.HttpMethod == null
                 && requestEvidence.RequestUriExpression == "/heroes/dynamic"
                 && requestEvidence.ResolutionStatus == ApiClientRequestResolutionStatus.PartiallyResolved);
             run.MessageIntegrations.Should().HaveCount(6);

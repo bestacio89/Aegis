@@ -92,6 +92,14 @@ The following 62 warnings were emitted by the scan. Their metric names and requi
 | AEG-BACK-R4 | `ErrorHandlingCoverage` | Project | Define which operations require handling and how coverage is assessed. |
 | AEG-BACK-R5 | `MaintainabilityIndex` | File | Implement a documented maintainability formula or rename/redefine the rule to match actual evidence. |
 
+### Dependency policy ownership (D1-A2)
+
+The typed `DependencyPolicy` contains only three settings with current evaluator consumers: `Enabled`, `CheckOutdatedPackages`, and `CheckUnusedReferences`. The latter two switches control collection of package-version declarations and declared references from supported manifests. They do **not** establish registry freshness, outdated status, or actual source-code usage. Existing evaluator metadata and tests must continue to preserve those limitations.
+
+Lockfile presence belongs to `RepositoryPolicy.RequireDependencyLock`, consumed by `RepositoryEvaluator`. Dependency-cycle depth belongs to `CircularDependencyPolicy.MaxDependencyDepth`. The graph-layer threshold `DependencyGraphPolicy.MaxDependenciesPerModule` measures architectural graph relationships, not package declarations; it is not an alias for package-count limits.
+
+The previous dependency JSON documents contained settings without authoritative producers or consumers (for example, version drift, duplicate/transitive usage analysis, package-manager allowlists, dependency deny-lists, health/freshness thresholds, and dependency-specific failure switches). Those settings are removed from active dependency configuration rather than being presented as working controls. They remain deferred capabilities for the dependency-governance implementation checkpoints. No missing or unsupported evidence is interpreted as compliance.
+
 ### Dependency intelligence
 
 | Rule | Required metric | Scope | Work required |

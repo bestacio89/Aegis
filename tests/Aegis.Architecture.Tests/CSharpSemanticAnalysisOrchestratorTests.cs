@@ -52,8 +52,10 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         await orchestrator.AnalyzeAsync(context);
 
         adapter.Requests.Should().HaveCount(3);
-        var production = adapter.Requests.Single(request => request.SourceSetNames.Contains("production"));
-        var tests = adapter.Requests.Single(request => request.SourceSetNames.Contains("test"));
+        var rootRequests = adapter.Requests.Where(request =>
+            Path.GetFullPath(request.ProjectPath) == Path.GetFullPath(project.Root)).ToArray();
+        var production = rootRequests.Single(request => request.SourceSetNames.Contains("production"));
+        var tests = rootRequests.Single(request => request.SourceSetNames.Contains("test"));
 
         production.SourceFiles.Should().ContainSingle().Which.Should().Be(productionFile);
         production.IncludeTestCode.Should().BeFalse();
@@ -70,7 +72,7 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         adapter.Requests.Where(request =>
                 Path.GetFullPath(request.ProjectPath) == Path.GetFullPath(project.Root))
             .SelectMany(request => request.SourceFiles).Should().NotContain(nestedFile);
-        context.SemanticAnalysisRuns.Should().HaveCount(2);
+        context.SemanticAnalysisRuns.Should().HaveCount(3);
     }
 
     [Fact]

@@ -47,10 +47,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 consume(queue: string, callback: (message: unknown) => void): unknown;
             }
             """);
+        WritePackage(root, "@types/node", """
+            declare function require(id: string): any;
+            declare var exports: any;
+            declare var module: { exports: any };
+            """);
 
         var configPath = Path.Combine(root, "tsconfig.json");
         var packagePath = Path.Combine(root, "package.json");
         var sourcePath = Path.Combine(sourceRoot, "heroes.controller.ts");
+        var contractsPath = Path.Combine(sourceRoot, "contracts.ts");
+        var reexportsPath = Path.Combine(sourceRoot, "contracts-reexport.ts");
         var generatedSourcePath = Path.Combine(sourceRoot, "heroes.generated.ts");
         var generatedDirectory = Path.Combine(sourceRoot, "generated");
         Directory.CreateDirectory(generatedDirectory);
@@ -59,6 +66,14 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         await File.WriteAllTextAsync(generatedSourcePath, "export class GeneratedHeroMapper {}");
         await File.WriteAllTextAsync(generatedDirectorySourcePath, "export class GeneratedDirectoryMapper {}");
         await File.WriteAllTextAsync(testSourcePath, "export class HeroTestFixture {}");
+        await File.WriteAllTextAsync(contractsPath, """
+            export interface SharedHero { id: string; }
+            export const createSharedHero = (): SharedHero => ({ id: "shared" });
+            export const SharedHeroModel = class { id = "shared"; };
+            """);
+        await File.WriteAllTextAsync(reexportsPath, """
+            export { SharedHero } from "./contracts";
+            """);
         await File.WriteAllTextAsync(packagePath, """
             {
               "name": "semantic-fixture",
@@ -68,7 +83,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 "axios": "1.0.0",
                 "kafkajs": "1.0.0",
                 "node-fetch": "1.0.0",
-                "amqplib": "1.0.0"
+                "amqplib": "1.0.0",
+                "@types/node": "1.0.0"
               }
             }
             """);
@@ -80,6 +96,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 "target": "ES2022",
                 "module": "commonjs",
                 "moduleResolution": "node",
+                "typeRoots": ["./node_modules/@types"],
+                "types": ["node"],
                 "skipLibCheck": true
               },
               "include": ["src/**/*.ts"]
@@ -91,6 +109,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             import axios from "axios";
             import { Kafka } from "kafkajs";
             import fetch from "node-fetch";
+            import type { SharedHero } from "./contracts";
+            import contracts = require("./contracts");
             import { Channel } from "amqplib";
 
             interface HeroContract {
@@ -107,6 +127,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 }
 
                 private helper(): void {}
+            }
+
+            export const sharedHero: SharedHero | null = null;
+            export const sharedHeroFromImportEquals: contracts.SharedHero | null = null;
+            const commonJsContracts = require("./contracts");
+            export const commonJsHero = commonJsContracts.createSharedHero();
+            exports.commonJsHero = commonJsHero;
+            module.exports = commonJsHero;
+
+            export async function loadContracts(): Promise<unknown> {
+                return import("./contracts");
             }
 
             export async function browseHeroes(): Promise<unknown> {
@@ -153,7 +184,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 ProjectPath = root,
                 WorkspaceRoot = root,
                 ModuleName = "semantic-fixture",
-                SourceFiles = [sourcePath, generatedSourcePath, generatedDirectorySourcePath, testSourcePath],
+                SourceFiles = [sourcePath, contractsPath, reexportsPath, generatedSourcePath, generatedDirectorySourcePath, testSourcePath],
                 SourceRoots = [root],
                 IncludeGeneratedCode = false,
                 IncludeTestCode = false,
@@ -172,10 +203,53 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             run.Capabilities.Should().Contain(
                 ["symbols", "relationships", "compiler-diagnostics", "server-api-endpoints",
                     "api-client-requests", "message-integrations"]);
-            run.AnalyzedFileCount.Should().Be(1);
+            run.AnalyzedFileCount.Should().Be(3);
             run.SkippedFileCount.Should().Be(3);
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroesController");
             run.Symbols.Should().Contain(symbol => symbol.Name == "HeroContract");
+            run.Symbols.Should().Contain(symbol =>
+                symbol.Name == "createSharedHero" && symbol.Kind == SemanticSymbolKind.Method);
+            run.Symbols.Should().Contain(symbol =>
+                symbol.Name == "SharedHeroModel" && symbol.Kind == SemanticSymbolKind.Class);
+            var controllerModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "heroes.controller").Which;
+            var contractsModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "contracts").Which;
+            var reexportsModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "contracts-reexport").Which;
+            var sharedHeroSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "SharedHero" && symbol.Kind == SemanticSymbolKind.Interface).Which;
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Imports
+                && relationship.SourceSymbolId == controllerModule.Id
+                && relationship.TargetSymbolId == contractsModule.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Exports
+                && relationship.SourceSymbolId == contractsModule.Id
+                && relationship.TargetSymbolId == sharedHeroSymbol.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Exports
+                && relationship.SourceSymbolId == reexportsModule.Id
+                && relationship.TargetSymbolId == contractsModule.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Where(relationship =>
+                    relationship.Kind == SemanticRelationshipKind.Imports
+                    && relationship.SourceSymbolId == controllerModule.Id
+                    && relationship.TargetSymbolId == contractsModule.Id)
+                .Should().HaveCountGreaterThanOrEqualTo(3);
+            var commonJsHeroSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "commonJsHero" && symbol.Kind == SemanticSymbolKind.Field).Which;
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Exports
+                && relationship.SourceSymbolId == controllerModule.Id
+                && relationship.TargetSymbolId == commonJsHeroSymbol.Id);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.LoadsDynamically
+                && relationship.SourceSymbolId == controllerModule.Id
+                && relationship.TargetSymbolId == contractsModule.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
             run.Symbols.Should().NotContain(symbol =>
                 symbol.Name == "GeneratedHeroMapper"
                 || symbol.Name == "GeneratedDirectoryMapper"
@@ -332,6 +406,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         var configPath = Path.Combine(root, "jsconfig.json");
         var packagePath = Path.Combine(root, "package.json");
         var sourcePath = Path.Combine(sourceRoot, "service.js");
+        var helperPath = Path.Combine(sourceRoot, "helper.js");
         await File.WriteAllTextAsync(packagePath, """{"name":"javascript-fixture"}""");
         await File.WriteAllTextAsync(configPath, """
             {
@@ -346,10 +421,14 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             }
             """);
         await File.WriteAllTextAsync(sourcePath, """
+            import { helper } from "./helper.js";
             export class Service {
-                run() { this.helper(); }
-                helper() {}
+                run() { helper(); }
+                async load() { return import("./helper.js"); }
             }
+            """);
+        await File.WriteAllTextAsync(helperPath, """
+            export function helper() { return "ok"; }
             """);
 
         try
@@ -375,7 +454,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 ProjectPath = root,
                 WorkspaceRoot = root,
                 ModuleName = "javascript-fixture",
-                SourceFiles = [sourcePath],
+                SourceFiles = [sourcePath, helperPath],
                 SourceRoots = [root],
                 TargetName = "jsconfig.json",
                 SourceSetNames = ["project"],
@@ -392,6 +471,27 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             run.Language.Should().Be("JavaScript");
             run.Symbols.Should().Contain(symbol =>
                 symbol.Language == "JavaScript" && symbol.Name == "Service");
+            var serviceModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "service").Which;
+            var helperModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "helper").Which;
+            var helperSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "helper" && symbol.Kind == SemanticSymbolKind.Method).Which;
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Imports
+                && relationship.SourceSymbolId == serviceModule.Id
+                && relationship.TargetSymbolId == helperModule.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Exports
+                && relationship.SourceSymbolId == helperModule.Id
+                && relationship.TargetSymbolId == helperSymbol.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.LoadsDynamically
+                && relationship.SourceSymbolId == serviceModule.Id
+                && relationship.TargetSymbolId == helperModule.Id
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
             run.Relationships.Should().Contain(relationship =>
                 relationship.Kind == SemanticRelationshipKind.Calls
                 && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
@@ -540,13 +640,203 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         }
     }
 
+
+    [Fact]
+    public async Task Compiler_worker_preserves_unresolved_module_imports_as_unresolved_evidence()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceRoot);
+        var configPath = Path.Combine(root, "tsconfig.json");
+        var sourcePath = Path.Combine(sourceRoot, "entry.ts");
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "strict": true, "noEmit": true, "target": "ES2022",
+                "module": "commonjs", "skipLibCheck": true
+              },
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(sourcePath, """
+            import { MissingContract } from "./missing-contract";
+            export const value = MissingContract;
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript", ProjectPath = root, WorkspaceRoot = root,
+                ModuleName = "unresolved-import-fixture", SourceFiles = [sourcePath],
+                SourceRoots = [root], TargetName = "tsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.PartiallyCompleted);
+            run.Diagnostics.Should().Contain(diagnostic =>
+                diagnostic.Code == "TS2307" && diagnostic.AffectsCoverage);
+            var sourceModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "entry").Which;
+            run.Relationships.Should().Contain(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Imports
+                && relationship.SourceSymbolId == sourceModule.Id
+                && relationship.TargetSymbolId == null
+                && relationship.UnresolvedTarget == "./missing-contract"
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Unresolved);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+
+    [Fact]
+    public async Task Compiler_worker_resolves_prebuilt_project_reference_outputs_without_building_referenced_projects()
+    {
+        var workspaceRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var appRoot = Path.Combine(workspaceRoot, "app");
+        var contractRoot = Path.Combine(workspaceRoot, "contracts");
+        var appSourceRoot = Path.Combine(appRoot, "src");
+        var contractSourceRoot = Path.Combine(contractRoot, "src");
+        var contractOutputRoot = Path.Combine(contractRoot, "dist");
+        Directory.CreateDirectory(appSourceRoot);
+        Directory.CreateDirectory(contractSourceRoot);
+        Directory.CreateDirectory(contractOutputRoot);
+
+        var appConfigPath = Path.Combine(appRoot, "tsconfig.json");
+        var contractConfigPath = Path.Combine(contractRoot, "tsconfig.json");
+        var appSourcePath = Path.Combine(appSourceRoot, "entry.ts");
+        var contractSourcePath = Path.Combine(contractSourceRoot, "index.ts");
+        var contractDeclarationPath = Path.Combine(contractOutputRoot, "index.d.ts");
+
+        await File.WriteAllTextAsync(appConfigPath, """
+            {
+              "compilerOptions": {
+                "strict": true,
+                "noEmit": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "moduleResolution": "node",
+                "baseUrl": ".",
+                "paths": {
+                  "@sample/contracts": ["../contracts/dist/index.d.ts"]
+                },
+                "skipLibCheck": true
+              },
+              "references": [{ "path": "../contracts" }],
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(contractConfigPath, """
+            {
+              "compilerOptions": {
+                "composite": true,
+                "declaration": true,
+                "declarationDir": "dist",
+                "rootDir": "src",
+                "target": "ES2022",
+                "module": "commonjs",
+                "skipLibCheck": true
+              },
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(appSourcePath, """
+            import { SharedContract } from "@sample/contracts";
+            export const value: SharedContract = { id: "resolved" };
+            """);
+        await File.WriteAllTextAsync(contractSourcePath, """
+            export interface SharedContract { id: string; }
+            """);
+        await File.WriteAllTextAsync(contractDeclarationPath, """
+            export interface SharedContract { id: string; }
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript",
+                ProjectPath = appRoot,
+                WorkspaceRoot = workspaceRoot,
+                ModuleName = "project-reference-app",
+                SourceFiles = [appSourcePath],
+                SourceRoots = [appRoot],
+                TargetName = "tsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = appConfigPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.PartiallyCompleted);
+            run.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == "TS90003");
+            var appModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Kind == SemanticSymbolKind.Module && symbol.Name == "entry").Which;
+            var importRelationship = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Imports
+                && relationship.SourceSymbolId == appModule.Id
+                && relationship.TargetSymbolId != null
+                && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved).Which;
+            var referencedModule = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Id == importRelationship.TargetSymbolId).Which;
+            referencedModule.OwningProjectPath.Should().BeNull();
+            referencedModule.FilePath.Should().BeNull();
+            Directory.GetFiles(contractRoot, "*.tsbuildinfo", SearchOption.AllDirectories)
+                .Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(workspaceRoot, recursive: true);
+        }
+    }
+
     private static void WritePackage(string root, string packageName, string declaration)
     {
         var packageDirectory = Path.Combine(root, "node_modules",
             packageName.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(packageDirectory);
         File.WriteAllText(Path.Combine(packageDirectory, "package.json"),
-            """{"name":"fixture","types":"index.d.ts"}""");
+            System.Text.Json.JsonSerializer.Serialize(new { name = packageName, types = "index.d.ts" }));
         File.WriteAllText(Path.Combine(packageDirectory, "index.d.ts"), declaration);
     }
 

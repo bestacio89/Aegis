@@ -19,6 +19,7 @@ public static class DependencyInjection
     ILogger? logger = null)
     {
         services.AddScopedDependencies(a => a.FullName?.StartsWith("Aegis") ?? false);
+        services.AddCSharpSemanticAnalysis();
         services.AddJavaSemanticAnalysis();
         services.AddKotlinSemanticAnalysis();
         services.AddTypeScriptSemanticAnalysis();

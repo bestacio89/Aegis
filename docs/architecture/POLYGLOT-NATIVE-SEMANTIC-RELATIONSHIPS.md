@@ -30,6 +30,8 @@ Provider-native kinds map to equivalent architecture kinds:
 | Registers | Registration |
 | LoadsDynamically | DynamicLoading |
 | Actualizes | Actualizes |
+| Imports | Imports |
+| Exports | Exports |
 | DependsOn | Unknown |
 | Unknown or unrecognized | Unknown |
 
@@ -46,9 +48,16 @@ Generic `DependsOn` deliberately remains `Unknown`: it does not establish whethe
 
 ## Provider behavior retained
 
-Java JDT emits compiler-backed inheritance, implementation, call, reference, and annotation relationships, including unresolved observations and provenance. Kotlin K2 IR emits inheritance/implementation, call, reference, and annotation relationships. Kotlin currently aggregates repeated same-source/kind/target observations into one relationship with multiple call-site provenance entries; normalization retains that provider evidence granularity.
+Java JDT emits compiler-backed inheritance, implementation, call, reference, and annotation relationships, including unresolved observations and provenance. The TypeScript/JavaScript compiler worker additionally emits module-level import and export relationships using compiler module resolution. This covers ESM imports/exports, module re-exports, TypeScript import-equals, statically resolved CommonJS require/module.exports bindings, and dynamic import() as a distinct LoadsDynamically relationship. Unresolved module specifiers retain their original target text and unresolved status. Kotlin K2 IR emits inheritance/implementation, call, reference, and annotation relationships. Kotlin currently aggregates repeated same-source/kind/target observations into one relationship with multiple call-site provenance entries; normalization retains that provider evidence granularity.
 
 The active component projector remains the existing graph consumer. The unused Java-only project dependency detector is not activated; its workspace-wide provider-ID grouping is not compatible with the canonical identity contract.
+
+## Module relationship semantics
+
+- `Imports` connects the importing source-file module symbol to the compiler-resolved target module symbol. A missing or unresolved target is retained as an unresolved relationship.
+- `Exports` connects a source-file module symbol to an exported declaration, or to a re-exported module. These are source-level module semantics, not runtime load or execution evidence.
+- TypeScript and JavaScript share the same module relationship contract while retaining their separate language identities and source scopes.
+- Existing inheritance, implementation, and call extraction paths are unchanged by the module relationship addition.
 
 ## Non-goals
 

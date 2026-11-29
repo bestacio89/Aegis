@@ -207,7 +207,22 @@ host.getDirectories = directory => isAllowedCompilerPath(directory)
 host.readDirectory = safeConfigHost.readDirectory;
 host.getCurrentDirectory = () => root;
 host.realpath = file => isAllowedCompilerPath(file) ? ts.sys.realpath(file) : path.resolve(file);
-const program = ts.createProgram({ rootNames, options, host });
+const projectReferences = [];
+for (const reference of parsedConfig.projectReferences ?? []) {
+    const referencePath = path.isAbsolute(reference.path)
+        ? path.resolve(reference.path)
+        : path.resolve(path.dirname(configPath), reference.path);
+    if (!isAllowedCompilerPath(referencePath)) {
+        configDiagnostics.push({
+            code: 90009,
+            category: ts.DiagnosticCategory.Error,
+            messageText: "A referenced project resolves outside the workspace boundary and was not loaded."
+        });
+        continue;
+    }
+    projectReferences.push({ ...reference, path: referencePath });
+}
+const program = ts.createProgram({ rootNames, options, host, projectReferences });
 const checker = program.getTypeChecker();
 const includeGeneratedCode = input.includeGeneratedCode === true;
 const includeTestCode = input.includeTestCode === true;
@@ -254,7 +269,7 @@ if ((parsedConfig.projectReferences ?? []).length > 0) {
     diagnostics.push({
         code: 90003,
         category: ts.DiagnosticCategory.Error,
-        messageText: "The declared compiler configuration contains project references. Referenced projects are not built or executed during static discovery; their compiler outputs must already be available for complete binding."
+        messageText: "The declared compiler configuration contains project references. Referenced projects are not built, restored, or freshness-validated during static discovery; existing compiler outputs may participate in binding, but project-reference coverage remains incomplete."
     });
 }
 const packageManifest = path.join(root, "package.json");
@@ -298,6 +313,7 @@ if (fs.existsSync(packageManifest) && isAllowedCompilerPath(packageManifest)) {
 const symbols = [];
 const relationships = [];
 const symbolIds = new Map();
+const moduleSymbolIds = new Map();
 const emittedSymbols = new Set();
 const capabilities = ["symbols", "relationships", "compiler-diagnostics"];
 const started = Date.now();
@@ -327,10 +343,15 @@ function symbolKind(declaration) {
     return 0;
 }
 function declarationName(declaration) {
-    return declaration.name && ts.isIdentifier(declaration.name)
-        ? declaration.name.text
-        : declaration.name && (ts.isStringLiteral(declaration.name) || ts.isNumericLiteral(declaration.name))
-            ? declaration.name.text : "<anonymous>";
+    if (declaration.name && ts.isIdentifier(declaration.name)) return declaration.name.text;
+    if (declaration.name && (ts.isStringLiteral(declaration.name) || ts.isNumericLiteral(declaration.name)))
+        return declaration.name.text;
+    const parent = declaration.parent;
+    if ((ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration)
+            || ts.isClassExpression(declaration))
+        && (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent))
+        && ts.isIdentifier(parent.name)) return parent.name.text;
+    return "<anonymous>";
 }
 function qualifiedName(symbol) {
     try { return checker.getFullyQualifiedName(symbol).replace(/^"|"$/g, ""); }
@@ -361,10 +382,15 @@ function sourceProvenance(sourceFile, node) {
     };
 }
 function declarationSymbol(node) {
-    if (!node.name) return null;
-    return checker.getSymbolAtLocation(node.name) ?? null;
+    if (node.name) return checker.getSymbolAtLocation(node.name) ?? null;
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isClassExpression(node)) {
+        const parent = node.parent;
+        if (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent))
+            return checker.getSymbolAtLocation(parent.name) ?? null;
+    }
+    return checker.getSymbolAtLocation(node) ?? null;
 }
-function emitSymbol(symbol, declaration) {
+function emitSymbol(symbol, declaration, registerSymbolId = true) {
     const kind = symbolKind(declaration);
     if (kind === 0) return null;
     const sourceFile = declaration.getSourceFile();
@@ -429,7 +455,7 @@ function emitSymbol(symbol, declaration) {
             provenance: [sourceProvenance(sourceFile, declaration)]
         });
     }
-    symbolIds.set(symbol, id);
+    if (registerSymbolId || !symbolIds.has(symbol)) symbolIds.set(symbol, id);
     return id;
 }
 function getOrEmitSymbol(symbol, fallbackDeclaration) {
@@ -442,6 +468,180 @@ function getOrEmitSymbol(symbol, fallbackDeclaration) {
     if (!declaration) return null;
     return emitSymbol(symbol, declaration);
 }
+
+function moduleSymbolFor(sourceFile) {
+    const file = path.resolve(sourceFile.fileName);
+    if (moduleSymbolIds.has(file)) return moduleSymbolIds.get(file);
+    const owned = isProjectOwned(file);
+    const normalized = normalizeFile(file);
+    const symbolLanguage = [".js", ".jsx", ".mjs", ".cjs"].includes(path.extname(file).toLowerCase())
+        ? "JavaScript" : "TypeScript";
+    const externalIdentity = isWithin(file, workspaceRoot)
+        ? "workspace-external/" + normalizeFile(path.relative(workspaceRoot, file))
+        : "typescript-library/" + normalizeFile(path.relative(typeScriptLibraryRoot, file));
+    const identity = symbolLanguage + "|module|" + (owned
+        ? normalizeFile(path.relative(root, file)) : externalIdentity);
+    const id = crypto.createHash("sha256").update(identity).digest("hex").toUpperCase();
+    const relativePath = isWithin(file, root) ? normalizeFile(path.relative(root, file)) : normalized;
+    if (!emittedSymbols.has(id)) {
+        emittedSymbols.add(id);
+        symbols.push({
+            id, kind: 3, name: path.basename(file, path.extname(file)),
+            qualifiedName: "module:" + normalized, containerName: relativePath,
+            containerKind: "Module", language: symbolLanguage, projectPath: root,
+            owningProjectPath: owned ? root : null, filePath: owned ? normalized : null,
+            startLine: 1, startColumn: 1, containingSymbolId: null,
+            origin: owned ? (isGeneratedSource(file) ? 2 : 1) : 3,
+            isTestCode: isTestSource(file), isPublic: false,
+            declarationKind: "SourceFile", visibility: "Unknown", modifiers: [],
+            provenance: [{
+                analyzerId: "typescript-compiler-api", source: 2, filePath: normalized,
+                startLine: 1, startColumn: 1, confidence: 1
+            }]
+        });
+    }
+    moduleSymbolIds.set(file, id);
+    return id;
+}
+function resolveModuleSourceFile(specifier) {
+    const resolved = ts.resolveModuleName(
+        specifier.text,
+        specifier.getSourceFile().fileName,
+        options,
+        host).resolvedModule;
+    if (!resolved) return null;
+    const resolvedKey = sourceKey(path.resolve(resolved.resolvedFileName));
+    return program.getSourceFiles().find(sourceFile => sourceKey(sourceFile.fileName) === resolvedKey) ?? null;
+}
+function addModuleRelationship(sourceFile, targetSourceFile, kind, node, unresolvedName) {
+    const sourceId = moduleSymbolFor(sourceFile);
+    const targetId = targetSourceFile ? moduleSymbolFor(targetSourceFile) : null;
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const identity = sourceId + "|" + (targetId ?? unresolvedName) + "|" + kind
+        + "|" + normalizeFile(sourceFile.fileName) + "|" + node.getStart(sourceFile);
+    relationships.push({
+        id: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+        sourceSymbolId: sourceId, targetSymbolId: targetId,
+        unresolvedTarget: targetId ? null : unresolvedName, kind,
+        resolutionStatus: targetId ? 1 : 3, isTestCode: isTestSource(sourceFile.fileName),
+        provenance: [{
+            analyzerId: "typescript-compiler-api", source: 2,
+            filePath: normalizeFile(sourceFile.fileName),
+            startLine: pos.line + 1, startColumn: pos.character + 1, confidence: 1
+        }]
+    });
+}
+function addModuleSymbolRelationship(sourceFile, targetSymbol, node, unresolvedName) {
+    const sourceId = moduleSymbolFor(sourceFile);
+    const targetId = targetSymbol ? getOrEmitSymbol(targetSymbol, node) : null;
+    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const identity = sourceId + "|" + (targetId ?? unresolvedName) + "|13|"
+        + normalizeFile(sourceFile.fileName) + "|" + node.getStart(sourceFile);
+    relationships.push({
+        id: crypto.createHash("sha256").update(identity).digest("hex").toUpperCase(),
+        sourceSymbolId: sourceId, targetSymbolId: targetId,
+        unresolvedTarget: targetId ? null : unresolvedName, kind: 13,
+        resolutionStatus: targetId ? 1 : 3, isTestCode: isTestSource(sourceFile.fileName),
+        provenance: [{
+            analyzerId: "typescript-compiler-api", source: 2,
+            filePath: normalizeFile(sourceFile.fileName),
+            startLine: pos.line + 1, startColumn: pos.character + 1, confidence: 1
+        }]
+    });
+}
+function hasExportModifier(node) {
+    const modifiers = ts.canHaveModifiers(node) ? ts.getModifiers(node) ?? [] : [];
+    return modifiers.some(item => item.kind === ts.SyntaxKind.ExportKeyword
+        || item.kind === ts.SyntaxKind.DefaultKeyword);
+}
+function addModuleImportExportRelationships(sourceFile) {
+    moduleSymbolFor(sourceFile);
+    for (const statement of sourceFile.statements) {
+        if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+            addModuleRelationship(sourceFile, resolveModuleSourceFile(statement.moduleSpecifier),
+                12, statement, statement.moduleSpecifier.text);
+        } else if (ts.isImportEqualsDeclaration(statement)
+            && ts.isExternalModuleReference(statement.moduleReference)
+            && statement.moduleReference.expression
+            && ts.isStringLiteral(statement.moduleReference.expression)) {
+            const specifier = statement.moduleReference.expression;
+            addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, statement, specifier.text);
+        } else if (ts.isExportDeclaration(statement)) {
+            if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+                addModuleRelationship(sourceFile, resolveModuleSourceFile(statement.moduleSpecifier),
+                    13, statement, statement.moduleSpecifier.text);
+            } else if (statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+                for (const element of statement.exportClause.elements) {
+                    const localName = element.propertyName ?? element.name;
+                    addModuleSymbolRelationship(sourceFile, checker.getSymbolAtLocation(localName),
+                        element, localName.getText(sourceFile));
+                }
+            }
+        } else if (ts.isExportAssignment(statement)) {
+            addModuleSymbolRelationship(sourceFile,
+                checker.getSymbolAtLocation(statement.expression), statement,
+                statement.expression.getText(sourceFile));
+        } else if (ts.isVariableStatement(statement) && hasExportModifier(statement)) {
+            for (const declaration of statement.declarationList.declarations) {
+                if (declaration.name)
+                    addModuleSymbolRelationship(sourceFile, checker.getSymbolAtLocation(declaration.name),
+                        declaration, declaration.name.getText(sourceFile));
+            }
+        } else if (hasExportModifier(statement) && statement.name) {
+            addModuleSymbolRelationship(sourceFile, checker.getSymbolAtLocation(statement.name),
+                statement, statement.name.getText(sourceFile));
+        }
+    }
+    function isNodeGlobal(node) {
+        const symbol = checker.getSymbolAtLocation(node);
+        return (symbol?.declarations ?? []).some(declaration =>
+            normalizeFile(declaration.getSourceFile().fileName)
+                .toLowerCase().includes("/node_modules/@types/node/"));
+    }
+    function isCommonJsExportTarget(expression) {
+        if (!ts.isPropertyAccessExpression(expression)) return false;
+        if (ts.isIdentifier(expression.expression) && expression.expression.text === "exports")
+            return isNodeGlobal(expression.expression);
+        if (ts.isIdentifier(expression.expression) && expression.expression.text === "module"
+            && expression.name.text === "exports")
+            return isNodeGlobal(expression.expression);
+        if (ts.isPropertyAccessExpression(expression.expression)
+            && ts.isIdentifier(expression.expression.expression)
+            && expression.expression.expression.text === "module"
+            && expression.expression.name.text === "exports")
+            return isNodeGlobal(expression.expression.expression);
+        return false;
+    }
+    function visitModuleExpressions(node) {
+        if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+            && ts.isStringLiteral(node.argument.literal)) {
+            const specifier = node.argument.literal;
+            addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, node, specifier.text);
+        }
+        if (ts.isCallExpression(node)) {
+            if (node.expression.kind === ts.SyntaxKind.ImportKeyword
+                && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+                const specifier = node.arguments[0];
+                addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 10, node, specifier.text);
+            } else if (ts.isIdentifier(node.expression) && node.expression.text === "require"
+                && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])
+                && isNodeGlobal(node.expression)) {
+                const specifier = node.arguments[0];
+                addModuleRelationship(sourceFile, resolveModuleSourceFile(specifier), 12, node, specifier.text);
+            }
+        }
+        if (ts.isBinaryExpression(node)
+            && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+            && isCommonJsExportTarget(node.left)) {
+            const target = checker.getSymbolAtLocation(node.right);
+            if (target)
+                addModuleSymbolRelationship(sourceFile, target, node, node.right.getText(sourceFile));
+        }
+        ts.forEachChild(node, visitModuleExpressions);
+    }
+    visitModuleExpressions(sourceFile);
+}
+
 function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
     const sourceId = getOrEmitSymbol(sourceSymbol, node);
     if (!sourceId) return;
@@ -478,15 +678,11 @@ function enclosingSymbol(node) {
 }
 function visit(sourceFile) {
     function collect(node) {
-        if (node.name && (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)
-            || ts.isEnumDeclaration(node) || ts.isTypeAliasDeclaration(node)
-            || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)
-            || ts.isConstructorDeclaration(node) || ts.isPropertyDeclaration(node)
-            || ts.isPropertySignature(node) || ts.isMethodSignature(node)
-            || ts.isParameter(node) || ts.isVariableDeclaration(node)
-            || ts.isModuleDeclaration(node))) {
+        const expressionDeclaration = ts.isClassExpression(node) || ts.isFunctionExpression(node)
+            || ts.isArrowFunction(node) || ts.isPropertyAssignment(node);
+        if (symbolKind(node) !== 0 && (node.name || expressionDeclaration)) {
             const symbol = declarationSymbol(node);
-            if (symbol) emitSymbol(symbol, node);
+            if (symbol) emitSymbol(symbol, node, !expressionDeclaration || !symbolIds.has(symbol));
         }
         ts.forEachChild(node, collect);
     }
@@ -516,6 +712,7 @@ function visit(sourceFile) {
         ts.forEachChild(node, relationshipsVisitor);
     }
     relationshipsVisitor(sourceFile);
+    addModuleImportExportRelationships(sourceFile);
 }
 for (const sourceFile of program.getSourceFiles()) {
     const file = path.resolve(sourceFile.fileName);

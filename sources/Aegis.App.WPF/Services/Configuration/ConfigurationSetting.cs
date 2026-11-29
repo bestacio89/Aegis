@@ -42,6 +42,7 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
     private readonly bool _isStructuredMapping;
     private readonly bool _isStructuredCollection;
     private bool _structuredIsNull;
+    private bool _scalarIsNull;
 
     private static readonly JsonSerializerOptions ValidationJsonOptions = new()
     {
@@ -55,12 +56,14 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
         string valueText,
         string description,
         string defaultValueText,
-        Type? expectedType)
+        Type? expectedType,
+        string? schemaError = null)
     {
         PathSegments = pathSegments;
         ValueKind = valueKind;
         _valueText = valueText;
         _structuredIsNull = valueKind == ConfigurationValueKind.Null;
+        _scalarIsNull = valueKind == ConfigurationValueKind.Null;
         Description = description;
         DefaultValueText = defaultValueText;
         _expectedType = expectedType;
@@ -104,6 +107,8 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
         _originalText = GetCurrentValueText();
         Validate();
+        if (!string.IsNullOrWhiteSpace(schemaError))
+            Error = schemaError;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -151,6 +156,7 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
                 return;
 
             _valueText = value;
+            _scalarIsNull = false;
             OnPropertyChanged();
             OnPropertyChanged(nameof(BooleanValue));
             OnPropertyChanged(nameof(EnumValue));
@@ -233,6 +239,12 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
         try
         {
+            if (_scalarIsNull && !IsStructuredEditor)
+            {
+                node = null;
+                return ValidateExpectedType(null, out error);
+            }
+
             if (IsStructuredEditor)
             {
                 if (_structuredIsNull && StructuredEntries.Count == 0)
@@ -572,6 +584,9 @@ public sealed class ConfigurationSetting : INotifyPropertyChanged
 
     private string GetCurrentValueText()
     {
+        if (_scalarIsNull && !IsStructuredEditor)
+            return "null";
+
         if (!IsStructuredEditor)
             return ValueText;
 

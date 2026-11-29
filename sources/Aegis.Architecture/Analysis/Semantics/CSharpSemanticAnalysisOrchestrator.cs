@@ -93,14 +93,16 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 modules = [rootModule];
                 context.DiscoveryDiagnostics.AddRange(discovery.Diagnostics);
             }
-            else if (discovery.Diagnostics.Count > 0)
+            else
             {
                 context.DiscoveryDiagnostics.AddRange(discovery.Diagnostics);
                 AddUnavailableRun(
                     context,
                     rootPath,
-                    "CSharpSourceScopeUnavailable",
-                    "C# was detected, but a complete module-owned source scope could not be established.");
+                    discovery.Diagnostics.Count > 0 ? "CSharpSourceScopeUnavailable" : "CSharpNoSourceFiles",
+                    discovery.Diagnostics.Count > 0
+                        ? "C# was detected, but a complete module-owned source scope could not be established."
+                        : "C# was detected, but no eligible source files were found.");
             }
         }
 
@@ -229,7 +231,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
         bool includeTestCode)
     {
         var roots = module.SourceRoots
-            .Where(root => root.ContainsLanguage(Language)
+            .Where(root => root.ContainsLanguage("C#")
                 && !root.IsGenerated
                 && (root.Ownership == ProjectSourceRootOwnership.Unknown
                     || (includeTestCode

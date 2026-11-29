@@ -16,6 +16,7 @@
     "EnforceGovernanceFiles": true,
     "EnforceCiPresence": true,
     "CheckLargeFiles": true,
-    "CheckTodoDensity": true
+    "CheckTodoDensity": true,
+    "RequireDependencyLock": true
   }
 }

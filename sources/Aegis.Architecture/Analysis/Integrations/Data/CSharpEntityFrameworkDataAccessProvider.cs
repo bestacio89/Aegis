@@ -7,6 +7,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
+using Aegis.Architecture.Analysis.Semantics;
+
 namespace Aegis.Architecture.Analysis.Integrations.Data;
 
 /// <summary>
@@ -45,7 +47,17 @@ public sealed class CSharpEntityFrameworkDataAccessProvider
 
     public IReadOnlyList<DataAccessEvidence> Discover(
         IEnumerable<string> sourceFiles,
-        string modulePath)
+        string modulePath) => DiscoverCore(sourceFiles, modulePath, null);
+
+    internal IReadOnlyList<DataAccessEvidence> Discover(CSharpCompilationContext context, string modulePath)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return DiscoverCore(context.SyntaxTrees.Select(tree => tree.FilePath), modulePath, context);
+    }
+
+    private IReadOnlyList<DataAccessEvidence> DiscoverCore(
+        IEnumerable<string> sourceFiles,
+        string modulePath, CSharpCompilationContext? sharedContext)
     {
         ArgumentNullException.ThrowIfNull(sourceFiles);
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
@@ -62,13 +74,12 @@ public sealed class CSharpEntityFrameworkDataAccessProvider
         if (files.Length == 0)
             return Array.Empty<DataAccessEvidence>();
 
-        var references = CreateMetadataReferences(module);
-        if (references.Count == 0)
+        var references = sharedContext is null ? CreateMetadataReferences(module) : Array.Empty<MetadataReference>();
+        if (sharedContext is null && references.Count == 0)
             return Array.Empty<DataAccessEvidence>();
-
-        var trees = files.Select(file =>
+        var trees = sharedContext?.SyntaxTrees.ToArray() ?? files.Select(file =>
             CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: file)).ToArray();
-        var compilation = CSharpCompilation.Create(
+        var compilation = sharedContext?.Compilation ?? CSharpCompilation.Create(
             "Aegis.EntityFrameworkDataAccessDiscovery",
             trees,
             references,
@@ -78,7 +89,7 @@ public sealed class CSharpEntityFrameworkDataAccessProvider
         foreach (var tree in trees)
         {
             var root = tree.GetCompilationUnitRoot();
-            var semanticModel = compilation.GetSemanticModel(tree, ignoreAccessibility: true);
+            var semanticModel = sharedContext?.GetSemanticModel(tree) ?? compilation.GetSemanticModel(tree, ignoreAccessibility: true);
 
             foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
@@ -95,6 +106,7 @@ public sealed class CSharpEntityFrameworkDataAccessProvider
         }
 
         return Array.AsReadOnly(evidence.ToArray());
+    
     }
 
     private static bool TryDiscoverRead(

@@ -6,6 +6,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
+using Aegis.Architecture.Analysis.Semantics;
+
 namespace Aegis.Architecture.Analysis.Api;
 
 /// <summary>Discovers ASP.NET Core controller actions and Minimal API mappings from C# syntax trees.</summary>
@@ -18,6 +20,24 @@ public sealed class CSharpAspNetEndpointProvider
             ["HttpDelete"] = "DELETE", ["HttpPatch"] = "PATCH",
             ["HttpHead"] = "HEAD", ["HttpOptions"] = "OPTIONS"
         };
+
+    internal IReadOnlyList<ApiEndpointEvidence> Discover(CSharpCompilationContext context, string modulePath)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
+        var module = Path.GetFullPath(modulePath);
+        var results = new List<ApiEndpointEvidence>();
+        foreach (var tree in context.SyntaxTrees.OrderBy(item => item.FilePath, PathComparer))
+        {
+            var sourceFile = tree.FilePath;
+            if (string.IsNullOrWhiteSpace(sourceFile)) continue;
+            var root = tree.GetCompilationUnitRoot();
+            DiscoverControllerActions(root, sourceFile, module, results);
+            DiscoverMinimalApiMappings(root, sourceFile, module, results);
+            DiscoverConventionalControllerRoutes(root, sourceFile, module, results);
+        }
+        return Array.AsReadOnly(results.ToArray());
+    }
 
     public IReadOnlyList<ApiEndpointEvidence> Discover(IEnumerable<string> sourceFiles, string modulePath)
     {

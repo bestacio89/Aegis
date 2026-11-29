@@ -41,7 +41,7 @@ public sealed class ConfigurationDocumentService
         new("security.policy.json", "Static architecture security", "Static architecture checks for secrets, cryptography, and weak TLS usage.", "Security", () => new SecurityPolicy()),
         new("security.runtime.json", "Live security probes", "Runtime probe-group switches and report metadata. This is separate from static architecture security rules.", "AegisSecurity", () => new AegisSecurityOptions()),
         new("maintainability.policy.json", "Maintainability", "Maintainability score thresholds, documentation density, file size, and scoring weights.", "Maintainability", () => new MaintainabilityPolicy()),
-        new("dependency.policy.json", "Dependencies", "Package version governance, dependency freshness, pinning, and reference checks.", "Dependency", () => new DependencyPolicy()),
+        new("dependency.policy.json", "Dependencies", "Manifest declaration inventory for package versions and declared references; this does not establish package freshness or source-code usage.", "Dependency", () => new DependencyPolicy()),
         new("naming.policy.json", "Naming conventions", "Naming rules and allowed names for code constructs.", "Naming", () => new NamingPolicy()),
         new("complexity.policy.json", "Complexity", "Cyclomatic complexity and method-size thresholds.", "Complexity", () => new ComplexityPolicy()),
         new("cohesion.policy.json", "Cohesion", "Class size and member-to-field ratio thresholds.", "Cohesion", () => new CohesionPolicy()),
@@ -61,6 +61,8 @@ public sealed class ConfigurationDocumentService
     private static readonly Dictionary<string, string> PropertyDescriptions = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Enabled"] = "Enables or disables this policy group. The related evaluator must respect this switch for it to change enforcement.",
+        ["CheckOutdatedPackages"] = "Collects package version declarations from supported manifests. It does not query registries or determine whether packages are outdated.",
+        ["CheckUnusedReferences"] = "Collects declared dependency references from supported manifests. It does not determine whether source code uses those references.",
         ["EnforceSafeRequireUsage"] = "Checks Node.js module loading against the configured safe require/import convention.",
         ["EnforceLayerBoundaries"] = "Enables checks that dependencies follow the configured layer direction rules.",
         ["AllowedDependencies"] = "Maps each source layer to the layers it is allowed to depend on. An empty array means no outgoing layer dependencies are allowed.",

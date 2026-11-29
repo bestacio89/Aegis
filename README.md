@@ -310,6 +310,10 @@ Architecture rules declare whether their evidence is file/entity-scoped or proje
 
 See [Rule Evaluation Scope](Docs/Rule-Evaluation-Scope.md) for the rule-level assignments and contract.
 
+### Architecture diagrams and decision records
+
+The [Architecture Diagrams and Decision Records](docs/architecture/ARCHITECTURE-DIAGRAMS-AND-DECISION-RECORDS.md) document captures the implemented policy lifecycle, analysis-scope isolation, typed configuration editing, semantic evidence pipeline, and evidence-domain projection. It also records the approved cross-language semantic-parity target, clearly separated from implemented behavior. These diagrams are maintained alongside the architectural checkpoints and provide source material for future ADRs.
+
 ---
 
 ## Roadmap (High-Level)

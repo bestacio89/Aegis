@@ -266,6 +266,9 @@ public sealed class DocumentationEvaluator :
 
         if (modules.Length == 0)
         {
+            if (Context.Modules.Count > 0)
+                return [];
+
             var runs = semanticRuns
                 .Where(run => IsSameOrDescendantPath(run.ProjectPath, projectPath))
                 .ToArray();
@@ -384,27 +387,50 @@ public sealed class DocumentationEvaluator :
         if (direct != ApiAccessibility.Public)
             return direct;
 
-        if (string.IsNullOrWhiteSpace(symbol.ContainingSymbolId))
-            return ApiAccessibility.Public;
-
-        var containing = occurrence.Run.Symbols.FirstOrDefault(candidate =>
-            string.Equals(candidate.Id, symbol.ContainingSymbolId, StringComparison.Ordinal));
-        if (containing is null)
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var containingSymbolId = symbol.ContainingSymbolId;
+        while (!string.IsNullOrWhiteSpace(containingSymbolId))
         {
-            incompleteReasons.Add(
-                $"Containing declaration for '{symbol.QualifiedName}' is absent from its semantic run.");
-            return ApiAccessibility.Incomplete;
+            if (!visited.Add(containingSymbolId))
+            {
+                incompleteReasons.Add(
+                    $"Containing declaration chain for '{symbol.QualifiedName}' contains a cycle.");
+                return ApiAccessibility.Incomplete;
+            }
+
+            var containing = occurrence.Run.Symbols.FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, containingSymbolId, StringComparison.Ordinal));
+            if (containing is null)
+            {
+                incompleteReasons.Add(
+                    $"Containing declaration for '{symbol.QualifiedName}' is absent from its semantic run.");
+                return ApiAccessibility.Incomplete;
+            }
+
+            if (containing.DeclarationRole is SemanticDeclarationRole.Namespace
+                or SemanticDeclarationRole.Package
+                or SemanticDeclarationRole.Module)
+            {
+                return ApiAccessibility.Public;
+            }
+
+            if (!AccessibilityContainerRoles.Contains(containing.DeclarationRole))
+            {
+                incompleteReasons.Add(
+                    $"Containing declaration for '{symbol.QualifiedName}' has an unsupported declaration role.");
+                return ApiAccessibility.Incomplete;
+            }
+
+            var containingAccessibility = ClassifyAccessibility(containing.EffectiveAccessibility);
+            if (containingAccessibility != ApiAccessibility.Public)
+                return containingAccessibility == ApiAccessibility.NotPublic
+                    ? ApiAccessibility.NotPublic
+                    : AddIncompleteAccessibility(symbol, incompleteReasons);
+
+            containingSymbolId = containing.ContainingSymbolId;
         }
 
-        if (!AccessibilityContainerRoles.Contains(containing.DeclarationRole))
-            return ApiAccessibility.Public;
-
-        return ClassifyAccessibility(containing.EffectiveAccessibility) switch
-        {
-            ApiAccessibility.Public => ApiAccessibility.Public,
-            ApiAccessibility.NotPublic => ApiAccessibility.NotPublic,
-            _ => AddIncompleteAccessibility(symbol, incompleteReasons)
-        };
+        return ApiAccessibility.Public;
     }
 
     private static ApiAccessibility AddIncompleteAccessibility(

@@ -97,6 +97,25 @@ public sealed class DocumentationEvaluatorEvidenceTests
         }
     }
 
+    [Fact]
+    public async Task Unknown_declaration_role_with_not_applicable_accessibility_is_incomplete()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [CreateSymbol("unknown", "UnknownDeclaration", SemanticDeclarationRole.Unknown, SemanticAccessibility.NotApplicable)]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal("Incomplete", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.DoesNotContain("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
     private static async Task<ArchitectureEvaluatorResult> EvaluateAsync(
         string path,
         SemanticAnalysisRun run)

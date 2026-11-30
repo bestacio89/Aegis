@@ -82,7 +82,7 @@ public sealed class ArchitectureEvaluatorBehaviorTests
               <ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.0.0" /></ItemGroup>
             </Project>
             """);
-        project.Write("Library.Tests/ProductionTests.cs", """
+        var testFile = project.Write("Library.Tests/ProductionTests.cs", """
             public sealed class ProductionTests
             {
                 public void TestOperation() { }
@@ -95,6 +95,10 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             productionProjectPath,
             new DocumentationDeclaration("production-type", "Production", productionFile, 1, SemanticDeclarationRole.Class, false),
             new DocumentationDeclaration("production-method", "Execute", productionFile, 3, SemanticDeclarationRole.Method, false, "production-type")));
+        context.SemanticAnalysisRuns.Add(CreateDocumentationRun(
+            Path.Combine(project.Root, "Library.Tests"),
+            new DocumentationDeclaration("test-type", "ProductionTests", testFile, 1, SemanticDeclarationRole.Class, true),
+            new DocumentationDeclaration("test-method", "TestOperation", testFile, 3, SemanticDeclarationRole.Method, true, "test-type")));
         context.SemanticSymbolIndex = SemanticSymbolIndex.Create(context.SemanticAnalysisRuns);
 
         using var provider = CreateProvider();

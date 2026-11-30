@@ -140,7 +140,8 @@ public sealed class DocumentationEvaluator :
                         && symbol.EffectiveAccessibility is SemanticAccessibility.Public
                             or SemanticAccessibility.Protected
                             or SemanticAccessibility.Unknown
-                            or SemanticAccessibility.Restricted)
+                            or SemanticAccessibility.Restricted
+                            or SemanticAccessibility.NotApplicable)
                     {
                         incompleteReasons.Add(
                             $"Declaration '{symbol.QualifiedName}' has no normalized declaration role.");
@@ -271,11 +272,13 @@ public sealed class DocumentationEvaluator :
         string projectPath,
         IReadOnlyCollection<SemanticAnalysisRun> semanticRuns)
     {
-        var modules = Context!.Modules
-            .Where(module => !string.IsNullOrWhiteSpace(module.Path)
-                && !module.IsTestProject
-                && !string.Equals(module.ProjectKind, "Test", StringComparison.OrdinalIgnoreCase))
+        var allModules = Context!.Modules
+            .Where(module => !string.IsNullOrWhiteSpace(module.Path))
             .OrderByDescending(module => NormalizePath(module.Path).Length)
+            .ToArray();
+        var modules = allModules
+            .Where(module => !module.IsTestProject
+                && !string.Equals(module.ProjectKind, "Test", StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
         if (modules.Length == 0)
@@ -313,12 +316,19 @@ public sealed class DocumentationEvaluator :
         var unownedRuns = new List<SemanticAnalysisRun>();
         foreach (var run in semanticRuns)
         {
-            var owner = modules.FirstOrDefault(module =>
+            var owner = allModules.FirstOrDefault(module =>
                 IsSameOrDescendantPath(run.ProjectPath, module.Path));
             if (owner is null)
+            {
                 unownedRuns.Add(run);
-            else
-                assignedRuns[owner].Add(run);
+                continue;
+            }
+
+            if (owner.IsTestProject
+                || string.Equals(owner.ProjectKind, "Test", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            assignedRuns[owner].Add(run);
         }
 
         var scopes = modules.Select(module =>
@@ -526,6 +536,7 @@ public sealed class DocumentationEvaluator :
                 var line = item.StartLine?.ToString() ?? "?";
                 return $"{relativePath}:{line}: {item.Language} {item.QualifiedName}: {state}";
             })
+            .Take(101)
             .ToArray();
     }
 

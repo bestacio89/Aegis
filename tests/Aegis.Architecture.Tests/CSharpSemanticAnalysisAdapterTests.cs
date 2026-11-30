@@ -98,6 +98,140 @@ public sealed class CSharpSemanticAnalysisAdapterTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_Extracts_compiler_resolved_generic_service_type_mappings()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Registration.cs", """
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Sample;
+
+            public interface IRequest { }
+            public sealed class Request : IRequest { }
+            public sealed class RequestHandler { }
+
+            public sealed class CompositionRoot
+            {
+                public void Configure(IServiceCollection services)
+                {
+                    services.AddTransient<IRequest, Request>();
+                    services.AddSingleton<IRequest, Request>();
+                }
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        run.Status.Should().Be(SemanticAnalysisStatus.Completed);
+        run.Capabilities.Should().Contain("registrations");
+        run.Registrations.Should().HaveCount(2);
+        run.Registrations.Should().OnlyContain(evidence =>
+            evidence.Mechanism == SemanticRegistrationMechanism.ExplicitTypeMapping
+            && evidence.ResolutionStatus == SemanticResolutionStatus.Resolved
+            && evidence.RegisteredServiceTypeIdentity == "global::Sample.IRequest"
+            && evidence.ImplementationTypeIdentity == "global::Sample.Request"
+            && evidence.RegistrationOwnerSymbolId is not null
+            && evidence.Provenance.Single().Source == SemanticEvidenceSource.Compiler);
+        run.Registrations.Select(evidence => evidence.RegistrationCallSiteId)
+            .Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_Extracts_generic_self_registration_without_inventing_a_service_mapping()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Registration.cs", """
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Sample;
+
+            public sealed class RequestHandler { }
+
+            public sealed class CompositionRoot
+            {
+                public void Configure(IServiceCollection services)
+                {
+                    services.AddScoped<RequestHandler>();
+                }
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        var evidence = run.Registrations.Should().ContainSingle().Which;
+        evidence.Mechanism.Should().Be(SemanticRegistrationMechanism.SelfRegistration);
+        evidence.RegisteredServiceTypeIdentity.Should().Be("global::Sample.RequestHandler");
+        evidence.ImplementationTypeIdentity.Should().Be("global::Sample.RequestHandler");
+        evidence.ResolutionStatus.Should().Be(SemanticResolutionStatus.Resolved);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_Does_not_treat_unrelated_extension_methods_as_service_registrations()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Registration.cs", """
+            namespace Sample;
+
+            public interface IRequest { }
+            public sealed class Request : IRequest { }
+            public sealed class ServiceCollection { }
+
+            public static class CustomRegistrationExtensions
+            {
+                public static ServiceCollection AddTransient<TService, TImplementation>(
+                    this ServiceCollection services) => services;
+            }
+
+            public sealed class CompositionRoot
+            {
+                public void Configure(ServiceCollection services)
+                {
+                    services.AddTransient<IRequest, Request>();
+                }
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        run.Registrations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_Marks_registration_evidence_from_declared_test_source_roots()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        var testRoot = Path.Combine(workspace.Root, "tests");
+        Directory.CreateDirectory(testRoot);
+        File.WriteAllText(Path.Combine(testRoot, "RegistrationTests.cs"), """
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Sample.Tests;
+
+            public sealed class TestService { }
+
+            public sealed class TestCompositionRoot
+            {
+                public void Configure(IServiceCollection services)
+                {
+                    services.AddSingleton<TestService>();
+                }
+            }
+            """);
+
+        var request = CreateRequest(workspace) with
+        {
+            SourceFiles = [Path.Combine(testRoot, "RegistrationTests.cs")],
+            SourceRoots = [testRoot],
+            TestSourceRoots = [testRoot]
+        };
+
+        var run = await _sut.AnalyzeAsync(request);
+
+        run.Registrations.Should().ContainSingle()
+            .Which.IsTestCode.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task AnalyzeAsync_Preserves_incomplete_classpath_as_partial_coverage()
     {
         using var workspace = new TemporaryCSharpWorkspace();

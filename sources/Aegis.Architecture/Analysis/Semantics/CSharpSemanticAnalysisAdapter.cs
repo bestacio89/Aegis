@@ -17,7 +17,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 {
     private static readonly IReadOnlyCollection<string> Capabilities =
-        Array.AsReadOnly(new[] { "symbols", "relationships", "compiler-diagnostics", "documentation-evidence" });
+        Array.AsReadOnly(new[] { "symbols", "relationships", "compiler-diagnostics", "documentation-evidence", "registrations" });
 
     public string AdapterId => "roslyn-csharp";
 
@@ -122,6 +122,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         var symbols = new Dictionary<string, SemanticSymbol>(StringComparer.Ordinal);
         var relationships = new Dictionary<string, SemanticRelationship>(StringComparer.Ordinal);
         var documentationEvidence = new List<SemanticDocumentationEvidence>();
+        var registrations = new List<SemanticRegistrationEvidence>();
         var declaredSymbols = new Dictionary<SyntaxNode, ISymbol>();
 
         foreach (var tree in trees)
@@ -171,6 +172,8 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 
                 var target = semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
                 AddCallRelationship(source, target, invocation, request, sourceTreeSet, symbols, relationships);
+                if (target is not null && TryCreateRegistrationEvidence(target, source, invocation, request, out var registration))
+                    registrations.Add(registration);
             }
 
             foreach (var creation in root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
@@ -238,10 +241,11 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             CompletedAtUtc = DateTimeOffset.UtcNow,
             AnalyzedFileCount = trees.Count,
             SkippedFileCount = skippedFiles,
-            Capabilities = ["symbols", "relationships", "compiler-diagnostics", "documentation-evidence"],
+            Capabilities = ["symbols", "relationships", "compiler-diagnostics", "documentation-evidence", "registrations"],
             Symbols = symbols.Values.OrderBy(symbol => symbol.Id, StringComparer.Ordinal).ToList(),
             DocumentationEvidence = documentationEvidence,
             Relationships = relationships.Values.OrderBy(relationship => relationship.Id, StringComparer.Ordinal).ToList(),
+            Registrations = registrations.OrderBy(registration => registration.EvidenceId, StringComparer.Ordinal).ToList(),
             Diagnostics = diagnostics
         };
 
@@ -604,6 +608,121 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 }
             ]
         };
+    }
+
+    private static bool TryCreateRegistrationEvidence(
+        IMethodSymbol method,
+        IMethodSymbol registrationOwner,
+        InvocationExpressionSyntax invocation,
+        SemanticAnalysisRequest request,
+        out SemanticRegistrationEvidence evidence)
+    {
+        evidence = null!;
+
+        var registrationMethod = method.ReducedFrom is null ? method : method;
+        var containingType = registrationMethod.ContainingType;
+        if (containingType is null
+            || !StringComparer.Ordinal.Equals(
+                containingType.ToDisplayString(),
+                "Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions")
+            || !StringComparer.Ordinal.Equals(
+                containingType.ContainingAssembly.Identity.Name,
+                "Microsoft.Extensions.DependencyInjection.Abstractions")
+            || method.ReducedFrom is null
+            || method.Parameters.Length != 0
+            || method.Name is not ("AddTransient" or "AddScoped" or "AddSingleton"))
+        {
+            return false;
+        }
+
+        var typeArguments = method.TypeArguments;
+        if (method.Arity is not (1 or 2) || typeArguments.Length != method.Arity)
+            return false;
+
+        if (typeArguments.Any(ContainsErrorType))
+            return false;
+
+        var serviceType = typeArguments[0];
+        var implementationType = typeArguments.Length == 2 ? typeArguments[1] : serviceType;
+        var mechanism = typeArguments.Length == 2
+            ? SemanticRegistrationMechanism.ExplicitTypeMapping
+            : SemanticRegistrationMechanism.SelfRegistration;
+
+        var location = invocation.GetLocation();
+        var lineSpan = location.GetLineSpan();
+        var filePath = location.SourceTree?.FilePath;
+        var callSiteIdentity = string.Join(
+            "|",
+            filePath ?? string.Empty,
+            invocation.SpanStart,
+            invocation.Span.Length,
+            method.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+        var callSiteId = CreateStableId("CSharpRegistrationCallSite|" + callSiteIdentity);
+        var ownerIdentity = registrationOwner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var ownerId = CreateStableId(LanguageIdentity(registrationOwner, ownerIdentity));
+        var isTestCode = IsWithinAnyRoot(filePath, request.TestSourceRoots);
+
+        evidence = new SemanticRegistrationEvidence
+        {
+            EvidenceId = CreateStableId("CSharpRegistrationEvidence|" + callSiteId),
+            RegistrationCallSiteId = callSiteId,
+            RegistrationOwnerSymbolId = ownerId,
+            RegisteredServiceTypeIdentity = serviceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            ImplementationTypeIdentity = implementationType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            Mechanism = mechanism,
+            ResolutionStatus = SemanticResolutionStatus.Resolved,
+            IsTestCode = isTestCode,
+            Provenance =
+            [
+                new SemanticEvidenceProvenance
+                {
+                    AnalyzerId = "roslyn-csharp",
+                    Source = SemanticEvidenceSource.Compiler,
+                    FilePath = filePath,
+                    StartLine = lineSpan.StartLinePosition.Line + 1,
+                    StartColumn = lineSpan.StartLinePosition.Character + 1,
+                    Confidence = 1.0
+                }
+            ]
+        };
+
+        return true;
+    }
+
+    private static bool ContainsErrorType(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Error)
+            return true;
+
+        return type switch
+        {
+            IArrayTypeSymbol arrayType => ContainsErrorType(arrayType.ElementType),
+            IPointerTypeSymbol pointerType => ContainsErrorType(pointerType.PointedAtType),
+            INamedTypeSymbol namedType => namedType.TypeArguments.Any(ContainsErrorType),
+            _ => false
+        };
+    }
+
+    private static bool IsWithinAnyRoot(string? filePath, IReadOnlyList<string> roots)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return false;
+
+        var fullFilePath = Path.GetFullPath(filePath);
+        foreach (var root in roots.Where(root => !string.IsNullOrWhiteSpace(root)))
+        {
+            var fullRoot = Path.GetFullPath(root)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (PathComparer.Equals(fullFilePath, fullRoot)
+                || fullFilePath.StartsWith(
+                    fullRoot + Path.DirectorySeparatorChar,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static IMethodSymbol? ResolveContainingMethod(

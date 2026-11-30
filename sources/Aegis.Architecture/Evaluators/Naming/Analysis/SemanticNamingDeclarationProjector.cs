@@ -93,10 +93,17 @@ public sealed class SemanticNamingDeclarationProjector
                 item.Symbol.Name, item.Symbol.DeclarationRole, item.Symbol.StartLine, item.Symbol.StartColumn)).ToArray();
             if (unique.Length != 1)
             {
-                var symbol = pair.Value[0].Symbol;
-                diagnostics.Add(new("SEMANTIC_IDENTITY_CONFLICT",
-                    $"Semantic identity '{pair.Key.SymbolId}' maps to conflicting source declarations and was excluded.",
-                    symbol.FilePath ?? pair.Value[0].Run.ProjectPath, symbol.StartLine, symbol.StartColumn));
+                foreach (var conflictingOccurrence in pair.Value
+                    .DistinctBy(item => item.Symbol.FilePath, PathComparer))
+                {
+                    var symbol = conflictingOccurrence.Symbol;
+                    diagnostics.Add(new("SEMANTIC_IDENTITY_CONFLICT",
+                        $"Semantic identity '{pair.Key.SymbolId}' maps to conflicting source declarations and was excluded.",
+                        symbol.FilePath ?? conflictingOccurrence.Run.ProjectPath,
+                        symbol.StartLine,
+                        symbol.StartColumn));
+                }
+
                 continue;
             }
 
@@ -115,10 +122,17 @@ public sealed class SemanticNamingDeclarationProjector
 
             if (!TryMapRole(occurrence.Symbol.DeclarationRole, out var kind))
             {
-                diagnostics.Add(new("SEMANTIC_ROLE_NOT_APPLICABLE",
-                    $"Declaration '{occurrence.Symbol.Name}' has no naming dimension for role '{occurrence.Symbol.DeclarationRole}'.",
-                    occurrence.Symbol.FilePath ?? occurrence.Run.ProjectPath,
-                    occurrence.Symbol.StartLine, occurrence.Symbol.StartColumn));
+                if (occurrence.Symbol.DeclarationRole == SemanticDeclarationRole.Unknown)
+                {
+                    diagnostics.Add(new("SEMANTIC_DECLARATION_ROLE_UNKNOWN",
+                        $"Declaration '{occurrence.Symbol.Name}' has no normalized declaration role.",
+                        occurrence.Symbol.FilePath ?? occurrence.Run.ProjectPath,
+                        occurrence.Symbol.StartLine, occurrence.Symbol.StartColumn));
+                }
+
+                // Constructors, accessors, events, enum members, package/module
+                // declarations and other roles have no applicable naming dimension
+                // in the current R1-R9 contract. Their absence is not incomplete evidence.
                 continue;
             }
             var symbol = occurrence.Symbol;

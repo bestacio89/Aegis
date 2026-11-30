@@ -18,7 +18,9 @@ public sealed class SemanticNamingDeclarationProjectorTests
             Symbol("type-1", "Widget", file, SemanticDeclarationRole.Class, "Kotlin"),
             Symbol("property-1", "displayName", file, SemanticDeclarationRole.Property, "Kotlin"),
             Symbol("function-1", "loadData", file, SemanticDeclarationRole.Function, "Kotlin"),
-            Symbol("constant-1", "MAX_SIZE", file, SemanticDeclarationRole.Constant, "Kotlin")
+            Symbol("constant-1", "MAX_SIZE", file, SemanticDeclarationRole.Constant, "Kotlin"),
+            Symbol("constructor-1", "Widget", file, SemanticDeclarationRole.Constructor, "Kotlin"),
+            Symbol("accessor-1", "getDisplayName", file, SemanticDeclarationRole.Accessor, "Kotlin")
         };
         var first = Run(project.Root, "Kotlin", "K2", symbols);
         var second = Run(project.Root, "Kotlin", "K2", symbols);
@@ -70,7 +72,10 @@ public sealed class SemanticNamingDeclarationProjectorTests
 
         projection.ForFile(first).Should().BeEmpty();
         projection.ForFile(second).Should().BeEmpty();
-        projection.Diagnostics.Should().ContainSingle(item => item.Code == "SEMANTIC_IDENTITY_CONFLICT");
+        projection.Diagnostics.Should().Contain(item =>
+            item.Code == "SEMANTIC_IDENTITY_CONFLICT" && item.FilePath == first);
+        projection.Diagnostics.Should().Contain(item =>
+            item.Code == "SEMANTIC_IDENTITY_CONFLICT" && item.FilePath == second);
     }
 
     [Fact]

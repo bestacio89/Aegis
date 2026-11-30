@@ -96,7 +96,10 @@ public sealed class RuleEngineEvidenceTests
                 ["FilePath"] = "src/Service.java",
                 ["Language"] = "Java",
                 ["EvaluationStatus"] = "Evaluated",
-                ["FieldsAnalyzed"] = "1"
+                ["FieldsAnalyzed"] = "1",
+                ["Evidence.FieldNamingCompliance"] = "Field 'invalidField' violates the Java field naming convention.",
+                ["EvidenceLine.FieldNamingCompliance"] = "1",
+                ["CodeSnippet.FieldNamingCompliance"] = "public String invalidField;"
             }
         };
         var kotlinPropertyFact = new ArchitectureEvaluatorResult("NamingEvaluator", "Widget.kt")
@@ -112,7 +115,10 @@ public sealed class RuleEngineEvidenceTests
                 ["FilePath"] = "src/Widget.kt",
                 ["Language"] = "Kotlin",
                 ["EvaluationStatus"] = "Evaluated",
-                ["PropertiesAnalyzed"] = "1"
+                ["PropertiesAnalyzed"] = "1",
+                ["Evidence.PropertyNamingCompliance"] = "Property 'display_name' violates the Kotlin property naming convention.",
+                ["EvidenceLine.PropertyNamingCompliance"] = "1",
+                ["CodeSnippet.PropertyNamingCompliance"] = "val display_name: String"
             }
         };
 

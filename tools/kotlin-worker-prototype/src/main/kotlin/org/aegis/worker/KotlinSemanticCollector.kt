@@ -677,9 +677,6 @@ class KotlinSemanticCollector(
             declarationModifiers(declaration).forEach(::add)
         })
         addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
-        addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
-        addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
-        addNormalizedEvidence(symbol, declaration, 22, isResolved = true)
         symbol.add("provenance", JsonArray())
         symbols[id] = symbol
     }
@@ -733,6 +730,7 @@ class KotlinSemanticCollector(
         symbol.add("modifiers", JsonArray().apply {
             declarationModifiers(declaration).forEach(::add)
         })
+        addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
         symbol.add("provenance", JsonArray())
         symbols[id] = symbol
     }
@@ -780,6 +778,7 @@ class KotlinSemanticCollector(
         symbol.addProperty("isPublic", visibility == "public")
         symbol.addProperty("visibility", visibility?.replaceFirstChar(Char::uppercase) ?: "Unknown")
         symbol.addProperty("declarationKind", "Field")
+        addNormalizedEvidence(symbol, declaration, 16, isResolved = true)
         symbol.add("provenance", JsonArray())
         symbols[id] = symbol
     }
@@ -825,6 +824,7 @@ class KotlinSemanticCollector(
         symbol.addProperty("isPublic", visibility == "public")
         symbol.addProperty("visibility", visibility?.replaceFirstChar(Char::uppercase) ?: "Unknown")
         symbol.addProperty("declarationKind", "EnumEntry")
+        addNormalizedEvidence(symbol, declaration, 22, isResolved = true)
         symbol.add("provenance", JsonArray())
         symbols[id] = symbol
     }

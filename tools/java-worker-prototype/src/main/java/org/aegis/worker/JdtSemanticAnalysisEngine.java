@@ -1143,11 +1143,19 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             if (declaringClass != null) {
                 addExternalTypeIfNeeded(declaringClass, file, node, test);
                 if (!declaringClass.isFromSource()) {
-                    addSymbol(targetId, declaration.isConstructor() ? "<init>" : declaration.getName(),
+                    int modifiers = declaration.getModifiers();
+                    boolean constructor = declaration.isConstructor();
+                    addSymbol(targetId, constructor ? "<init>" : declaration.getName(),
                         methodIdentity(declaration),
-                        declaration.isConstructor() ? PROTOCOL_SYMBOL_CONSTRUCTOR : PROTOCOL_SYMBOL_METHOD,
-                        org.eclipse.jdt.core.dom.Modifier.isPublic(declaration.getModifiers()),
-                        false, file, node, test, false);
+                        constructor ? PROTOCOL_SYMBOL_CONSTRUCTOR : PROTOCOL_SYMBOL_METHOD,
+                        org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers),
+                        false, file, node, test, false,
+                        constructor ? 13 : 12,
+                        semanticAccessibility(modifiers),
+                        5,
+                        3,
+                        constructor ? "Constructor" : "Method",
+                        declarationModifiers(modifiers));
                 }
             }
             addRelationship(sourceId, targetId, null, PROTOCOL_REL_CALLS, PROTOCOL_RESOLVED, node, file, test);
@@ -1178,13 +1186,21 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             ITypeBinding declaration = binding.getTypeDeclaration();
             String id = bindingId(declaration);
             if (declaration.isRecovered() || declaration.isFromSource() || symbols.containsKey(id)) return;
+            int kind = declaration.isAnnotation() ? PROTOCOL_SYMBOL_ANNOTATION :
+                declaration.isEnum() ? PROTOCOL_SYMBOL_ENUM :
+                declaration.isInterface() ? PROTOCOL_SYMBOL_INTERFACE :
+                declaration.isRecord() ? PROTOCOL_SYMBOL_RECORD : PROTOCOL_SYMBOL_CLASS;
+            int modifiers = declaration.getModifiers();
             addSymbol(id, declaration.getName(), declaration.getQualifiedName(),
-                declaration.isAnnotation() ? PROTOCOL_SYMBOL_ANNOTATION :
-                    declaration.isEnum() ? PROTOCOL_SYMBOL_ENUM :
-                    declaration.isInterface() ? PROTOCOL_SYMBOL_INTERFACE :
-                    declaration.isRecord() ? PROTOCOL_SYMBOL_RECORD : PROTOCOL_SYMBOL_CLASS,
-                org.eclipse.jdt.core.dom.Modifier.isPublic(declaration.getModifiers()),
-                false, file, node, test, false);
+                kind,
+                org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers),
+                false, file, node, test, false,
+                declarationRoleForType(kind),
+                semanticAccessibility(modifiers),
+                5,
+                3,
+                declarationKindForType(kind),
+                declarationModifiers(modifiers));
         }
 
         private static String unresolvedTarget(ITypeBinding target, String fallback) {
@@ -1217,7 +1233,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             };
             addSymbol(id, name, qualified, kind, isPublic, fromSource, file, node, test, generated,
                 role, kind == PROTOCOL_SYMBOL_PACKAGE ? 9 : isPublic ? 1 : 0,
-                5, fromSource ? 1 : 3, declarationKindForType(kind), new JsonArray());
+                5, fromSource ? 1 : 3, declarationKindForSymbol(kind), new JsonArray());
         }
 
         private void addSymbol(String id, String name, String qualified, int kind, boolean isPublic,
@@ -1279,6 +1295,20 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 case PROTOCOL_SYMBOL_ENUM -> "Enum";
                 case PROTOCOL_SYMBOL_ANNOTATION -> "Annotation";
                 case PROTOCOL_SYMBOL_PACKAGE -> "Package";
+                default -> "Class";
+            };
+        }
+
+        private static String declarationKindForSymbol(int kind) {
+            return switch (kind) {
+                case PROTOCOL_SYMBOL_PACKAGE -> "Package";
+                case PROTOCOL_SYMBOL_INTERFACE -> "Interface";
+                case PROTOCOL_SYMBOL_RECORD -> "Record";
+                case PROTOCOL_SYMBOL_ENUM -> "Enum";
+                case PROTOCOL_SYMBOL_ANNOTATION -> "Annotation";
+                case PROTOCOL_SYMBOL_CONSTRUCTOR -> "Constructor";
+                case PROTOCOL_SYMBOL_METHOD -> "Method";
+                case PROTOCOL_SYMBOL_FIELD -> "Field";
                 default -> "Class";
             };
         }

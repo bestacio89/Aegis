@@ -376,7 +376,6 @@ function declarationRole(declaration) {
     if (ts.isEnumMember(declaration)) return 22;
     if (ts.isVariableDeclaration(declaration)) {
         const list = declaration.parent;
-        const statement = list && ts.isVariableDeclarationList(list) ? list.parent : null;
         const isFunctionLocal = isFunctionLocalDeclaration(declaration);
         if (isFunctionLocal) return 20;
         if (list && ts.isVariableDeclarationList(list)

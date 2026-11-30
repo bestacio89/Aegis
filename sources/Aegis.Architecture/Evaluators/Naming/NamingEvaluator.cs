@@ -974,4 +974,3 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
     }
 
 }
-}

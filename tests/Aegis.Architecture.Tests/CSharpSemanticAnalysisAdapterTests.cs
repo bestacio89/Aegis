@@ -130,7 +130,7 @@ public sealed class CSharpSemanticAnalysisAdapterTests
             && evidence.ResolutionStatus == SemanticResolutionStatus.Resolved
             && evidence.RegisteredServiceTypeIdentity == "global::Sample.IRequest"
             && evidence.ImplementationTypeIdentity == "global::Sample.Request"
-            && evidence.RegistrationOwnerSymbolId is not null
+            && evidence.RegistrationOwnerSymbolId != null
             && evidence.Provenance.Single().Source == SemanticEvidenceSource.Compiler);
         run.Registrations.Select(evidence => evidence.RegistrationCallSiteId)
             .Should().OnlyHaveUniqueItems();

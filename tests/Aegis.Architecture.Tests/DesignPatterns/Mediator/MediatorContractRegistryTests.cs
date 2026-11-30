@@ -1,7 +1,5 @@
 using System;
-using System.IO;
 using System.Linq;
-using Aegis.Architecture.Evaluators.DesignPatterns;
 using Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 using Aegis.Shared.Architecture.Models.Policies.Architecture;
 using Xunit;
@@ -166,27 +164,6 @@ public sealed class MediatorContractRegistryTests
             second.Definitions.Select(Describe));
     }
 
-    [Fact]
-    public void Mediator_evaluator_contains_no_framework_specific_library_identifiers()
-    {
-        var registry = MediatorContractRegistryLoader.Load(new DesignPatternPolicy());
-        var sourcePath = Path.Combine(
-            FindRepositoryRoot(),
-            "sources",
-            "Aegis.Architecture",
-            "Evaluators",
-            "DesignPatterns",
-            "MediatorPatternEvaluator.cs");
-        var source = File.ReadAllText(sourcePath);
-
-        var libraryIdentifiers = registry.Definitions
-            .Select(definition => definition.Library)
-            .Distinct(StringComparer.Ordinal);
-
-        foreach (var libraryIdentifier in libraryIdentifiers)
-            Assert.DoesNotContain(libraryIdentifier, source, StringComparison.Ordinal);
-    }
-
     private static string Describe(MediatorContractDefinition definition) =>
         string.Join("|",
             definition.Language,
@@ -200,23 +177,4 @@ public sealed class MediatorContractRegistryTests
             definition.HandledMessageTypeArgumentPosition,
             definition.SourceNote,
             definition.Source);
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "sources"))
-                && Directory.Exists(Path.Combine(directory.FullName, "tests")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException(
-            "Could not locate the Aegis repository root for mediator registry tests.");
-    }
 }

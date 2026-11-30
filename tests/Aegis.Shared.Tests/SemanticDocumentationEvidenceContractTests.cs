@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
-using FluentAssertions;
 using Xunit;
 
 namespace Aegis.Shared.Tests;
@@ -11,9 +10,10 @@ public sealed class SemanticDocumentationEvidenceContractTests
     [Fact]
     public void Documentation_evidence_defaults_to_unavailable_and_empty_run_collection()
     {
-        new SemanticDocumentationEvidence().AssociationStatus
-            .Should().Be(SemanticDocumentationAssociationStatus.Unavailable);
-        new SemanticAnalysisRun().DocumentationEvidence.Should().BeEmpty();
+        Assert.Equal(
+            SemanticDocumentationAssociationStatus.Unavailable,
+            new SemanticDocumentationEvidence().AssociationStatus);
+        Assert.Empty(new SemanticAnalysisRun().DocumentationEvidence);
     }
 
     [Fact]
@@ -51,10 +51,16 @@ public sealed class SemanticDocumentationEvidenceContractTests
         };
 
         var restored = JsonSerializer.Deserialize<SemanticAnalysisRun>(JsonSerializer.Serialize(run));
-        restored.Should().NotBeNull();
-        restored!.DocumentationEvidence.Should().HaveCount(2);
-        restored.DocumentationEvidence[0].AssociationStatus.Should().Be(SemanticDocumentationAssociationStatus.Documented);
-        restored.DocumentationEvidence[1].AssociationStatus.Should().Be(SemanticDocumentationAssociationStatus.Undocumented);
-        restored.Capabilities.Should().Contain("documentation-evidence");
+
+        Assert.NotNull(restored);
+        Assert.Collection(
+            restored!.DocumentationEvidence,
+            evidence => Assert.Equal(
+                SemanticDocumentationAssociationStatus.Documented,
+                evidence.AssociationStatus),
+            evidence => Assert.Equal(
+                SemanticDocumentationAssociationStatus.Undocumented,
+                evidence.AssociationStatus));
+        Assert.Contains("documentation-evidence", restored.Capabilities);
     }
 }

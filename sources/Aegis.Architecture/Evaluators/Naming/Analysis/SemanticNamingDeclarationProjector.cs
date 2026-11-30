@@ -110,7 +110,10 @@ public sealed class SemanticNamingDeclarationProjector
             var occurrence = unique[0].First();
             if (occurrence.Symbol.DeclarationRole == SemanticDeclarationRole.Field
                 && string.Equals(occurrence.Language, "C#", StringComparison.OrdinalIgnoreCase)
-                && occurrence.Symbol.EffectiveAccessibility == SemanticAccessibility.Unknown)
+                && occurrence.Symbol.EffectiveAccessibility is
+                    SemanticAccessibility.Unknown
+                    or SemanticAccessibility.Restricted
+                    or SemanticAccessibility.NotApplicable)
             {
                 diagnostics.Add(new("SEMANTIC_ACCESSIBILITY_UNKNOWN",
                     $"C# field '{occurrence.Symbol.Name}' was excluded because effective accessibility is unknown.",

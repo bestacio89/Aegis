@@ -290,7 +290,8 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             semanticIndex,
             projectPath,
             Context.SemanticAnalysisRuns.Count > 0,
-            Context.SemanticAnalysisRuns);
+            Context.SemanticAnalysisRuns,
+            files);
 
         var results = new List<ArchitectureEvaluatorResult>();
         var unreadableFiles = 0;

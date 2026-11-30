@@ -79,6 +79,31 @@ public sealed class SemanticNamingDeclarationProjectorTests
     }
 
     [Fact]
+    public void Project_reports_missing_language_provider_per_file_in_mixed_language_projects()
+    {
+        using var project = new TemporaryProject();
+        var csharpFile = project.Write("src/Widget.cs", "public sealed class Widget {}");
+        var pythonFile = project.Write("scripts/widget.py", "class Widget: pass");
+        var run = Run(project.Root, "C#", "Roslyn", [
+            Symbol("widget", "Widget", csharpFile, SemanticDeclarationRole.Class, "C#")
+        ]);
+
+        var projection = new SemanticNamingDeclarationProjector()
+            .Project(
+                SemanticSymbolIndex.Create([run]),
+                project.Root,
+                hasSemanticRuns: true,
+                semanticRuns: [run],
+                sourceFiles: [csharpFile, pythonFile]);
+
+        projection.ForFile(csharpFile).Should().ContainSingle();
+        projection.ForFile(pythonFile).Should().BeEmpty();
+        projection.Diagnostics.Should().ContainSingle(item =>
+            item.Code == "SEMANTIC_ANALYSIS_UNAVAILABLE_FOR_FILE"
+            && item.FilePath == pythonFile);
+    }
+
+    [Fact]
     public void Project_reports_absent_semantic_runs_as_unavailable()
     {
         using var project = new TemporaryProject();

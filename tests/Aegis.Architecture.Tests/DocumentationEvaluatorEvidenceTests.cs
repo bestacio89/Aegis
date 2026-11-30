@@ -167,6 +167,54 @@ public sealed class DocumentationEvaluatorEvidenceTests
         }
     }
 
+    [Fact]
+    public async Task Public_accessors_are_counted_when_no_property_symbol_represents_them()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [
+                    CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                    CreateSymbol(path, "value-accessor", "Value", SemanticDeclarationRole.Accessor,
+                        SemanticAccessibility.Public, "service")
+                ]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal(1, result.Metrics["TotalDeclarations"]);
+            Assert.Equal(1, result.Metrics["MissingDocumentation"]);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Property_accessors_are_not_double_counted_when_property_symbol_exists()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [
+                    CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                    CreateSymbol(path, "value-property", "Value", SemanticDeclarationRole.Property,
+                        SemanticAccessibility.Public, "service"),
+                    CreateSymbol(path, "value-getter", "Value", SemanticDeclarationRole.Accessor,
+                        SemanticAccessibility.Public, "value-property")
+                ]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal(1, result.Metrics["TotalDeclarations"]);
+            Assert.Equal(1, result.Metrics["MissingDocumentation"]);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
     private static async Task<ArchitectureEvaluatorResult> EvaluateAsync(
         string path,
         SemanticAnalysisRun run,

@@ -56,6 +56,7 @@ public sealed class DocumentationEvaluator :
         SemanticDeclarationRole.Constructor,
         SemanticDeclarationRole.Accessor,
         SemanticDeclarationRole.Property,
+        SemanticDeclarationRole.Accessor,
         SemanticDeclarationRole.Event,
         SemanticDeclarationRole.Field,
         SemanticDeclarationRole.LocalVariable,
@@ -133,6 +134,12 @@ public sealed class DocumentationEvaluator :
                 var symbol = occurrence.Symbol;
                 if (symbol.Origin != SemanticSymbolOrigin.Source || symbol.IsTestCode)
                     continue;
+
+                if (symbol.DeclarationRole == SemanticDeclarationRole.Accessor
+                    && IsAccessorRepresentedByProperty(occurrence))
+                {
+                    continue;
+                }
 
                 if (!ApiDeclarationRoles.Contains(symbol.DeclarationRole))
                 {
@@ -416,6 +423,26 @@ public sealed class DocumentationEvaluator :
                     $"{run.Language} semantic analysis reported coverage-affecting diagnostics.");
             }
         }
+    }
+
+    private static bool IsAccessorRepresentedByProperty(SemanticSymbolOccurrence occurrence)
+    {
+        var symbol = occurrence.Symbol;
+        if (string.IsNullOrWhiteSpace(symbol.ContainingSymbolId))
+            return false;
+
+        var containing = occurrence.Run.Symbols.FirstOrDefault(candidate =>
+            string.Equals(candidate.Id, symbol.ContainingSymbolId, StringComparison.Ordinal));
+        if (containing?.DeclarationRole == SemanticDeclarationRole.Property)
+            return true;
+
+        return occurrence.Run.Symbols.Any(candidate =>
+            candidate.DeclarationRole == SemanticDeclarationRole.Property
+            && string.Equals(candidate.Name, symbol.Name, StringComparison.Ordinal)
+            && string.Equals(
+                candidate.ContainingSymbolId,
+                symbol.ContainingSymbolId,
+                StringComparison.Ordinal));
     }
 
     private static ApiAccessibility ResolveEffectiveApiAccessibility(

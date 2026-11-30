@@ -368,7 +368,7 @@ function declarationRole(declaration) {
     if (ts.isEnumDeclaration(declaration)) return 5;
     if (ts.isTypeAliasDeclaration(declaration)) return 23;
     if (ts.isConstructorDeclaration(declaration)) return 13;
-    if (ts.isGetAccessor(declaration) || ts.isSetAccessor(declaration)) return 17;
+    if (ts.isGetAccessor(declaration) || ts.isSetAccessor(declaration)) return 14;
     if (ts.isMethodDeclaration(declaration) || ts.isMethodSignature(declaration)) return 12;
     if (ts.isFunctionDeclaration(declaration) || ts.isFunctionExpression(declaration)
         || ts.isArrowFunction(declaration)) return 11;

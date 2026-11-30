@@ -972,7 +972,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             var valueProperties = run.Symbols.Where(symbol => symbol.Name == "value").ToArray();
             valueProperties.Should().NotBeEmpty();
             valueProperties.Should().OnlyContain(symbol =>
-                symbol.DeclarationRole == SemanticDeclarationRole.Property
+                symbol.DeclarationRole == SemanticDeclarationRole.Accessor
                 && symbol.EffectiveAccessibility == SemanticAccessibility.Public);
             foreach (var valueProperty in valueProperties)
             {

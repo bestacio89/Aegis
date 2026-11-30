@@ -20,5 +20,5 @@ public sealed class JavaScriptNamingConventionPolicy : INamingConventionPolicy
         Regex.IsMatch(name, @"^[A-Z][A-Z0-9_]*$", RegexOptions.CultureInvariant);
 
     public bool IsValidFileName(string name) =>
-        Regex.IsMatch(name, @"^[A-Z][A-Za-z0-9]*$", RegexOptions.CultureInvariant);
+        Regex.IsMatch(name, @"^[a-z][A-Za-z0-9-]*$", RegexOptions.CultureInvariant);
 }

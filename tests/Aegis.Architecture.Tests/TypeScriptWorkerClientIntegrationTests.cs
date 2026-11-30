@@ -131,6 +131,14 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 private helper(): void {}
             }
 
+            namespace InternalNamespace {
+                export function HiddenApi(): void {}
+            }
+
+            export namespace PublicNamespace {
+                export function PublicApi(): void {}
+            }
+
             export const sharedHero: SharedHero | null = null;
             export const sharedHeroFromImportEquals: contracts.SharedHero | null = null;
             const commonJsContracts = require("./contracts");
@@ -213,6 +221,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             controllerSymbol.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
             controllerSymbol.Mutability.Should().Be(SemanticMutability.NotApplicable);
             controllerSymbol.EvidenceResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            var internalNamespace = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "InternalNamespace").Which;
+            internalNamespace.DeclarationRole.Should().Be(SemanticDeclarationRole.Module);
+            internalNamespace.EffectiveAccessibility.Should().Be(SemanticAccessibility.Module);
+            var hiddenApi = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "HiddenApi").Which;
+            hiddenApi.ContainingSymbolId.Should().Be(internalNamespace.Id);
+            var publicNamespace = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "PublicNamespace").Which;
+            publicNamespace.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
+            var publicApi = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "PublicApi").Which;
+            publicApi.ContainingSymbolId.Should().Be(publicNamespace.Id);
             run.DocumentationEvidence.Should().ContainSingle(evidence =>
                 evidence.SymbolId == controllerSymbol.Id
                 && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented

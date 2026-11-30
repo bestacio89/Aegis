@@ -70,5 +70,38 @@ public sealed class SemanticSymbol
     /// <summary>Normalized source modifiers that are relevant to semantic interpretation.</summary>
     public List<string> Modifiers { get; init; } = [];
 
+    /// <summary>
+    /// Language-neutral semantic role used by evaluators to distinguish declarations
+    /// that share a broad symbol kind but have different architectural meaning.
+    /// </summary>
+    public SemanticDeclarationRole DeclarationRole { get; init; }
+
+    /// <summary>
+    /// Effective accessibility normalized across languages. Unknown is not treated
+    /// as private or public; native visibility syntax remains in <see cref="Visibility"/>.
+    /// </summary>
+    public SemanticAccessibility EffectiveAccessibility { get; init; } = SemanticAccessibility.Unknown;
+
+    /// <summary>
+    /// Mutability semantics of the declaration. Read-only bindings are distinct
+    /// from immutable values and language-level constants.
+    /// </summary>
+    public SemanticMutability Mutability { get; init; } = SemanticMutability.Unknown;
+
+    /// <summary>
+    /// Resolution state for this declaration, independent of the enclosing run's
+    /// completion state and any relationship-resolution state.
+    /// </summary>
+    public SemanticEvidenceResolutionStatus EvidenceResolutionStatus { get; init; } =
+        SemanticEvidenceResolutionStatus.Unavailable;
+
+    /// <summary>
+    /// Stable, provider-neutral annotations for language or framework facts that
+    /// evaluators may interpret without depending on compiler-specific types.
+    /// Keys should be namespaced and values serialized as invariant strings.
+    /// </summary>
+    public Dictionary<string, string> SemanticAnnotations { get; init; } =
+        new(StringComparer.Ordinal);
+
     public List<SemanticEvidenceProvenance> Provenance { get; init; } = [];
 }

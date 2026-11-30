@@ -121,6 +121,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         var sourceTreeSet = trees.ToHashSet();
         var symbols = new Dictionary<string, SemanticSymbol>(StringComparer.Ordinal);
         var relationships = new Dictionary<string, SemanticRelationship>(StringComparer.Ordinal);
+        var documentationEvidence = new List<SemanticDocumentationEvidence>();
         var declaredSymbols = new Dictionary<SyntaxNode, ISymbol>();
 
         foreach (var tree in trees)
@@ -140,6 +141,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 
                 declaredSymbols[node] = symbol;
                 AddSymbol(symbol, request, sourceTreeSet, symbols);
+                documentationEvidence.Add(CreateDocumentationEvidence(symbol, node));
             }
         }
 
@@ -236,8 +238,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             CompletedAtUtc = DateTimeOffset.UtcNow,
             AnalyzedFileCount = trees.Count,
             SkippedFileCount = skippedFiles,
-            Capabilities = ["symbols", "relationships", "compiler-diagnostics"],
+            Capabilities = ["symbols", "relationships", "compiler-diagnostics", "documentation-evidence"],
             Symbols = symbols.Values.OrderBy(symbol => symbol.Id, StringComparer.Ordinal).ToList(),
+            DocumentationEvidence = documentationEvidence,
             Relationships = relationships.Values.OrderBy(relationship => relationship.Id, StringComparer.Ordinal).ToList(),
             Diagnostics = diagnostics
         };
@@ -303,6 +306,37 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         }
 
         return references;
+    }
+
+    private static SemanticDocumentationEvidence CreateDocumentationEvidence(
+        ISymbol symbol,
+        SyntaxNode declaration)
+    {
+        var documentationOwner = declaration is VariableDeclaratorSyntax variable
+            ? variable.Parent?.Parent ?? declaration
+            : declaration;
+        var leadingTrivia = documentationOwner.GetLeadingTrivia()
+            .Concat(documentationOwner.ChildNodes()
+                .OfType<AttributeListSyntax>()
+                .SelectMany(attributeList => attributeList.GetLeadingTrivia()));
+        var isDocumented = leadingTrivia.Any(trivia =>
+            trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia)
+            || trivia.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia));
+        var location = declaration.GetLocation();
+        var lineSpan = location.GetLineSpan();
+        var identity = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        return new SemanticDocumentationEvidence
+        {
+            SymbolId = CreateStableId(LanguageIdentity(symbol, identity)),
+            FilePath = declaration.SyntaxTree.FilePath,
+            StartLine = lineSpan.StartLinePosition.Line + 1,
+            StartColumn = lineSpan.StartLinePosition.Character + 1,
+            AssociationStatus = isDocumented
+                ? SemanticDocumentationAssociationStatus.Documented
+                : SemanticDocumentationAssociationStatus.Undocumented,
+            SyntaxKind = "XmlDocumentation"
+        };
     }
 
     private static bool IsDeclarationNode(SyntaxNode node) =>

@@ -31,6 +31,8 @@ public static class MediatorContractIndexBuilder
 
         var messages = new List<MediatorContractMatch>();
         var handlers = new List<MediatorContractMatch>();
+        var dispatchers = new List<MediatorContractMatch>();
+        var pipelineStages = new List<MediatorContractMatch>();
         var ambiguous = new List<MediatorAmbiguousContract>();
         var isComplete = csharpRunIndexes.All(item => item.run.IsComplete);
 
@@ -92,8 +94,14 @@ public static class MediatorContractIndexBuilder
                 }
 
                 var definition = candidates[0];
-                if (definition.Role is not (MediatorContractRole.Message or MediatorContractRole.Handler))
+                if (definition.Role is not (
+                    MediatorContractRole.Message
+                    or MediatorContractRole.Handler
+                    or MediatorContractRole.Dispatcher
+                    or MediatorContractRole.PipelineStage))
+                {
                     continue;
+                }
 
                 string? handledMessageType = null;
                 if (definition.HandledMessageTypeArgumentPosition is int argumentPosition)
@@ -112,35 +120,55 @@ public static class MediatorContractIndexBuilder
                     definition,
                     handledMessageType);
 
-                if (definition.Role == MediatorContractRole.Handler)
-                    handlers.Add(match);
-                else
-                    messages.Add(match);
+                switch (definition.Role)
+                {
+                    case MediatorContractRole.Message:
+                        messages.Add(match);
+                        break;
+                    case MediatorContractRole.Handler:
+                        handlers.Add(match);
+                        break;
+                    case MediatorContractRole.Dispatcher:
+                        dispatchers.Add(match);
+                        break;
+                    case MediatorContractRole.PipelineStage:
+                        pipelineStages.Add(match);
+                        break;
+                }
             }
         }
 
         return new MediatorContractIndex(
-            Array.AsReadOnly(messages
-                .OrderBy(item => item.ImplementingSymbol.QualifiedName, StringComparer.Ordinal)
-                .ThenBy(item => item.Definition.FullyQualifiedName, StringComparer.Ordinal)
-                .ToArray()),
-            Array.AsReadOnly(handlers
-                .OrderBy(item => item.ImplementingSymbol.QualifiedName, StringComparer.Ordinal)
-                .ThenBy(item => item.Definition.FullyQualifiedName, StringComparer.Ordinal)
-                .ToArray()),
+            Sort(messages),
+            Sort(handlers),
+            Sort(dispatchers),
+            Sort(pipelineStages),
             Array.AsReadOnly(ambiguous
                 .OrderBy(item => item.ImplementingSymbol.QualifiedName, StringComparer.Ordinal)
                 .ThenBy(item => item.ContractSymbol.QualifiedName, StringComparer.Ordinal)
                 .ToArray()),
             !isComplete
                 ? MediatorContractIndexStatus.Incomplete
-                : messages.Count == 0 && handlers.Count == 0 && ambiguous.Count == 0
+                : messages.Count == 0
+                    && handlers.Count == 0
+                    && dispatchers.Count == 0
+                    && pipelineStages.Count == 0
+                    && ambiguous.Count == 0
                     ? MediatorContractIndexStatus.NotApplicable
                     : MediatorContractIndexStatus.Complete);
     }
 
+    private static IReadOnlyList<MediatorContractMatch> Sort(
+        IEnumerable<MediatorContractMatch> matches) =>
+        Array.AsReadOnly(matches
+            .OrderBy(item => item.ImplementingSymbol.QualifiedName, StringComparer.Ordinal)
+            .ThenBy(item => item.Definition.FullyQualifiedName, StringComparer.Ordinal)
+            .ToArray());
+
     private static MediatorContractIndex Empty(MediatorContractIndexStatus status) =>
         new(
+            Array.Empty<MediatorContractMatch>(),
+            Array.Empty<MediatorContractMatch>(),
             Array.Empty<MediatorContractMatch>(),
             Array.Empty<MediatorContractMatch>(),
             Array.Empty<MediatorAmbiguousContract>(),

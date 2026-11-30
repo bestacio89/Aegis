@@ -74,6 +74,41 @@ public sealed class MediatorContractIndexTests
     }
 
     [Fact]
+    public void Build_resolves_dispatcher_and_pipeline_stage_contracts_separately()
+    {
+        var context = CreateContext(
+            SemanticAnalysisStatus.Completed,
+            [
+                SourceSymbol("dispatcher", "Demo.OrderDispatcher", SemanticSymbolKind.Class),
+                SourceSymbol("pipeline", "Demo.OrderValidationPipeline", SemanticSymbolKind.Class),
+                ExternalSymbol("dispatcher-contract", "global::MediatR.IMediator", SemanticSymbolKind.Interface),
+                ExternalSymbol("pipeline-contract", "global::MediatR.IPipelineBehavior<global::Demo.GetOrderQuery, global::Demo.OrderDto>", SemanticSymbolKind.Interface)
+            ],
+            [
+                Implements("dispatcher", "dispatcher-contract"),
+                Implements("pipeline", "pipeline-contract")
+            ]);
+
+        var index = MediatorContractIndexBuilder.Build(
+            context,
+            MediatorContractRegistryLoader.Load(new DesignPatternPolicy()));
+
+        var dispatcher = Assert.Single(index.Dispatchers);
+        Assert.Equal("Demo.OrderDispatcher", dispatcher.ImplementingSymbol.QualifiedName);
+        Assert.Equal("MediatR.IMediator", dispatcher.Definition.FullyQualifiedName);
+        Assert.Null(dispatcher.HandledMessageType);
+
+        var pipeline = Assert.Single(index.PipelineStages);
+        Assert.Equal("Demo.OrderValidationPipeline", pipeline.ImplementingSymbol.QualifiedName);
+        Assert.Equal("MediatR.IPipelineBehavior", pipeline.Definition.FullyQualifiedName);
+        Assert.Null(pipeline.HandledMessageType);
+
+        Assert.Empty(index.Messages);
+        Assert.Empty(index.Handlers);
+        Assert.Equal(MediatorContractIndexStatus.Complete, index.Status);
+    }
+
+    [Fact]
     public void Build_preserves_ambiguous_registry_identity_without_selecting_a_framework()
     {
         var policy = new DesignPatternPolicy();

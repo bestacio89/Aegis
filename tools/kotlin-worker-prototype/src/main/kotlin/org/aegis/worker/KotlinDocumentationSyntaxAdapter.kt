@@ -80,6 +80,7 @@ internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
     ): PrefixStatus {
         var insideAnnotation = false
         var annotationParenthesisDepth = 0
+        var declarationStarted = false
 
         for (token in tokens) {
             if (token.isWhitespace) continue
@@ -111,10 +112,15 @@ internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
                 }
             }
 
-            if (value in DeclarationModifiers || value in DeclarationKeywords || value == declarationName)
+            if (value in DeclarationModifiers)
                 continue
 
-            if (value == "}" || value == "{" || value == ";" || value == "=")
+            if (value in DeclarationKeywords || value == declarationName) {
+                declarationStarted = true
+                continue
+            }
+
+            if (value == "}" || value == "{" || value == ";" || value == "=" || declarationStarted)
                 return PrefixStatus.Separated
 
             return PrefixStatus.Uncertain

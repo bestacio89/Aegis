@@ -538,6 +538,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         result.Metadata["FieldsAnalyzed"] = fieldDeclarations.Length.ToString();
         result.Metadata["PropertiesAnalyzed"] = propertyNames.Length.ToString();
         result.Metadata["ConstantsAnalyzed"] = constantNames.Count.ToString();
+        result.Metadata["DeclarationsAnalyzed"] = declarationCount.ToString();
 
         return result;
     }

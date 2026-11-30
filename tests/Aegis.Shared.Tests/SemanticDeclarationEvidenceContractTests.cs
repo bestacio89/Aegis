@@ -17,6 +17,13 @@ public sealed class SemanticDeclarationEvidenceContractTests
     }
 
     [Fact]
+    public void Default_accessibility_and_mutability_values_are_conservative()
+    {
+        Assert.Equal(SemanticAccessibility.Unknown, default(SemanticAccessibility));
+        Assert.Equal(SemanticMutability.Unknown, default(SemanticMutability));
+    }
+
+    [Fact]
     public void Accessibility_and_mutability_preserve_unknown_and_non_applicable_states()
     {
         Assert.Equal(SemanticAccessibility.Unknown, new SemanticSymbol().EffectiveAccessibility);

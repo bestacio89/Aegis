@@ -30,6 +30,7 @@ public sealed class DocumentationEvaluator :
         SemanticDeclarationRole.Event,
         SemanticDeclarationRole.Field,
         SemanticDeclarationRole.Property,
+        SemanticDeclarationRole.Accessor,
         SemanticDeclarationRole.RecordComponent,
         SemanticDeclarationRole.Constant,
         SemanticDeclarationRole.EnumMember,

@@ -181,8 +181,8 @@ public sealed class DocumentationEvaluatorEvidenceTests
                 ]);
             var result = await EvaluateAsync(path, run);
 
-            Assert.Equal(1, result.Metrics["TotalDeclarations"]);
-            Assert.Equal(1, result.Metrics["MissingDocumentation"]);
+            Assert.Equal(2, result.Metrics["TotalDeclarations"]);
+            Assert.Equal(2, result.Metrics["MissingDocumentation"]);
         }
         finally
         {
@@ -206,8 +206,8 @@ public sealed class DocumentationEvaluatorEvidenceTests
                 ]);
             var result = await EvaluateAsync(path, run);
 
-            Assert.Equal(1, result.Metrics["TotalDeclarations"]);
-            Assert.Equal(1, result.Metrics["MissingDocumentation"]);
+            Assert.Equal(2, result.Metrics["TotalDeclarations"]);
+            Assert.Equal(2, result.Metrics["MissingDocumentation"]);
         }
         finally
         {

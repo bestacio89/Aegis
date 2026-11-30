@@ -246,7 +246,7 @@ public sealed class DocumentationEvaluatorEvidenceTests
                 language: "Java",
                 includeModule: false);
 
-            Assert.Equal("Completed", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.Equal("Completed", result.Metadata["AnalysisStatus"]);
             Assert.Equal("true", result.Metadata["AnalysisComplete"]);
             Assert.Contains("DocumentationCoverage", result.Metrics.Keys);
         }

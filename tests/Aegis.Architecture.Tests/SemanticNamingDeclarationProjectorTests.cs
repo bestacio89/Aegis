@@ -104,6 +104,32 @@ public sealed class SemanticNamingDeclarationProjectorTests
     }
 
     [Fact]
+    public void Project_does_not_use_a_production_run_as_coverage_for_test_source_files()
+    {
+        using var project = new TemporaryProject();
+        var productionFile = project.Write("src/Widget.cs", "public sealed class Widget {}");
+        var testFile = project.Write("tests/WidgetTests.cs", "public sealed class WidgetTests {}");
+        var run = Run(project.Root, "C#", "Roslyn", [
+            Symbol("widget", "Widget", productionFile, SemanticDeclarationRole.Class, "C#")
+        ]);
+        run.SourceSetNames.Add("production");
+
+        var projection = new SemanticNamingDeclarationProjector()
+            .Project(
+                SemanticSymbolIndex.Create([run]),
+                project.Root,
+                hasSemanticRuns: true,
+                semanticRuns: [run],
+                sourceFiles: [productionFile, testFile]);
+
+        projection.ForFile(productionFile).Should().ContainSingle();
+        projection.ForFile(testFile).Should().BeEmpty();
+        projection.Diagnostics.Should().ContainSingle(item =>
+            item.Code == "SEMANTIC_ANALYSIS_UNAVAILABLE_FOR_FILE"
+            && item.FilePath == testFile);
+    }
+
+    [Fact]
     public void Project_reports_absent_semantic_runs_as_unavailable()
     {
         using var project = new TemporaryProject();

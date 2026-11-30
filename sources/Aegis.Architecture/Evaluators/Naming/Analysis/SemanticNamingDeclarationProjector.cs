@@ -13,7 +13,8 @@ public sealed class SemanticNamingDeclarationProjector
         SemanticSymbolIndex index,
         string projectRoot,
         bool hasSemanticRuns = true,
-        IReadOnlyCollection<SemanticAnalysisRun>? semanticRuns = null)
+        IReadOnlyCollection<SemanticAnalysisRun>? semanticRuns = null,
+        IReadOnlyCollection<string>? sourceFiles = null)
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
@@ -22,22 +23,57 @@ public sealed class SemanticNamingDeclarationProjector
         var diagnostics = new List<NamingAnalysisDiagnostic>();
         var candidates = new Dictionary<SemanticSymbolIdentity, List<SemanticSymbolOccurrence>>(SemanticSymbolIdentity.Comparer);
 
-        if (!hasSemanticRuns)
-            diagnostics.Add(new("SEMANTIC_ANALYSIS_NOT_REQUESTED",
-                "No semantic-analysis run is available; declaration absence cannot establish naming compliance.", root, null, null));
-
         var runs = semanticRuns ?? index.Occurrences
             .Select(occurrence => occurrence.Run)
             .Distinct()
             .ToArray();
-        foreach (var run in runs)
+
+        if (sourceFiles is { Count: > 0 })
         {
-            if (run.Status == SemanticAnalysisStatus.PartiallyCompleted)
-                diagnostics.Add(new("SEMANTIC_RUN_PARTIAL",
-                    $"Semantic run '{run.RunId}' completed only partially.", run.ProjectPath, null, null));
-            else if (run.Status != SemanticAnalysisStatus.Completed)
-                diagnostics.Add(new("SEMANTIC_RUN_INCOMPLETE",
-                    $"Semantic run '{run.RunId}' has status '{run.Status}'.", run.ProjectPath, null, null));
+            foreach (var sourceFile in sourceFiles)
+            {
+                var language = DetectLanguage(sourceFile);
+                var isTestFile = IsTestSourceFile(sourceFile);
+                var fileRuns = runs
+                    .Where(run => LanguagesMatch(run.Language, language)
+                        && IsRunScopeForFile(run.ProjectPath, sourceFile)
+                        && SourceSetCoversFile(run.SourceSetNames, isTestFile))
+                    .ToArray();
+
+                if (fileRuns.Length == 0)
+                {
+                    diagnostics.Add(new("SEMANTIC_ANALYSIS_UNAVAILABLE_FOR_FILE",
+                        $"No semantic-analysis run covers the {language} source file and source set; declaration absence cannot establish naming compliance.",
+                        sourceFile, null, null));
+                    continue;
+                }
+
+                foreach (var run in fileRuns)
+                {
+                    if (run.Status == SemanticAnalysisStatus.PartiallyCompleted)
+                        diagnostics.Add(new("SEMANTIC_RUN_PARTIAL",
+                            $"Semantic run '{run.RunId}' completed only partially.", sourceFile, null, null));
+                    else if (run.Status != SemanticAnalysisStatus.Completed)
+                        diagnostics.Add(new("SEMANTIC_RUN_INCOMPLETE",
+                            $"Semantic run '{run.RunId}' has status '{run.Status}'.", sourceFile, null, null));
+                }
+            }
+        }
+        else
+        {
+            if (!hasSemanticRuns)
+                diagnostics.Add(new("SEMANTIC_ANALYSIS_NOT_REQUESTED",
+                    "No semantic-analysis run is available; declaration absence cannot establish naming compliance.", root, null, null));
+
+            foreach (var run in runs)
+            {
+                if (run.Status == SemanticAnalysisStatus.PartiallyCompleted)
+                    diagnostics.Add(new("SEMANTIC_RUN_PARTIAL",
+                        $"Semantic run '{run.RunId}' completed only partially.", run.ProjectPath, null, null));
+                else if (run.Status != SemanticAnalysisStatus.Completed)
+                    diagnostics.Add(new("SEMANTIC_RUN_INCOMPLETE",
+                        $"Semantic run '{run.RunId}' has status '{run.Status}'.", run.ProjectPath, null, null));
+            }
         }
 
         foreach (var occurrence in index.Occurrences)
@@ -74,7 +110,9 @@ public sealed class SemanticNamingDeclarationProjector
             }
 
             var sourcePath = ResolvePath(run.ProjectPath, symbol.FilePath);
-            if (sourcePath is null || !IsWithin(root, sourcePath))
+            if (sourcePath is null
+                || !IsWithin(root, sourcePath)
+                || !IsWithin(occurrence.OwnerProjectPath!, sourcePath))
             {
                 diagnostics.Add(new("SEMANTIC_SOURCE_PATH_INVALID",
                     $"Declaration '{symbol.Name}' has a source path outside its owning project.",
@@ -90,7 +128,18 @@ public sealed class SemanticNamingDeclarationProjector
         {
             var unique = pair.Value.GroupBy(item => new OccurrenceKey(
                 Normalize(ResolvePath(item.Run.ProjectPath, item.Symbol.FilePath!)!),
-                item.Symbol.Name, item.Symbol.DeclarationRole, item.Symbol.StartLine, item.Symbol.StartColumn)).ToArray();
+                item.Symbol.Name,
+                item.Symbol.DeclarationRole,
+                item.Symbol.StartLine,
+                item.Symbol.StartColumn,
+                item.Symbol.EffectiveAccessibility,
+                item.Symbol.Mutability,
+                item.Symbol.IsPublic,
+                item.Symbol.IsTestCode,
+                string.Join(",", item.Symbol.Modifiers.OrderBy(modifier => modifier, StringComparer.Ordinal)),
+                string.Join(",", item.Symbol.SemanticAnnotations
+                    .OrderBy(annotation => annotation.Key, StringComparer.Ordinal)
+                    .Select(annotation => $"{annotation.Key}={annotation.Value}")))).ToArray();
             if (unique.Length != 1)
             {
                 foreach (var conflictingOccurrence in pair.Value
@@ -165,6 +214,85 @@ public sealed class SemanticNamingDeclarationProjector
             diagnostics.AsReadOnly());
     }
 
+    private static bool SourceSetCoversFile(
+        IReadOnlyCollection<string> sourceSetNames,
+        bool isTestFile)
+    {
+        if (sourceSetNames.Count == 0)
+            return true;
+
+        var names = sourceSetNames
+            .Select(name => name.Trim())
+            .Where(name => name.Length > 0)
+            .ToArray();
+        if (names.Length == 0)
+            return true;
+
+        var hasTestSet = names.Any(name =>
+            name.Contains("test", StringComparison.OrdinalIgnoreCase));
+        var hasProductionSet = names.Any(name =>
+            name.Contains("main", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("production", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("prod", StringComparison.OrdinalIgnoreCase));
+
+        if (hasTestSet && hasProductionSet)
+            return true;
+        if (isTestFile)
+            return hasTestSet || !hasProductionSet;
+        return hasProductionSet || !hasTestSet;
+    }
+
+    private static bool IsTestSourceFile(string filePath)
+    {
+        var segments = filePath.Replace(
+                Path.AltDirectorySeparatorChar,
+                Path.DirectorySeparatorChar)
+            .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+
+        return segments.Any(segment =>
+                segment.Equals("test", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("tests", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("testing", StringComparison.OrdinalIgnoreCase))
+            || Path.GetFileName(filePath).Contains(".Tests.", StringComparison.OrdinalIgnoreCase)
+            || Path.GetFileName(filePath).Contains(".Test.", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string DetectLanguage(string filePath) =>
+        Path.GetExtension(filePath).ToLowerInvariant() switch
+        {
+            ".cs" => "C#",
+            ".java" => "Java",
+            ".kt" => "Kotlin",
+            ".py" => "Python",
+            ".ts" or ".tsx" => "TypeScript",
+            ".js" or ".jsx" => "JavaScript",
+            _ => "Unknown"
+        };
+
+    private static bool LanguagesMatch(string runLanguage, string fileLanguage) =>
+        string.Equals(NormalizeLanguage(runLanguage), NormalizeLanguage(fileLanguage), StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeLanguage(string language) => language.Trim().ToLowerInvariant() switch
+    {
+        "csharp" or "cs" or "c#" => "c#",
+        "js" or "javascript" => "javascript",
+        "ts" or "typescript" => "typescript",
+        "kt" or "kotlin" => "kotlin",
+        "py" or "python" => "python",
+        "java" => "java",
+        _ => language.Trim().ToLowerInvariant()
+    };
+
+    private static bool IsRunScopeForFile(string runProjectPath, string sourceFile)
+    {
+        try { return IsWithin(runProjectPath, sourceFile); }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     private static bool TryMapRole(SemanticDeclarationRole role, out NamingDeclarationKind kind)
     {
         kind = role switch
@@ -222,5 +350,16 @@ public sealed class SemanticNamingDeclarationProjector
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
-    private sealed record OccurrenceKey(string Path, string Name, SemanticDeclarationRole Role, int? Line, int? Column);
+    private sealed record OccurrenceKey(
+        string Path,
+        string Name,
+        SemanticDeclarationRole Role,
+        int? Line,
+        int? Column,
+        SemanticAccessibility Accessibility,
+        SemanticMutability Mutability,
+        bool IsPublic,
+        bool IsTestCode,
+        string Modifiers,
+        string Annotations);
 }

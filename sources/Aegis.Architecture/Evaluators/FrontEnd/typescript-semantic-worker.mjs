@@ -472,8 +472,7 @@ function documentationOwner(declaration) {
     return declaration;
 }
 function hasJSDoc(declaration) {
-    try { return ts.getJSDocCommentsAndTags(documentationOwner(declaration)).length > 0; }
-    catch { return false; }
+    return ts.getJSDocCommentsAndTags(documentationOwner(declaration)).length > 0;
 }
 function emitSymbol(symbol, declaration, registerSymbolId = true) {
     const kind = symbolKind(declaration);

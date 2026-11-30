@@ -49,6 +49,19 @@ public sealed class DocumentationEvaluator :
         SemanticDeclarationRole.Delegate
     ];
 
+    private static readonly HashSet<SemanticDeclarationRole> NonApiContainerRoles =
+    [
+        SemanticDeclarationRole.Method,
+        SemanticDeclarationRole.Function,
+        SemanticDeclarationRole.Constructor,
+        SemanticDeclarationRole.Accessor,
+        SemanticDeclarationRole.Property,
+        SemanticDeclarationRole.Event,
+        SemanticDeclarationRole.Field,
+        SemanticDeclarationRole.LocalVariable,
+        SemanticDeclarationRole.Parameter
+    ];
+
     private static readonly HashSet<string> SupportedLanguageNames =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -385,8 +398,8 @@ public sealed class DocumentationEvaluator :
     {
         var symbol = occurrence.Symbol;
         var direct = ClassifyAccessibility(symbol.EffectiveAccessibility);
-        if (direct != ApiAccessibility.Public)
-            return direct;
+        if (direct == ApiAccessibility.NotPublic)
+            return ApiAccessibility.NotPublic;
 
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var containingSymbolId = symbol.ContainingSymbolId;
@@ -408,11 +421,16 @@ public sealed class DocumentationEvaluator :
                 return ApiAccessibility.Incomplete;
             }
 
+            if (NonApiContainerRoles.Contains(containing.DeclarationRole))
+                return ApiAccessibility.NotPublic;
+
             if (containing.DeclarationRole is SemanticDeclarationRole.Namespace
                 or SemanticDeclarationRole.Package
                 or SemanticDeclarationRole.Module)
             {
-                return ApiAccessibility.Public;
+                return direct == ApiAccessibility.Public
+                    ? ApiAccessibility.Public
+                    : AddIncompleteAccessibility(symbol, incompleteReasons);
             }
 
             if (!AccessibilityContainerRoles.Contains(containing.DeclarationRole))
@@ -431,7 +449,9 @@ public sealed class DocumentationEvaluator :
             containingSymbolId = containing.ContainingSymbolId;
         }
 
-        return ApiAccessibility.Public;
+        return direct == ApiAccessibility.Public
+            ? ApiAccessibility.Public
+            : AddIncompleteAccessibility(symbol, incompleteReasons);
     }
 
     private static ApiAccessibility AddIncompleteAccessibility(

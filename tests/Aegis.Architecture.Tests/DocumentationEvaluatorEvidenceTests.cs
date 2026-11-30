@@ -72,6 +72,31 @@ public sealed class DocumentationEvaluatorEvidenceTests
         }
     }
 
+    [Fact]
+    public async Task Local_functions_are_excluded_from_public_api_even_without_applicable_accessibility()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [
+                    CreateSymbol("service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                    CreateSymbol("factory", "Create", SemanticDeclarationRole.Method, SemanticAccessibility.Public, "service"),
+                    CreateSymbol("local-function", "LocalFunction", SemanticDeclarationRole.Function, SemanticAccessibility.NotApplicable, "factory")
+                ]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal(2, result.Metrics["TotalDeclarations"]);
+            Assert.Equal(0, result.Metrics["DocumentedDeclarations"]);
+            Assert.Equal("Completed", result.Metadata["AnalysisStatus"]);
+            Assert.Equal("true", result.Metadata["AnalysisComplete"]);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
     private static async Task<ArchitectureEvaluatorResult> EvaluateAsync(
         string path,
         SemanticAnalysisRun run)

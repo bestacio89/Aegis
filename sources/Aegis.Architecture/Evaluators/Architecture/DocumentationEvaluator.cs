@@ -119,6 +119,9 @@ public sealed class DocumentationEvaluator :
                 SemanticSymbolIdentity.Comparer);
 
             ValidateScopeRuns(scope, incompleteReasons, languages);
+            var runDeclarationIndexes = scope.Runs.ToDictionary(
+                run => run,
+                run => new DocumentationRunIndex(run));
 
             var scopeRunSet = scope.Runs.ToHashSet();
             var occurrences = symbolIndex.Occurrences
@@ -136,8 +139,10 @@ public sealed class DocumentationEvaluator :
                 if (symbol.Origin != SemanticSymbolOrigin.Source || symbol.IsTestCode)
                     continue;
 
+                var runDeclarationIndex = runDeclarationIndexes[occurrence.Run];
+
                 if (symbol.DeclarationRole == SemanticDeclarationRole.Accessor
-                    && IsAccessorRepresentedByProperty(occurrence))
+                    && IsAccessorRepresentedByProperty(occurrence, symbolIndex, runDeclarationIndex))
                 {
                     continue;
                 }
@@ -167,7 +172,11 @@ public sealed class DocumentationEvaluator :
                     continue;
                 }
 
-                var accessibility = ResolveEffectiveApiAccessibility(occurrence, incompleteReasons);
+                var accessibility = ResolveEffectiveApiAccessibility(
+                    occurrence,
+                    symbolIndex,
+                    runDeclarationIndex,
+                    incompleteReasons);
                 if (accessibility == ApiAccessibility.NotPublic)
                     continue;
                 if (accessibility == ApiAccessibility.Incomplete)
@@ -180,7 +189,7 @@ public sealed class DocumentationEvaluator :
                     continue;
                 }
 
-                var documentation = ResolveDocumentationAssociation(occurrence);
+                var documentation = ResolveDocumentationAssociation(occurrence, runDeclarationIndex);
                 if (documentation.Association == DocumentationAssociation.Incomplete)
                 {
                     incompleteReasons.Add(
@@ -426,33 +435,38 @@ public sealed class DocumentationEvaluator :
         }
     }
 
-    private static bool IsAccessorRepresentedByProperty(SemanticSymbolOccurrence occurrence)
+    private static bool IsAccessorRepresentedByProperty(
+        SemanticSymbolOccurrence occurrence,
+        SemanticSymbolIndex symbolIndex,
+        DocumentationRunIndex runIndex)
     {
         var symbol = occurrence.Symbol;
         if (string.IsNullOrWhiteSpace(symbol.ContainingSymbolId))
             return false;
 
-        var containing = occurrence.Run.Symbols.FirstOrDefault(candidate =>
-            string.Equals(candidate.Id, symbol.ContainingSymbolId, StringComparison.Ordinal));
-        if (containing?.DeclarationRole == SemanticDeclarationRole.Property)
+        if (TryGetContainingSymbol(
+                symbolIndex,
+                occurrence,
+                symbol.ContainingSymbolId,
+                out var containing,
+                out _)
+            && containing.DeclarationRole == SemanticDeclarationRole.Property)
+        {
             return true;
+        }
 
         var propertyName = symbol.Name.StartsWith("get_", StringComparison.Ordinal)
             || symbol.Name.StartsWith("set_", StringComparison.Ordinal)
                 ? symbol.Name[4..]
                 : symbol.Name;
 
-        return occurrence.Run.Symbols.Any(candidate =>
-            candidate.DeclarationRole == SemanticDeclarationRole.Property
-            && string.Equals(candidate.Name, propertyName, StringComparison.Ordinal)
-            && string.Equals(
-                candidate.ContainingSymbolId,
-                symbol.ContainingSymbolId,
-                StringComparison.Ordinal));
+        return runIndex.ContainsProperty(symbol.ContainingSymbolId, propertyName);
     }
 
     private static ApiAccessibility ResolveEffectiveApiAccessibility(
         SemanticSymbolOccurrence occurrence,
+        SemanticSymbolIndex symbolIndex,
+        DocumentationRunIndex runIndex,
         ICollection<string> incompleteReasons)
     {
         var symbol = occurrence.Symbol;
@@ -471,12 +485,16 @@ public sealed class DocumentationEvaluator :
                 return ApiAccessibility.Incomplete;
             }
 
-            var containing = occurrence.Run.Symbols.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id, containingSymbolId, StringComparison.Ordinal));
-            if (containing is null)
+            if (!TryGetContainingSymbol(
+                    symbolIndex,
+                    occurrence,
+                    containingSymbolId,
+                    out var containing,
+                    out var ambiguous))
             {
-                incompleteReasons.Add(
-                    $"Containing declaration for '{symbol.QualifiedName}' is absent from its semantic run.");
+                incompleteReasons.Add(ambiguous
+                    ? $"Containing declaration for '{symbol.QualifiedName}' has ambiguous provider identity."
+                    : $"Containing declaration for '{symbol.QualifiedName}' is absent from its semantic run.");
                 return ApiAccessibility.Incomplete;
             }
 
@@ -548,13 +566,12 @@ public sealed class DocumentationEvaluator :
         };
 
     private static DocumentationAssociationResult ResolveDocumentationAssociation(
-        SemanticSymbolOccurrence occurrence)
+        SemanticSymbolOccurrence occurrence,
+        DocumentationRunIndex runIndex)
     {
-        var evidence = occurrence.Run.DocumentationEvidence
-            .Where(item => string.Equals(item.SymbolId, occurrence.Symbol.Id, StringComparison.Ordinal))
-            .ToArray();
+        var evidence = runIndex.DocumentationFor(occurrence.Symbol.Id);
 
-        if (evidence.Length == 0
+        if (evidence.Count == 0
             || evidence.Any(item => item.AssociationStatus is
                 SemanticDocumentationAssociationStatus.Unavailable
                 or SemanticDocumentationAssociationStatus.Ambiguous))
@@ -716,6 +733,38 @@ public sealed class DocumentationEvaluator :
         }
     }
 
+    private static bool TryGetContainingSymbol(
+        SemanticSymbolIndex symbolIndex,
+        SemanticSymbolOccurrence occurrence,
+        string containingSymbolId,
+        out SemanticSymbol containing,
+        out bool ambiguous)
+    {
+        containing = null!;
+        ambiguous = false;
+        SemanticSymbol? match = null;
+
+        foreach (var candidate in symbolIndex.FindByProviderId(containingSymbolId))
+        {
+            if (!ReferenceEquals(candidate.Run, occurrence.Run))
+                continue;
+
+            if (match is not null)
+            {
+                ambiguous = true;
+                return false;
+            }
+
+            match = candidate.Symbol;
+        }
+
+        if (match is null)
+            return false;
+
+        containing = match;
+        return true;
+    }
+
     private static bool TryNormalizeSourcePath(
         string? filePath,
         out string normalizedPath)
@@ -741,6 +790,36 @@ public sealed class DocumentationEvaluator :
 
     private static StringComparer PathComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private sealed class DocumentationRunIndex
+    {
+        private readonly Dictionary<string, IReadOnlyList<SemanticDocumentationEvidence>> _documentationBySymbolId;
+        private readonly HashSet<(string? ContainingSymbolId, string Name)> _properties;
+
+        public DocumentationRunIndex(SemanticAnalysisRun run)
+        {
+            _documentationBySymbolId = run.DocumentationEvidence
+                .Where(evidence => !string.IsNullOrWhiteSpace(evidence.SymbolId))
+                .GroupBy(evidence => evidence.SymbolId, StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<SemanticDocumentationEvidence>)group.ToArray(),
+                    StringComparer.Ordinal);
+
+            _properties = run.Symbols
+                .Where(symbol => symbol.DeclarationRole == SemanticDeclarationRole.Property)
+                .Select(symbol => (symbol.ContainingSymbolId, symbol.Name))
+                .ToHashSet();
+        }
+
+        public IReadOnlyList<SemanticDocumentationEvidence> DocumentationFor(string symbolId) =>
+            _documentationBySymbolId.TryGetValue(symbolId, out var evidence)
+                ? evidence
+                : Array.Empty<SemanticDocumentationEvidence>();
+
+        public bool ContainsProperty(string? containingSymbolId, string name) =>
+            _properties.Contains((containingSymbolId, name));
+    }
 
     private sealed record DocumentationProjectScope(
         string Name,

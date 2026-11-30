@@ -60,6 +60,12 @@ public sealed class NamingConventionResolver
                 => new KotlinNamingConventionPolicy(),
 
             {
+                Language: "JavaScript",
+                Framework: "React"
+            }
+                => new ReactNamingConventionPolicy(),
+
+            {
                 Language: "JavaScript"
             }
                 => new JavaScriptNamingConventionPolicy(),

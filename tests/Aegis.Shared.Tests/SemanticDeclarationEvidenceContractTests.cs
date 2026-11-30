@@ -79,17 +79,17 @@ public sealed class SemanticDeclarationEvidenceContractTests
         var json = JsonSerializer.SerializeToElement(symbol);
 
         Assert.Equal(
-            nameof(SemanticDeclarationRole.RecordComponent),
-            json.GetProperty("DeclarationRole").GetString());
+            (int)SemanticDeclarationRole.RecordComponent,
+            json.GetProperty("DeclarationRole").GetInt32());
         Assert.Equal(
-            nameof(SemanticAccessibility.Public),
-            json.GetProperty("EffectiveAccessibility").GetString());
+            (int)SemanticAccessibility.Public,
+            json.GetProperty("EffectiveAccessibility").GetInt32());
         Assert.Equal(
-            nameof(SemanticMutability.ReadOnly),
-            json.GetProperty("Mutability").GetString());
+            (int)SemanticMutability.ReadOnly,
+            json.GetProperty("Mutability").GetInt32());
         Assert.Equal(
-            nameof(SemanticEvidenceResolutionStatus.Resolved),
-            json.GetProperty("EvidenceResolutionStatus").GetString());
+            (int)SemanticEvidenceResolutionStatus.Resolved,
+            json.GetProperty("EvidenceResolutionStatus").GetInt32());
         Assert.Equal(
             "true",
             json.GetProperty("SemanticAnnotations")

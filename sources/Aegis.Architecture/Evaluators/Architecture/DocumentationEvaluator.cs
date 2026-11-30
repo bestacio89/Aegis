@@ -493,14 +493,14 @@ public sealed class DocumentationEvaluator :
 
             if (containing.DeclarationRole == SemanticDeclarationRole.Module)
             {
-                if (occurrence.Language is not ("TypeScript" or "JavaScript"))
-                    return AddIncompleteAccessibility(symbol, incompleteReasons);
-
                 var moduleAccessibility = ClassifyAccessibility(containing.EffectiveAccessibility);
                 if (moduleAccessibility == ApiAccessibility.NotPublic)
                     return ApiAccessibility.NotPublic;
-                if (moduleAccessibility == ApiAccessibility.Incomplete)
+                if (moduleAccessibility == ApiAccessibility.Incomplete
+                    && containing.EffectiveAccessibility != SemanticAccessibility.NotApplicable)
+                {
                     return AddIncompleteAccessibility(symbol, incompleteReasons);
+                }
 
                 containingSymbolId = containing.ContainingSymbolId;
                 continue;

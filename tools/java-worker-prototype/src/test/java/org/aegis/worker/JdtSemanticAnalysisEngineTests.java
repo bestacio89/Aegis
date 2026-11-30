@@ -159,6 +159,10 @@ final class JdtSemanticAnalysisEngineTests {
         assertEquals("example", sourceType.get("containerName").getAsString());
         assertEquals("Package", sourceType.get("containerKind").getAsString());
         assertEquals(source.toString(), sourceType.get("filePath").getAsString());
+
+        JsonObject unresolvedField = findSymbol(result.getAsJsonArray("symbols"), "value");
+        assertEquals(1, unresolvedField.get("evidenceResolutionStatus").getAsInt());
+        assertEquals(0, unresolvedField.get("mutability").getAsInt());
     }
 
     @Test

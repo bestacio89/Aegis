@@ -30,6 +30,8 @@ public sealed class CSharpSemanticAnalysisAdapterTests
                 public DateTimeOffset Now => DateTimeOffset.UtcNow;
                 public DateTimeOffset Read() => Now;
             }
+            public struct Coordinates { }
+            file class FileLocal { }
             """);
 
         var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
@@ -61,6 +63,12 @@ public sealed class CSharpSemanticAnalysisAdapterTests
             && symbol.DeclarationRole == SemanticDeclarationRole.Field
             && symbol.Mutability == SemanticMutability.ReadOnly
             && symbol.EffectiveAccessibility == SemanticAccessibility.Private);
+        run.Symbols.Should().Contain(symbol =>
+            symbol.Name == "Coordinates"
+            && symbol.DeclarationRole == SemanticDeclarationRole.Type);
+        run.Symbols.Should().Contain(symbol =>
+            symbol.Name == "FileLocal"
+            && symbol.EffectiveAccessibility == SemanticAccessibility.File);
         run.Relationships.Should().Contain(relationship =>
             relationship.Kind == SemanticRelationshipKind.Implements
             && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved

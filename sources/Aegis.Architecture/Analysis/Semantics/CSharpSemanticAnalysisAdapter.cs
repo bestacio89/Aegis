@@ -431,7 +431,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             Visibility = accessibility.ToString(),
             Modifiers = modifiers,
             DeclarationRole = GetDeclarationRole(symbol),
-            EffectiveAccessibility = MapAccessibility(accessibility),
+            EffectiveAccessibility = MapAccessibility(symbol, accessibility),
             Mutability = GetMutability(symbol),
             EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
             Provenance = [provenance]
@@ -445,6 +445,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         INamedTypeSymbol { TypeKind: TypeKind.Enum } => SemanticDeclarationRole.Enum,
         INamedTypeSymbol { TypeKind: TypeKind.Delegate } => SemanticDeclarationRole.Delegate,
         INamedTypeSymbol { IsRecord: true } => SemanticDeclarationRole.Record,
+        INamedTypeSymbol { TypeKind: TypeKind.Struct } => SemanticDeclarationRole.Type,
         INamedTypeSymbol => SemanticDeclarationRole.Class,
         IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } => SemanticDeclarationRole.Constructor,
         IMethodSymbol { MethodKind: MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove or MethodKind.EventRaise } => SemanticDeclarationRole.Accessor,
@@ -458,17 +459,24 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         _ => SemanticDeclarationRole.Other
     };
 
-    private static SemanticAccessibility MapAccessibility(Accessibility accessibility) => accessibility switch
+    private static SemanticAccessibility MapAccessibility(ISymbol symbol, Accessibility accessibility)
     {
-        Accessibility.Public => SemanticAccessibility.Public,
-        Accessibility.Protected => SemanticAccessibility.Protected,
-        Accessibility.Internal => SemanticAccessibility.Internal,
-        Accessibility.Private => SemanticAccessibility.Private,
-        Accessibility.File => SemanticAccessibility.File,
-        Accessibility.ProtectedAndInternal or Accessibility.ProtectedOrInternal => SemanticAccessibility.Restricted,
-        Accessibility.NotApplicable => SemanticAccessibility.NotApplicable,
-        _ => SemanticAccessibility.Unknown
-    };
+        if (symbol.DeclaringSyntaxReferences.Any(reference =>
+                reference.GetSyntax() is BaseTypeDeclarationSyntax declaration
+                && declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.FileKeyword))))
+            return SemanticAccessibility.File;
+
+        return accessibility switch
+        {
+            Accessibility.Public => SemanticAccessibility.Public,
+            Accessibility.Protected => SemanticAccessibility.Protected,
+            Accessibility.Internal => SemanticAccessibility.Internal,
+            Accessibility.Private => SemanticAccessibility.Private,
+            Accessibility.ProtectedAndInternal or Accessibility.ProtectedOrInternal => SemanticAccessibility.Restricted,
+            Accessibility.NotApplicable => SemanticAccessibility.NotApplicable,
+            _ => SemanticAccessibility.Unknown
+        };
+    }
 
     private static SemanticMutability GetMutability(ISymbol symbol) => symbol switch
     {

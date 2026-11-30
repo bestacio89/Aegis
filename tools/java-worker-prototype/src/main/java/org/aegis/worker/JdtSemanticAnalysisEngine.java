@@ -363,7 +363,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                     for (Object item : node.fragments()) {
                         VariableDeclarationFragment fragment = (VariableDeclarationFragment) item;
                         IVariableBinding binding = fragment.resolveBinding();
-                        if (binding != null) addVariable(binding, fragment, file, test, generated, owner);
+                        addVariable(binding, fragment, file, test, generated, owner);
                     }
                     return true;
                 }
@@ -1074,7 +1074,11 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
 
         private void addVariable(IVariableBinding binding, ASTNode node, Path file, boolean test, boolean generated, ITypeBinding owner) {
             IVariableBinding declaration = binding == null ? null : binding.getVariableDeclaration();
-            String name = declaration == null ? node.toString() : declaration.getName();
+            String name = declaration == null
+                ? node instanceof VariableDeclarationFragment fragment
+                    ? fragment.getName().getIdentifier()
+                    : node.toString()
+                : declaration.getName();
             String id = declaration == null || declaration.getKey() == null || declaration.getKey().isBlank()
                 ? fallbackId(file, node, "field")
                 : declaration.getKey();
@@ -1089,7 +1093,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 true, file, node, test, generated,
                 constant ? 21 : 16,
                 resolved ? semanticAccessibility(modifiers) : 0,
-                constant ? 4 : org.eclipse.jdt.core.dom.Modifier.isFinal(modifiers) ? 3 : 1,
+                !resolved ? 0 : constant ? 4 : org.eclipse.jdt.core.dom.Modifier.isFinal(modifiers) ? 3 : 1,
                 resolved ? 3 : 1,
                 constant ? "Constant" : "Field",
                 declarationModifiers(modifiers));

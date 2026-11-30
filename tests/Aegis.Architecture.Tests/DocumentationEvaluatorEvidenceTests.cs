@@ -201,8 +201,8 @@ public sealed class DocumentationEvaluatorEvidenceTests
                     CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
                     CreateSymbol(path, "value-property", "Value", SemanticDeclarationRole.Property,
                         SemanticAccessibility.Public, "service"),
-                    CreateSymbol(path, "value-getter", "Value", SemanticDeclarationRole.Accessor,
-                        SemanticAccessibility.Public, "value-property")
+                    CreateSymbol(path, "value-getter", "get_Value", SemanticDeclarationRole.Accessor,
+                        SemanticAccessibility.Public, "service")
                 ]);
             var result = await EvaluateAsync(path, run);
 

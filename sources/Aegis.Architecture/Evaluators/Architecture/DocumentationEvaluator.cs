@@ -436,9 +436,14 @@ public sealed class DocumentationEvaluator :
         if (containing?.DeclarationRole == SemanticDeclarationRole.Property)
             return true;
 
+        var propertyName = symbol.Name.StartsWith("get_", StringComparison.Ordinal)
+            || symbol.Name.StartsWith("set_", StringComparison.Ordinal)
+                ? symbol.Name[4..]
+                : symbol.Name;
+
         return occurrence.Run.Symbols.Any(candidate =>
             candidate.DeclarationRole == SemanticDeclarationRole.Property
-            && string.Equals(candidate.Name, symbol.Name, StringComparison.Ordinal)
+            && string.Equals(candidate.Name, propertyName, StringComparison.Ordinal)
             && string.Equals(
                 candidate.ContainingSymbolId,
                 symbol.ContainingSymbolId,

@@ -1,3 +1,4 @@
+using Aegis.Architecture.Analysis.Detectors;
 using Aegis.Architecture.Diagnostics;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -74,6 +75,13 @@ public sealed class DocumentationEvaluator :
             "JavaScript",
             "Python"
         };
+
+    private static readonly string[] SupportedSourceExtensions =
+    [
+        ".cs", ".java", ".kt", ".kts", ".py",
+        ".ts", ".tsx", ".mts", ".cts",
+        ".js", ".jsx", ".mjs", ".cjs"
+    ];
 
     public override string Name => "DocumentationEvaluator";
 
@@ -322,10 +330,20 @@ public sealed class DocumentationEvaluator :
             var runs = semanticRuns
                 .Where(run => IsSameOrDescendantPath(run.ProjectPath, projectPath))
                 .ToArray();
+            var discoveredLanguages = ResolveSourceFiles(projectPath, SupportedSourceExtensions)
+                .Where(file => string.Equals(
+                    FileExclusions.ClassifySourceOwnership(file),
+                    "FirstParty",
+                    StringComparison.Ordinal))
+                .Select(ResolveDocumentationLanguage)
+                .Where(IsSupportedLanguage)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
             var expectedLanguages = Context.Modules
                 .Where(module => !module.IsTestProject)
                 .SelectMany(module => module.Languages)
                 .Concat([Context.Language])
+                .Concat(discoveredLanguages)
                 .Where(IsSupportedLanguage)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -679,6 +697,18 @@ public sealed class DocumentationEvaluator :
         result.Metadata["Framework"] = scope.Framework ?? "Unknown";
         result.Metadata[EvaluationScopeMetadataKey] = ProjectScope;
     }
+
+    private static string ResolveDocumentationLanguage(string filePath) =>
+        Path.GetExtension(filePath).ToLowerInvariant() switch
+        {
+            ".cs" => "C#",
+            ".java" => "Java",
+            ".kt" or ".kts" => "Kotlin",
+            ".py" => "Python",
+            ".ts" or ".tsx" or ".mts" or ".cts" => "TypeScript",
+            ".js" or ".jsx" or ".mjs" or ".cjs" => "JavaScript",
+            _ => "Unknown"
+        };
 
     private static bool IsSupportedLanguage(string language) =>
         !string.IsNullOrWhiteSpace(language)

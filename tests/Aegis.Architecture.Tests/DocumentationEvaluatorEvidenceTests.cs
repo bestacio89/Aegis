@@ -215,25 +215,64 @@ public sealed class DocumentationEvaluatorEvidenceTests
         }
     }
 
+    [Fact]
+    public async Task Mixed_language_root_without_modules_requires_a_run_for_each_supported_language()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            File.WriteAllText(Path.Combine(path, "Fixture.csproj"), "<Project />");
+            var serviceFile = Path.Combine(path, "Service.cs");
+            File.WriteAllText(serviceFile, "public class Service { }");
+            File.WriteAllText(Path.Combine(path, "tool.py"), "class Tool: pass");
+
+            var run = CreateRun(path,
+                CreateSymbol(
+                    path,
+                    "service",
+                    "Service",
+                    SemanticDeclarationRole.Class,
+                    SemanticAccessibility.Public,
+                    filePath: serviceFile));
+
+            var result = await EvaluateAsync(
+                path,
+                run,
+                language: "Multi-Language",
+                includeModule: false);
+
+            Assert.Equal("Incomplete", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.Equal("false", result.Metadata["AnalysisComplete"]);
+            Assert.DoesNotContain("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
     private static async Task<ArchitectureEvaluatorResult> EvaluateAsync(
         string path,
         SemanticAnalysisRun run,
-        string language = "C#")
+        string language = "C#",
+        bool includeModule = true)
     {
         var context = new ProjectArchitectureContext
         {
             ProjectName = "DocumentationFixture",
             RootPath = path,
             Language = language,
-            Modules =
-            [
-                new ProjectModuleContext
-                {
-                    Name = "DocumentationFixture",
-                    Path = path,
-                    Languages = [language]
-                }
-            ],
+            Modules = includeModule
+                ?
+                [
+                    new ProjectModuleContext
+                    {
+                        Name = "DocumentationFixture",
+                        Path = path,
+                        Languages = [language]
+                    }
+                ]
+                : [],
             SemanticAnalysisRuns = [run]
         };
         context.SemanticSymbolIndex = SemanticSymbolIndex.Create(context.SemanticAnalysisRuns);

@@ -823,6 +823,11 @@ internal static class ArchitectureRuleMetricContracts
     private static string? GetNamingDeclarationCountKey(string ruleId) =>
         ruleId.ToUpperInvariant() switch
         {
+            "AEG-NAM-R1" => "TypesAnalyzed",
+            "AEG-NAM-R2" => "InterfacesAnalyzed",
+            "AEG-NAM-R3" => "MethodsAnalyzed",
+            "AEG-NAM-R4" => "VariablesAnalyzed",
+            "AEG-NAM-R6" => "DeclarationsAnalyzed",
             "AEG-NAM-R7" => "ConstantsAnalyzed",
             "AEG-NAM-R8" => "FieldsAnalyzed",
             "AEG-NAM-R9" => "PropertiesAnalyzed",

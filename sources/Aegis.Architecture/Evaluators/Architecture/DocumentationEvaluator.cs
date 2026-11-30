@@ -451,12 +451,26 @@ public sealed class DocumentationEvaluator :
                 return ApiAccessibility.NotPublic;
 
             if (containing.DeclarationRole is SemanticDeclarationRole.Namespace
-                or SemanticDeclarationRole.Package
-                or SemanticDeclarationRole.Module)
+                or SemanticDeclarationRole.Package)
             {
                 return direct == ApiAccessibility.Public
                     ? ApiAccessibility.Public
                     : AddIncompleteAccessibility(symbol, incompleteReasons);
+            }
+
+            if (containing.DeclarationRole == SemanticDeclarationRole.Module)
+            {
+                if (occurrence.Language is not ("TypeScript" or "JavaScript"))
+                    return AddIncompleteAccessibility(symbol, incompleteReasons);
+
+                var moduleAccessibility = ClassifyAccessibility(containing.EffectiveAccessibility);
+                if (moduleAccessibility == ApiAccessibility.NotPublic)
+                    return ApiAccessibility.NotPublic;
+                if (moduleAccessibility == ApiAccessibility.Incomplete)
+                    return AddIncompleteAccessibility(symbol, incompleteReasons);
+
+                containingSymbolId = containing.ContainingSymbolId;
+                continue;
             }
 
             if (!AccessibilityContainerRoles.Contains(containing.DeclarationRole))

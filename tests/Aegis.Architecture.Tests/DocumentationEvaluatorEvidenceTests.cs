@@ -136,22 +136,54 @@ public sealed class DocumentationEvaluatorEvidenceTests
         }
     }
 
+    [Fact]
+    public async Task Unexported_typescript_namespaces_do_not_expose_nested_public_members()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [
+                    CreateSymbol(path, "internal-namespace", "InternalNamespace", SemanticDeclarationRole.Module,
+                        SemanticAccessibility.Module, language: "TypeScript"),
+                    CreateSymbol(path, "hidden-api", "HiddenApi", SemanticDeclarationRole.Function,
+                        SemanticAccessibility.Public, "internal-namespace", language: "TypeScript"),
+                    CreateSymbol(path, "public-namespace", "PublicNamespace", SemanticDeclarationRole.Module,
+                        SemanticAccessibility.Public, language: "TypeScript"),
+                    CreateSymbol(path, "public-api", "PublicApi", SemanticDeclarationRole.Function,
+                        SemanticAccessibility.Public, "public-namespace", language: "TypeScript")
+                ],
+                ["symbols", "documentation-evidence"],
+                "TypeScript");
+            var result = await EvaluateAsync(path, run, "TypeScript");
+
+            Assert.Equal(1, result.Metrics["TotalDeclarations"]);
+            Assert.Equal(1, result.Metrics["MissingDocumentation"]);
+            Assert.Equal("true", result.Metadata["AnalysisComplete"]);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
     private static async Task<ArchitectureEvaluatorResult> EvaluateAsync(
         string path,
-        SemanticAnalysisRun run)
+        SemanticAnalysisRun run,
+        string language = "C#")
     {
         var context = new ProjectArchitectureContext
         {
             ProjectName = "DocumentationFixture",
             RootPath = path,
-            Language = "C#",
+            Language = language,
             Modules =
             [
                 new ProjectModuleContext
                 {
                     Name = "DocumentationFixture",
                     Path = path,
-                    Languages = ["C#"]
+                    Languages = [language]
                 }
             ],
             SemanticAnalysisRuns = [run]
@@ -169,12 +201,13 @@ public sealed class DocumentationEvaluatorEvidenceTests
     private static SemanticAnalysisRun CreateRun(
         string projectPath,
         SemanticSymbol[] symbols,
-        List<string> capabilities) =>
+        List<string> capabilities,
+        string language = "C#") =>
         new()
         {
             RunId = Guid.NewGuid().ToString("N"),
-            Language = "C#",
-            EngineId = "roslyn-csharp",
+            Language = language,
+            EngineId = language == "TypeScript" ? "typescript-compiler-api" : "roslyn-csharp",
             ProjectPath = projectPath,
             Status = SemanticAnalysisStatus.Completed,
             AnalyzedFileCount = 1,
@@ -187,7 +220,7 @@ public sealed class DocumentationEvaluatorEvidenceTests
                 StartLine = symbol.StartLine,
                 StartColumn = symbol.StartColumn,
                 AssociationStatus = SemanticDocumentationAssociationStatus.Undocumented,
-                SyntaxKind = "XmlDocumentation"
+                SyntaxKind = language == "TypeScript" ? "JSDoc" : "XmlDocumentation"
             }).ToList()
         };
 
@@ -198,7 +231,8 @@ public sealed class DocumentationEvaluatorEvidenceTests
         SemanticDeclarationRole role,
         SemanticAccessibility accessibility,
         string? containingSymbolId = null,
-        string? filePath = null) =>
+        string? filePath = null,
+        string language = "C#") =>
         new()
         {
             Id = id,
@@ -207,7 +241,7 @@ public sealed class DocumentationEvaluatorEvidenceTests
                 : SemanticSymbolKind.Method,
             Name = name,
             QualifiedName = name,
-            Language = "C#",
+            Language = language,
             FilePath = filePath ?? Path.Combine(projectPath, "DocumentationFixture.cs"),
             StartLine = 1,
             StartColumn = 1,

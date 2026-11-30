@@ -1,4 +1,6 @@
-﻿namespace Aegis.Shared.Architecture.Models.Policies.Architecture;
+﻿using System.Collections.Generic;
+
+namespace Aegis.Shared.Architecture.Models.Policies.Architecture;
 
 /// <summary>
 /// Defines enforcement and configuration parameters for recognized design patterns
@@ -77,6 +79,9 @@ public sealed class DesignPatternPolicy
     public bool EnforceMediatorPattern { get; set; } = false;
     public bool RequireMediatorInterface { get; set; } = false;
     public string MediatorSuffix { get; set; } = "Mediator";
+
+    /// <summary>Team-defined mediator contracts merged with built-in catalogs.</summary>
+    public List<MediatorContractPolicyEntry> MediatorContractEntries { get; set; } = new();
 
     public int MaxHandlersPerFile { get; set; } = 5;
     public int MaxMediatorCallsPerFile { get; set; } = 15;

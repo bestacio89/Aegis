@@ -1144,17 +1144,17 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 addExternalTypeIfNeeded(declaringClass, file, node, test);
                 if (!declaringClass.isFromSource()) {
                     int modifiers = declaration.getModifiers();
-                    boolean constructor = declaration.isConstructor();
-                    addSymbol(targetId, constructor ? "<init>" : declaration.getName(),
+                    boolean constructorTarget = constructor || declaration.isConstructor();
+                    addSymbol(targetId, constructorTarget ? "<init>" : declaration.getName(),
                         methodIdentity(declaration),
-                        constructor ? PROTOCOL_SYMBOL_CONSTRUCTOR : PROTOCOL_SYMBOL_METHOD,
+                        constructorTarget ? PROTOCOL_SYMBOL_CONSTRUCTOR : PROTOCOL_SYMBOL_METHOD,
                         org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers),
                         false, file, node, test, false,
-                        constructor ? 13 : 12,
+                        constructorTarget ? 13 : 12,
                         semanticAccessibility(modifiers),
                         5,
                         3,
-                        constructor ? "Constructor" : "Method",
+                        constructorTarget ? "Constructor" : "Method",
                         declarationModifiers(modifiers));
                 }
             }

@@ -371,8 +371,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 analysis,
                 convention,
                 fileContext.Framework,
-                content,
-                IsTestProjectFile(file)));
+                content));
         }
 
         var analyzedFileCount = results.Count;
@@ -406,8 +405,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         NamingAnalysisResult analysis,
         INamingConventionPolicy convention,
         string? framework,
-        string source,
-        bool isTestProject)
+        string source)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(convention);
@@ -503,7 +501,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         var invalidMethodDeclarations = methodDeclarations
             .Where(declaration =>
                 !convention.IsValidMethodName(declaration.Name)
-                && !((declaration.IsTestMethod || isTestProject)
+                && !(declaration.IsTestMethod
                     && IsValidDescriptiveTestMethodName(declaration.Name)))
             .ToArray();
 

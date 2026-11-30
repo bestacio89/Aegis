@@ -31,8 +31,15 @@ class KotlinWorkerProcessIntegrationTests {
             """
             package sample
 
+            private const val LIMIT = 7
+            internal val label = "ready"
+            private var counter = 0
+
             class WorkerProbe {
-                fun execute(): String = "ready"
+                val value: String = "ready"
+                var count: Int = 0
+                fun execute(): String = value
+                private fun hidden(): Unit = Unit
             }
             """.trimIndent()
         )
@@ -82,9 +89,26 @@ class KotlinWorkerProcessIntegrationTests {
 
             val result = analysis.getAsJsonObject("result")
             assertEquals(2, result.get("status").asInt, "Kotlin worker diagnostics: ${result.getAsJsonArray("diagnostics")}")
-            assertTrue(result.getAsJsonArray("symbols").any {
+            val symbols = result.getAsJsonArray("symbols")
+            assertTrue(symbols.any {
                 it.asJsonObject.get("qualifiedName").asString == "sample.WorkerProbe"
             })
+            fun symbol(name: String): JsonObject = symbols.first {
+                it.asJsonObject.get("name").asString == name
+            }.asJsonObject
+            assertEquals(2, symbol("WorkerProbe").get("declarationRole").asInt)
+            assertEquals(1, symbol("WorkerProbe").get("effectiveAccessibility").asInt)
+            assertEquals(3, symbol("WorkerProbe").get("evidenceResolutionStatus").asInt)
+            assertEquals(12, symbol("execute").get("declarationRole").asInt)
+            assertEquals(7, symbol("hidden").get("effectiveAccessibility").asInt)
+            assertEquals(21, symbol("LIMIT").get("declarationRole").asInt)
+            assertEquals(4, symbol("LIMIT").get("mutability").asInt)
+            assertEquals(6, symbol("LIMIT").get("effectiveAccessibility").asInt)
+            assertEquals(3, symbol("label").get("effectiveAccessibility").asInt)
+            assertEquals(3, symbol("label").get("mutability").asInt)
+            assertEquals(1, symbol("counter").get("mutability").asInt)
+            assertEquals(3, symbol("value").get("mutability").asInt)
+            assertEquals(1, symbol("count").get("mutability").asInt)
             val compilationOutput = Path.of(result.get("compilationOutputDirectory").asString)
             assertTrue(Files.isDirectory(compilationOutput), "The worker must retain JVM output for the host interop phase.")
             assertEquals(

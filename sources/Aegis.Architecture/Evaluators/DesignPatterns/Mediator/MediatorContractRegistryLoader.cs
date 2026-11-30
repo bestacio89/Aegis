@@ -42,10 +42,10 @@ public static class MediatorContractRegistryLoader
   yield return D("MediatR","MediatR.IMediator",MediatorContractRole.Dispatcher);
   yield return D("MediatR","MediatR.ISender",MediatorContractRole.Dispatcher);
   yield return D("MediatR","MediatR.IPublisher",MediatorContractRole.Dispatcher);
-  yield return D("MediatR.Contracts","MediatR.IRequest",MediatorContractRole.Message);
-  yield return D("MediatR.Contracts","MediatR.IRequest",MediatorContractRole.Message,MediatorMessageKind.Command,1);
-  yield return D("MediatR.Contracts","MediatR.INotification",MediatorContractRole.Message,MediatorMessageKind.Notification);
-  yield return D("MediatR.Contracts","MediatR.IStreamRequest",MediatorContractRole.Message,MediatorMessageKind.Stream,1);
+  yield return D("MediatR","MediatR.IRequest",MediatorContractRole.Message,packageId:"MediatR.Contracts");
+  yield return D("MediatR","MediatR.IRequest",MediatorContractRole.Message,MediatorMessageKind.Command,1,packageId:"MediatR.Contracts");
+  yield return D("MediatR","MediatR.INotification",MediatorContractRole.Message,MediatorMessageKind.Notification,packageId:"MediatR.Contracts");
+  yield return D("MediatR","MediatR.IStreamRequest",MediatorContractRole.Message,MediatorMessageKind.Stream,1,packageId:"MediatR.Contracts");
   yield return D("MediatR","MediatR.IRequestHandler",MediatorContractRole.Handler,arity:1,arg:0);
   yield return D("MediatR","MediatR.IRequestHandler",MediatorContractRole.Handler,arity:2,arg:0);
   yield return D("MediatR","MediatR.INotificationHandler",MediatorContractRole.Handler,MediatorMessageKind.Notification,1,0);
@@ -54,8 +54,8 @@ public static class MediatorContractRegistryLoader
   yield return D("MediatR","MediatR.Pipeline.IRequestPreProcessor",MediatorContractRole.PipelineStage,arity:1);
   yield return D("MediatR","MediatR.Pipeline.IRequestPostProcessor",MediatorContractRole.PipelineStage,arity:2);
  }
- private static MediatorContractDefinition D(string library,string fqn,MediatorContractRole role,MediatorMessageKind kind=MediatorMessageKind.Unknown,int arity=0,int? arg=null) =>
-  new(){Language="C#",Library=library,PackageId=library,Role=role,MessageKind=kind,FullyQualifiedName=fqn,GenericArity=arity,HandledMessageTypeArgumentPosition=arg,SourceNote="Verified built-in catalog contract.",Source=MediatorContractDefinitionSource.BuiltInCatalog};
+ private static MediatorContractDefinition D(string library,string fqn,MediatorContractRole role,MediatorMessageKind kind=MediatorMessageKind.Unknown,int arity=0,int? arg=null,string? packageId=null) =>
+  new(){Language="C#",Library=library,PackageId=packageId??library,Role=role,MessageKind=kind,FullyQualifiedName=fqn,GenericArity=arity,HandledMessageTypeArgumentPosition=arg,SourceNote="Verified built-in catalog contract.",Source=MediatorContractDefinitionSource.BuiltInCatalog};
  private static string Identity(MediatorContractDefinition x)=>string.Join("|",x.Language,x.Library,x.PackageId,x.VersionRange,x.Role,x.MessageKind,x.FullyQualifiedName,x.GenericArity,x.HandledMessageTypeArgumentPosition,x.SourceNote,x.Source);
  private static void Required(string s,string n){if(string.IsNullOrWhiteSpace(s))throw new InvalidOperationException($"Mediator contract {n} is required.");}
  private static string? Optional(string? s)=>string.IsNullOrWhiteSpace(s)?null:s.Trim();

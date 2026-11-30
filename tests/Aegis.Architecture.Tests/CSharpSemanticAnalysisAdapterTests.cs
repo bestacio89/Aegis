@@ -218,11 +218,17 @@ public sealed class CSharpSemanticAnalysisAdapterTests
             }
             """);
 
-        var request = CreateRequest(workspace) with
+        var request = new SemanticAnalysisRequest
         {
+            Language = "C#",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            ModuleName = "Fixture",
+            BuildSystem = "DotNet",
             SourceFiles = [Path.Combine(testRoot, "RegistrationTests.cs")],
             SourceRoots = [testRoot],
-            TestSourceRoots = [testRoot]
+            TestSourceRoots = [testRoot],
+            ClasspathResolutionComplete = true
         };
 
         var run = await _sut.AnalyzeAsync(request);

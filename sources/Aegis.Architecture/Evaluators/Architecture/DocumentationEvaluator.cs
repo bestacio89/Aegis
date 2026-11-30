@@ -1,8 +1,3 @@
-using System.Text.RegularExpressions;
-
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Aegis.Architecture.Diagnostics;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -13,58 +8,66 @@ using Microsoft.Extensions.Logging;
 namespace Aegis.Architecture.Evaluators.Architecture;
 
 /// <summary>
-/// Measures documentation coverage independently for each discovered project.
-/// Evidence retains the source file and declaration line for both documented
-/// and undocumented public declarations. The measurement remains a source
-/// pattern heuristic rather than compiler-backed API analysis.
+/// Measures public API documentation coverage from language-native documentation
+/// association evidence attached to semantic declaration identities.
 /// </summary>
 public sealed class DocumentationEvaluator :
     BaseArchitectureEvaluator,
     IScopedDependency
 {
-    private static readonly RegexOptions SourceRegexOptions =
-        RegexOptions.Compiled
-        | RegexOptions.Multiline
-        | RegexOptions.CultureInvariant;
+    private static readonly HashSet<SemanticDeclarationRole> ApiDeclarationRoles =
+    [
+        SemanticDeclarationRole.Type,
+        SemanticDeclarationRole.Class,
+        SemanticDeclarationRole.Interface,
+        SemanticDeclarationRole.Record,
+        SemanticDeclarationRole.Enum,
+        SemanticDeclarationRole.Annotation,
+        SemanticDeclarationRole.Delegate,
+        SemanticDeclarationRole.Function,
+        SemanticDeclarationRole.Method,
+        SemanticDeclarationRole.Constructor,
+        SemanticDeclarationRole.Event,
+        SemanticDeclarationRole.Field,
+        SemanticDeclarationRole.Property,
+        SemanticDeclarationRole.RecordComponent,
+        SemanticDeclarationRole.Constant,
+        SemanticDeclarationRole.EnumMember,
+        SemanticDeclarationRole.TypeAlias,
+        SemanticDeclarationRole.Extension
+    ];
 
-    private static readonly Regex JavaDeclarationRegex = new(
-        @"^[ \t]*public\b[^\r\n]*",
-        SourceRegexOptions);
+    private static readonly HashSet<SemanticDeclarationRole> AccessibilityContainerRoles =
+    [
+        SemanticDeclarationRole.Type,
+        SemanticDeclarationRole.Class,
+        SemanticDeclarationRole.Interface,
+        SemanticDeclarationRole.Record,
+        SemanticDeclarationRole.Enum,
+        SemanticDeclarationRole.Annotation,
+        SemanticDeclarationRole.Delegate
+    ];
 
-    private static readonly Regex TypeScriptDeclarationRegex = new(
-        @"^[ \t]*(?:(?:export|declare)\s+)*(?:(?:abstract|async|default)\s+)*(?:class|interface|type|function|enum|namespace)\s+\w+|^[ \t]*export\s+(?:declare\s+)?(?:const|let|var)\s+\w+",
-        SourceRegexOptions);
-
-    private static readonly Regex PythonDeclarationRegex = new(
-        @"^[ \t]*(?:async\s+)?(?:def|class)\s+([A-Za-z]\w*)\s*(?:\([^:\r\n]*\))?[^:\r\n]*:",
-        SourceRegexOptions);
-
-    private static readonly HashSet<string> ExcludedDirectoryNames =
+    private static readonly HashSet<string> SupportedLanguageNames =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            "test",
-            "tests",
-            "testing",
-            "generated",
-            "obj",
-            "bin",
-            "node_modules",
-            ".git"
+            "C#",
+            "Java",
+            "Kotlin",
+            "TypeScript",
+            "JavaScript",
+            "Python"
         };
-
-    private static readonly string[] SupportedExtensions =
-    [
-        ".cs", ".java", ".py", ".ts", ".tsx", ".js", ".jsx"
-    ];
 
     public override string Name => "DocumentationEvaluator";
 
     public override string[] SupportedLanguages =>
     [
         "C#",
+        "Java",
+        "Kotlin",
         "TypeScript",
         "JavaScript",
-        "Java",
         "Python"
     ];
 
@@ -75,137 +78,164 @@ public sealed class DocumentationEvaluator :
     {
     }
 
-    protected override async Task<IEnumerable<ArchitectureEvaluatorResult>>
-        EvaluateCoreAsync(
-            string projectPath,
-            CancellationToken token)
+    protected override Task<IEnumerable<ArchitectureEvaluatorResult>> EvaluateCoreAsync(
+        string projectPath,
+        CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 
         if (Context is null)
-            return [];
+            return Task.FromResult<IEnumerable<ArchitectureEvaluatorResult>>([]);
 
-        var files = ResolveSourceFiles(projectPath, SupportedExtensions)
-            .Where(IsEligibleSourceFile)
-            .ToList();
-
-        var scopes = BuildProjectScopes(projectPath, files);
-        var results = new List<ArchitectureEvaluatorResult>();
+        var semanticRuns = Context.SemanticAnalysisRuns ?? [];
+        var symbolIndex = Context.SemanticSymbolIndex
+            ?? SemanticSymbolIndex.Create(semanticRuns);
+        var scopes = BuildProjectScopes(projectPath, semanticRuns);
+        var results = new List<ArchitectureEvaluatorResult>(scopes.Count);
 
         foreach (var scope in scopes)
         {
             token.ThrowIfCancellationRequested();
 
-            var totalDeclarations = 0;
-            var documentedDeclarations = 0;
-            var analyzedFiles = 0;
-            var unreadableFiles = 0;
-            var incompleteFiles = new List<string>();
-            var analysisDiagnostics = new List<string>();
+            var incompleteReasons = new List<string>();
             var languages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var evidence = new List<string>();
+            var knownDeclarations = new Dictionary<SemanticSymbolIdentity, DeclarationDocumentationState>(
+                SemanticSymbolIdentity.Comparer);
 
-            foreach (var file in scope.Files)
+            ValidateScopeRuns(scope, incompleteReasons, languages);
+
+            var scopeRunSet = scope.Runs.ToHashSet();
+            var occurrences = symbolIndex.Occurrences
+                .Where(occurrence => scopeRunSet.Contains(occurrence.Run))
+                .Where(occurrence => PathEquals(
+                    occurrence.OwnerProjectPath,
+                    scope.Path))
+                .ToArray();
+
+            foreach (var occurrence in occurrences)
             {
                 token.ThrowIfCancellationRequested();
 
-                string source;
-
-                try
-                {
-                    source = await File.ReadAllTextAsync(file, token)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                    when (token.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (IOException exception)
-                {
-                    unreadableFiles++;
-                    _logger.LogWarning(
-                        exception,
-                        "Could not read source file {SourceFile} during documentation analysis.",
-                        file);
+                var symbol = occurrence.Symbol;
+                if (symbol.Origin != SemanticSymbolOrigin.Source || symbol.IsTestCode)
                     continue;
-                }
-                catch (UnauthorizedAccessException exception)
+
+                if (!ApiDeclarationRoles.Contains(symbol.DeclarationRole))
                 {
-                    unreadableFiles++;
-                    _logger.LogWarning(
-                        exception,
-                        "Access denied while reading source file {SourceFile} during documentation analysis.",
-                        file);
+                    if (symbol.DeclarationRole == SemanticDeclarationRole.Unknown
+                        && symbol.EffectiveAccessibility is SemanticAccessibility.Public
+                            or SemanticAccessibility.Protected
+                            or SemanticAccessibility.Unknown
+                            or SemanticAccessibility.Restricted)
+                    {
+                        incompleteReasons.Add(
+                            $"Declaration '{symbol.QualifiedName}' has no normalized declaration role.");
+                    }
+
                     continue;
                 }
 
-                token.ThrowIfCancellationRequested();
+                if (symbol.EvidenceResolutionStatus is not (
+                    SemanticEvidenceResolutionStatus.Declared
+                    or SemanticEvidenceResolutionStatus.Resolved))
+                {
+                    incompleteReasons.Add(
+                        $"Declaration '{symbol.QualifiedName}' has {symbol.EvidenceResolutionStatus} identity evidence.");
+                    continue;
+                }
 
-                var language = DetectLanguage(file);
-                if (language == "Unknown")
+                var accessibility = ResolveEffectiveApiAccessibility(occurrence, incompleteReasons);
+                if (accessibility == ApiAccessibility.NotPublic)
+                    continue;
+                if (accessibility == ApiAccessibility.Incomplete)
                     continue;
 
-                languages.Add(language);
-
-                var counts = CountDeclarations(
-                    source,
-                    language,
-                    Path.GetRelativePath(scope.Path, file));
-
-                totalDeclarations += counts.Total;
-                documentedDeclarations += counts.Documented;
-                analyzedFiles++;
-                evidence.AddRange(counts.Evidence);
-
-                if (!counts.IsComplete)
+                if (occurrence.Identity is null)
                 {
-                    incompleteFiles.Add(file);
-                    analysisDiagnostics.AddRange(counts.Diagnostics ?? []);
+                    incompleteReasons.Add(
+                        $"Declaration '{symbol.QualifiedName}' has no canonical project-owned identity.");
+                    continue;
+                }
+
+                var documentation = ResolveDocumentationAssociation(occurrence);
+                if (documentation == DocumentationAssociation.Incomplete)
+                {
+                    incompleteReasons.Add(
+                        $"Documentation association for '{symbol.QualifiedName}' is unavailable or ambiguous.");
+                    continue;
+                }
+
+                if (knownDeclarations.TryGetValue(occurrence.Identity, out var existing))
+                {
+                    knownDeclarations[occurrence.Identity] = existing.Merge(documentation);
+                }
+                else
+                {
+                    knownDeclarations.Add(
+                        occurrence.Identity,
+                        new DeclarationDocumentationState(documentation));
                 }
             }
 
-            if (unreadableFiles > 0 || incompleteFiles.Count > 0)
+            var isComplete = incompleteReasons.Count == 0;
+            if (!isComplete)
             {
                 var status = CreateExecutionStatusFact(
                     scope.Path,
                     "Incomplete",
-                    $"Documentation analysis could not fully analyze {unreadableFiles} unreadable and {incompleteFiles.Count} syntactically incomplete source file(s).");
+                    $"Documentation analysis is incomplete: {string.Join(" ", incompleteReasons.Distinct(StringComparer.Ordinal).Take(12))}");
 
                 ApplyProjectIdentity(status, scope);
                 status.Metadata["AnalysisComplete"] = "false";
-                status.Metadata["UnreadableFiles"] = unreadableFiles.ToString();
-                status.Metadata["IncompleteFiles"] = incompleteFiles.Count.ToString();
-                status.Metadata["FilesAnalyzed"] = analyzedFiles.ToString();
-                status.Metadata["AnalysisDiagnosticCount"] = analysisDiagnostics.Count.ToString();
-                status.Metadata["AnalysisDiagnostics"] = string.Join(
-                    Environment.NewLine,
-                    analysisDiagnostics.Take(20));
+                status.Metadata["AnalysisStatus"] = "Incomplete";
+                status.Metadata["MeasurementMethod"] = "LanguageNativeDocumentationEvidence";
+                status.Metadata["FilesAnalyzed"] = scope.Runs.Sum(run => run.AnalyzedFileCount).ToString();
+                status.Metadata["DocumentationDiscoveredFileCount"] =
+                    scope.Runs.Sum(run => run.AnalyzedFileCount).ToString();
+                status.Metadata["KnownPublicDeclarations"] = knownDeclarations.Count.ToString();
+                status.Metadata["IncompleteEvidenceCount"] = incompleteReasons
+                    .Distinct(StringComparer.Ordinal)
+                    .Count()
+                    .ToString();
+                status.Metadata["Languages"] = languages.Count == 0
+                    ? "Unknown"
+                    : string.Join(", ", languages.OrderBy(language => language, StringComparer.OrdinalIgnoreCase));
                 results.Add(status);
                 continue;
             }
 
-            if (totalDeclarations == 0)
+            if (knownDeclarations.Count == 0)
             {
                 var status = CreateExecutionStatusFact(
                     scope.Path,
                     "NoApplicableDeclarations",
-                    "No eligible public declarations were discovered in this project scope.");
+                    "A complete language-native documentation scan found no eligible public declarations.");
 
                 ApplyProjectIdentity(status, scope);
                 status.Metadata["AnalysisComplete"] = "true";
-                status.Metadata["FilesAnalyzed"] = analyzedFiles.ToString();
+                status.Metadata["AnalysisStatus"] = "Completed";
+                status.Metadata["MeasurementMethod"] = "LanguageNativeDocumentationEvidence";
+                status.Metadata["FilesAnalyzed"] = scope.Runs.Sum(run => run.AnalyzedFileCount).ToString();
+                status.Metadata["DocumentationDiscoveredFileCount"] =
+                    scope.Runs.Sum(run => run.AnalyzedFileCount).ToString();
+                status.Metadata["Languages"] = languages.Count == 0
+                    ? "Unknown"
+                    : string.Join(", ", languages.OrderBy(language => language, StringComparer.OrdinalIgnoreCase));
                 results.Add(status);
                 continue;
             }
 
+            var documentedDeclarations = knownDeclarations.Values.Count(
+                state => state.Association == DocumentationAssociation.Documented);
+            var totalDeclarations = knownDeclarations.Count;
             var coverage = documentedDeclarations * 100.0 / totalDeclarations;
+            var evidence = BuildEvidence(knownDeclarations, scope.Path);
             var summary = CreateProjectSummary(
                 scope,
                 coverage,
                 totalDeclarations,
                 documentedDeclarations,
-                analyzedFiles,
+                scope.Runs.Sum(run => run.AnalyzedFileCount),
                 evidence,
                 languages);
 
@@ -216,82 +246,227 @@ public sealed class DocumentationEvaluator :
                 DiagnosticLevel.Info,
                 $"Documentation analysis completed for {scope.Name}. " +
                 $"Coverage={coverage:0.0}%; documented={documentedDeclarations}; " +
-                $"declarations={totalDeclarations}; files={analyzedFiles}.");
+                $"declarations={totalDeclarations}; files={scope.Runs.Sum(run => run.AnalyzedFileCount)}.");
         }
 
-        return results;
+        return Task.FromResult<IEnumerable<ArchitectureEvaluatorResult>>(results);
     }
 
     private IReadOnlyList<DocumentationProjectScope> BuildProjectScopes(
         string projectPath,
-        IReadOnlyCollection<string> files)
+        IReadOnlyCollection<SemanticAnalysisRun> semanticRuns)
     {
-        if (Context is null || Context.Modules.Count == 0)
-        {
-            return files.Count == 0
-                ? []
-                : [new DocumentationProjectScope(
-                    Context?.ProjectName ?? Path.GetFileName(projectPath),
-                    Path.GetFullPath(projectPath),
-                    "Unknown",
-                    Context?.Framework,
-                    files.ToArray())];
-        }
-
-        var allModules = Context.Modules
-            .Where(module => !string.IsNullOrWhiteSpace(module.Path))
+        var modules = Context!.Modules
+            .Where(module => !string.IsNullOrWhiteSpace(module.Path)
+                && !module.IsTestProject
+                && !string.Equals(module.ProjectKind, "Test", StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(module => NormalizePath(module.Path).Length)
             .ToArray();
 
-        var modules = allModules
-            .Where(module => !module.IsTestProject
-                && !string.Equals(
-                    module.ProjectKind,
-                    "Test",
-                    StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-
-        var scopes = new List<DocumentationProjectScope>();
-
-        foreach (var module in modules)
+        if (modules.Length == 0)
         {
-            var ownedFiles = files
-                .Where(file => IsSameOrDescendantPath(file, module.Path))
-                .Where(file =>
-                {
-                    var owner = allModules.FirstOrDefault(candidate =>
-                        IsSameOrDescendantPath(file, candidate.Path));
-                    return ReferenceEquals(owner, module);
-                })
+            var runs = semanticRuns
+                .Where(run => IsSameOrDescendantPath(run.ProjectPath, projectPath))
+                .ToArray();
+            var expectedLanguages = Context.Modules
+                .Where(module => !module.IsTestProject)
+                .SelectMany(module => module.Languages)
+                .Concat([Context.Language])
+                .Where(IsSupportedLanguage)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            if (ownedFiles.Length == 0)
-                continue;
-
-            scopes.Add(new DocumentationProjectScope(
-                module.Name,
-                module.Path,
-                module.ProjectKind,
-                module.Framework,
-                ownedFiles));
+            return
+            [
+                new DocumentationProjectScope(
+                    Context.ProjectName,
+                    Path.GetFullPath(projectPath),
+                    "Unknown",
+                    Context.Framework,
+                    runs,
+                    expectedLanguages)
+            ];
         }
 
-        var unownedFiles = files
-            .Where(file => !allModules.Any(module =>
-                IsSameOrDescendantPath(file, module.Path)))
-            .ToArray();
+        var assignedRuns = modules.ToDictionary(
+            module => module,
+            _ => new List<SemanticAnalysisRun>());
 
-        if (unownedFiles.Length > 0)
+        var unownedRuns = new List<SemanticAnalysisRun>();
+        foreach (var run in semanticRuns)
+        {
+            var owner = modules.FirstOrDefault(module =>
+                IsSameOrDescendantPath(run.ProjectPath, module.Path));
+            if (owner is null)
+                unownedRuns.Add(run);
+            else
+                assignedRuns[owner].Add(run);
+        }
+
+        var scopes = modules.Select(module =>
+        {
+            var runs = assignedRuns[module].ToArray();
+            var expectedLanguages = module.Languages
+                .Where(IsSupportedLanguage)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return new DocumentationProjectScope(
+                module.Name,
+                Path.GetFullPath(module.Path),
+                module.ProjectKind,
+                module.Framework,
+                runs,
+                expectedLanguages);
+        }).ToList();
+
+        if (unownedRuns.Count > 0)
         {
             scopes.Add(new DocumentationProjectScope(
                 Context.ProjectName,
                 Path.GetFullPath(Context.RootPath),
                 "Unknown",
                 Context.Framework,
-                unownedFiles));
+                unownedRuns.ToArray(),
+                unownedRuns.Select(run => run.Language)
+                    .Where(IsSupportedLanguage)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray()));
         }
 
         return scopes;
+    }
+
+    private static void ValidateScopeRuns(
+        DocumentationProjectScope scope,
+        ICollection<string> incompleteReasons,
+        ISet<string> languages)
+    {
+        foreach (var language in scope.ExpectedLanguages)
+        {
+            if (!scope.Runs.Any(run => run.Language.Equals(language, StringComparison.OrdinalIgnoreCase)))
+                incompleteReasons.Add($"No semantic analysis run was recorded for {language}.");
+        }
+
+        if (scope.Runs.Count == 0)
+            incompleteReasons.Add("No semantic analysis runs were recorded for this project scope.");
+
+        foreach (var run in scope.Runs)
+        {
+            languages.Add(run.Language);
+
+            if (run.Status != SemanticAnalysisStatus.Completed)
+            {
+                incompleteReasons.Add(
+                    $"{run.Language} semantic analysis ended with status {run.Status}.");
+            }
+
+            if (!run.Capabilities.Contains("documentation-evidence", StringComparer.OrdinalIgnoreCase))
+            {
+                incompleteReasons.Add(
+                    $"{run.Language} provider did not produce documentation association evidence.");
+            }
+
+            if (run.Diagnostics.Any(diagnostic => diagnostic.AffectsCoverage))
+            {
+                incompleteReasons.Add(
+                    $"{run.Language} semantic analysis reported coverage-affecting diagnostics.");
+            }
+        }
+    }
+
+    private static ApiAccessibility ResolveEffectiveApiAccessibility(
+        SemanticSymbolOccurrence occurrence,
+        ICollection<string> incompleteReasons)
+    {
+        var symbol = occurrence.Symbol;
+        var direct = ClassifyAccessibility(symbol.EffectiveAccessibility);
+        if (direct != ApiAccessibility.Public)
+            return direct;
+
+        if (string.IsNullOrWhiteSpace(symbol.ContainingSymbolId))
+            return ApiAccessibility.Public;
+
+        var containing = occurrence.Run.Symbols.FirstOrDefault(candidate =>
+            string.Equals(candidate.Id, symbol.ContainingSymbolId, StringComparison.Ordinal));
+        if (containing is null)
+        {
+            incompleteReasons.Add(
+                $"Containing declaration for '{symbol.QualifiedName}' is absent from its semantic run.");
+            return ApiAccessibility.Incomplete;
+        }
+
+        if (!AccessibilityContainerRoles.Contains(containing.DeclarationRole))
+            return ApiAccessibility.Public;
+
+        return ClassifyAccessibility(containing.EffectiveAccessibility) switch
+        {
+            ApiAccessibility.Public => ApiAccessibility.Public,
+            ApiAccessibility.NotPublic => ApiAccessibility.NotPublic,
+            _ => AddIncompleteAccessibility(symbol, incompleteReasons)
+        };
+    }
+
+    private static ApiAccessibility AddIncompleteAccessibility(
+        SemanticSymbol symbol,
+        ICollection<string> incompleteReasons)
+    {
+        incompleteReasons.Add(
+            $"Containing declaration for '{symbol.QualifiedName}' has unknown or restricted accessibility.");
+        return ApiAccessibility.Incomplete;
+    }
+
+    private static ApiAccessibility ClassifyAccessibility(SemanticAccessibility accessibility) =>
+        accessibility switch
+        {
+            SemanticAccessibility.Public or SemanticAccessibility.Protected => ApiAccessibility.Public,
+            SemanticAccessibility.Private
+                or SemanticAccessibility.Internal
+                or SemanticAccessibility.Package
+                or SemanticAccessibility.Module
+                or SemanticAccessibility.File => ApiAccessibility.NotPublic,
+            SemanticAccessibility.NotApplicable => ApiAccessibility.NotPublic,
+            _ => ApiAccessibility.Incomplete
+        };
+
+    private static DocumentationAssociation ResolveDocumentationAssociation(
+        SemanticSymbolOccurrence occurrence)
+    {
+        var evidence = occurrence.Run.DocumentationEvidence
+            .Where(item => string.Equals(item.SymbolId, occurrence.Symbol.Id, StringComparison.Ordinal))
+            .ToArray();
+
+        if (evidence.Length == 0)
+            return DocumentationAssociation.Incomplete;
+
+        if (evidence.Any(item => item.AssociationStatus is
+                SemanticDocumentationAssociationStatus.Unavailable
+                or SemanticDocumentationAssociationStatus.Ambiguous))
+            return DocumentationAssociation.Incomplete;
+
+        return evidence.Any(item =>
+                item.AssociationStatus == SemanticDocumentationAssociationStatus.Documented)
+            ? DocumentationAssociation.Documented
+            : evidence.All(item =>
+                item.AssociationStatus == SemanticDocumentationAssociationStatus.Undocumented)
+                ? DocumentationAssociation.Undocumented
+                : DocumentationAssociation.Incomplete;
+    }
+
+    private static IReadOnlyCollection<string> BuildEvidence(
+        IReadOnlyDictionary<SemanticSymbolIdentity, DeclarationDocumentationState> declarations,
+        string scopePath)
+    {
+        return declarations
+            .OrderBy(pair => pair.Key.Language, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(pair => pair.Key.SymbolId, StringComparer.Ordinal)
+            .Select(pair =>
+            {
+                var state = pair.Value.Association == DocumentationAssociation.Documented
+                    ? "documented"
+                    : "missing documentation";
+                return $"{pair.Key.Language}: {pair.Value.QualifiedName} — {state}";
+            })
+            .ToArray();
     }
 
     private ArchitectureEvaluatorResult CreateProjectSummary(
@@ -303,11 +478,8 @@ public sealed class DocumentationEvaluator :
         IReadOnlyCollection<string> evidence,
         IReadOnlyCollection<string> languages)
     {
-        var evidenceItems = evidence
-            .Take(100)
-            .ToArray();
-
-        var result = new ArchitectureEvaluatorResult(Name, scope.Name)
+        var evidenceItems = evidence.Take(100).ToArray();
+        return new ArchitectureEvaluatorResult(Name, scope.Name)
         {
             ProjectName = scope.Name,
             Category = nameof(ArchitectureRuleCategory.Architecture),
@@ -319,7 +491,7 @@ public sealed class DocumentationEvaluator :
                 ["DocumentedDeclarations"] = documentedDeclarations,
                 ["MissingDocumentation"] = totalDeclarations - documentedDeclarations,
                 ["DocumentationAnalysisFileCount"] = analyzedFiles,
-                ["DocumentationDiscoveredFileCount"] = scope.Files.Count
+                ["DocumentationDiscoveredFileCount"] = analyzedFiles
             },
             Evidence = string.Join(Environment.NewLine, evidenceItems),
             Metadata = new Dictionary<string, string>
@@ -333,20 +505,16 @@ public sealed class DocumentationEvaluator :
                     ? languages.Single()
                     : languages.Count == 0 ? "Unknown" : "Multi-Language",
                 ["Framework"] = scope.Framework ?? "Unknown",
-                ["MeasurementMethod"] = "LanguageSpecificSourceHeuristics",
+                ["MeasurementMethod"] = "LanguageNativeDocumentationEvidence",
                 ["CoverageUnit"] = "Percent",
                 ["AnalysisStatus"] = "Completed",
                 ["AnalysisComplete"] = "true",
-                ["Evidence.DocumentationCoverage"] =
-                    string.Join(Environment.NewLine, evidenceItems),
+                ["Evidence.DocumentationCoverage"] = string.Join(Environment.NewLine, evidenceItems),
                 ["EvidenceSummary.DocumentationCoverage"] =
-                    $"{documentedDeclarations} of {totalDeclarations} public declarations have recognized documentation.",
-                ["EvidenceTruncated"] =
-                    (evidence.Count > evidenceItems.Length).ToString()
+                    $"{documentedDeclarations} of {totalDeclarations} public declarations have associated documentation.",
+                ["EvidenceTruncated"] = (evidence.Count > evidenceItems.Length).ToString()
             }
         };
-
-        return result;
     }
 
     private static void ApplyProjectIdentity(
@@ -359,368 +527,102 @@ public sealed class DocumentationEvaluator :
         result.Metadata["ProjectPath"] = scope.Path;
         result.Metadata["ProjectKind"] = scope.ProjectKind;
         result.Metadata["Framework"] = scope.Framework ?? "Unknown";
-        result.Metadata["EvaluationScope"] = ProjectScope;
+        result.Metadata[EvaluationScopeMetadataKey] = ProjectScope;
     }
 
-    private static DeclarationCounts CountDeclarations(
-        string content,
-        string language,
-        string relativePath)
+    private static bool IsSupportedLanguage(string language) =>
+        !string.IsNullOrWhiteSpace(language)
+        && SupportedLanguageNames.Contains(language);
+
+    private static bool PathEquals(string? left, string? right)
     {
-        return language switch
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            return false;
+
+        try
         {
-            "C#" => CountCSharpDeclarations(content, relativePath),
-
-            "Java" => CountCommentDocumentedDeclarations(
-                content,
-                relativePath,
-                JavaDeclarationRegex,
-                null),
-
-            "TypeScript" or "JavaScript" =>
-                CountCommentDocumentedDeclarations(
-                    content,
-                    relativePath,
-                    TypeScriptDeclarationRegex,
-                    null),
-
-            "Python" => CountPythonDeclarations(content, relativePath),
-
-            _ => new DeclarationCounts(0, 0, [])
-        };
-    }
-
-    private static DeclarationCounts CountCSharpDeclarations(
-        string content,
-        string relativePath)
-    {
-        var syntaxTree = CSharpSyntaxTree.ParseText(
-            content,
-            new CSharpParseOptions(LanguageVersion.Preview));
-        var root = syntaxTree.GetRoot();
-
-        var declarations = root.DescendantNodes()
-            .Where(node =>
-                node is EnumMemberDeclarationSyntax
-                || node is MemberDeclarationSyntax member
-                    && IsPublicCSharpDeclaration(member))
-            .ToArray();
-
-        var documented = 0;
-        var evidence = new List<string>(declarations.Length);
-
-        foreach (var declaration in declarations)
-        {
-            // XML documentation preceding an attribute list is attached
-            // to the attribute list rather than the declaration node itself.
-            // Include only the declaration's own leading trivia and its direct
-            // attribute-list trivia; descendant trivia would incorrectly let
-            // nested member documentation document the containing type.
-            var leadingTrivia = declaration.GetLeadingTrivia()
-                .Concat(declaration.ChildNodes()
-                    .OfType<AttributeListSyntax>()
-                    .SelectMany(attributeList => attributeList.GetLeadingTrivia()));
-
-            var isDocumented = leadingTrivia.Any(trivia =>
-                trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia)
-                || trivia.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia));
-
-            if (isDocumented)
-                documented++;
-
-            var identifier = GetCSharpDeclarationIdentifier(declaration);
-            var evidencePosition = identifier.RawKind == 0
-                ? declaration.SpanStart
-                : identifier.SpanStart;
-            var declarationName = identifier.RawKind == 0
-                ? declaration.Kind().ToString()
-                : identifier.ValueText;
-
-            evidence.Add(FormatDeclarationEvidence(
-                content,
-                relativePath,
-                evidencePosition,
-                isDocumented,
-                declarationName));
+            return PathComparer.Equals(NormalizePath(left), NormalizePath(right));
         }
-
-        var diagnostics = syntaxTree.GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .Take(20)
-            .Select(diagnostic =>
-            {
-                var line = diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1;
-                return $"Line {line}: {diagnostic.GetMessage()}";
-            })
-            .ToArray();
-
-        return new DeclarationCounts(
-            declarations.Length,
-            documented,
-            evidence,
-            diagnostics.Length == 0,
-            diagnostics);
-    }
-
-    private static SyntaxToken GetCSharpDeclarationIdentifier(SyntaxNode declaration)
-    {
-        return declaration switch
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            BaseTypeDeclarationSyntax type => type.Identifier,
-            DelegateDeclarationSyntax @delegate => @delegate.Identifier,
-            MethodDeclarationSyntax method => method.Identifier,
-            PropertyDeclarationSyntax property => property.Identifier,
-            IndexerDeclarationSyntax indexer => indexer.ThisKeyword,
-            EventDeclarationSyntax @event => @event.Identifier,
-            EventFieldDeclarationSyntax eventField =>
-                eventField.Declaration.Variables.FirstOrDefault()?.Identifier ?? default,
-            FieldDeclarationSyntax field =>
-                field.Declaration.Variables.FirstOrDefault()?.Identifier ?? default,
-            ConstructorDeclarationSyntax constructor => constructor.Identifier,
-            DestructorDeclarationSyntax destructor => destructor.Identifier,
-            OperatorDeclarationSyntax @operator => @operator.OperatorToken,
-            ConversionOperatorDeclarationSyntax conversion =>
-                conversion.ImplicitOrExplicitKeyword,
-            EnumMemberDeclarationSyntax enumMember => enumMember.Identifier,
-            _ => default
-        };
-    }
-
-    private static bool IsPublicCSharpDeclaration(
-        MemberDeclarationSyntax declaration)
-    {
-        if (declaration is BaseTypeDeclarationSyntax
-            or DelegateDeclarationSyntax)
-        {
-            return HasPublicModifier(declaration);
+            return false;
         }
+    }
 
-        if (HasPublicModifier(declaration))
+    private static bool IsSameOrDescendantPath(string candidate, string parent)
+    {
+        if (!TryNormalizePath(candidate, out var normalizedCandidate)
+            || !TryNormalizePath(parent, out var normalizedParent))
+            return false;
+
+        return PathComparer.Equals(normalizedCandidate, normalizedParent)
+            || normalizedCandidate.StartsWith(
+                normalizedParent + Path.DirectorySeparatorChar,
+                PathComparer == StringComparer.OrdinalIgnoreCase
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal);
+    }
+
+    private static bool TryNormalizePath(string? path, out string normalizedPath)
+    {
+        normalizedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        try
+        {
+            normalizedPath = NormalizePath(path);
             return true;
-
-        // Interface members are public by default unless explicitly private,
-        // protected or internal. Explicit access modifiers take precedence.
-        return declaration.Parent is InterfaceDeclarationSyntax
-            && !HasNonPublicModifier(declaration);
-    }
-
-    private static bool HasPublicModifier(MemberDeclarationSyntax declaration) =>
-        declaration.ChildTokens().Any(token =>
-            token.IsKind(SyntaxKind.PublicKeyword));
-
-    private static bool HasNonPublicModifier(MemberDeclarationSyntax declaration) =>
-        declaration.ChildTokens().Any(token =>
-            token.IsKind(SyntaxKind.PrivateKeyword)
-            || token.IsKind(SyntaxKind.ProtectedKeyword)
-            || token.IsKind(SyntaxKind.InternalKeyword));
-
-    private static DeclarationCounts CountCommentDocumentedDeclarations(
-        string content,
-        string relativePath,
-        Regex declarationRegex,
-        Regex? documentationRegex)
-    {
-        var declarations = declarationRegex.Matches(content);
-        var documentedCount = 0;
-        var evidence = new List<string>();
-
-        foreach (Match declaration in declarations)
-        {
-            var isDocumented = HasPrecedingDocumentation(
-                content,
-                declaration.Index,
-                documentationRegex);
-
-            if (isDocumented)
-                documentedCount++;
-
-            evidence.Add(FormatDeclarationEvidence(
-                content,
-                relativePath,
-                declaration.Index,
-                isDocumented));
         }
-
-        return new DeclarationCounts(
-            declarations.Count,
-            documentedCount,
-            evidence);
-    }
-
-    private static bool HasPrecedingDocumentation(
-        string content,
-        int declarationIndex,
-        Regex? documentationRegex)
-    {
-        var prefix = content[..declarationIndex].TrimEnd();
-        if (prefix.Length == 0)
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
             return false;
-
-        if (documentationRegex is not null)
-        {
-            var lastLineStart = prefix.LastIndexOf('\n');
-            var lastLine = prefix[(lastLineStart + 1)..];
-            return documentationRegex.IsMatch(lastLine);
         }
-
-        var lastClose = prefix.LastIndexOf("*/", StringComparison.Ordinal);
-        if (lastClose < 0)
-            return false;
-
-        var lastOpen = prefix.LastIndexOf(
-            "/**",
-            lastClose,
-            StringComparison.Ordinal);
-
-        return lastOpen >= 0
-            && string.IsNullOrWhiteSpace(prefix[(lastClose + 2)..]);
     }
 
-    private static DeclarationCounts CountPythonDeclarations(
-        string content,
-        string relativePath)
-    {
-        var declarations = PythonDeclarationRegex.Matches(content)
-            .Cast<Match>()
-            .Where(declaration =>
-                !declaration.Groups[1].Value.StartsWith(
-                    "_",
-                    StringComparison.Ordinal))
-            .ToArray();
+    private static string NormalizePath(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-        var documentedCount = 0;
-        var evidence = new List<string>();
-
-        foreach (var declaration in declarations)
-        {
-            var isDocumented = HasPythonDocstring(content, declaration);
-            if (isDocumented)
-                documentedCount++;
-
-            evidence.Add(FormatDeclarationEvidence(
-                content,
-                relativePath,
-                declaration.Index,
-                isDocumented));
-        }
-
-        return new DeclarationCounts(
-            declarations.Length,
-            documentedCount,
-            evidence);
-    }
-
-    private static string FormatDeclarationEvidence(
-        string content,
-        string relativePath,
-        int declarationIndex,
-        bool documented,
-        string? declarationName = null)
-    {
-        var lineNumber = GetLineNumber(content, declarationIndex);
-        var line = GetSourceLine(content, declarationIndex);
-        var name = string.IsNullOrWhiteSpace(declarationName)
-            ? string.Empty
-            : $" {declarationName}:";
-
-        return $"{relativePath}:{lineNumber}: " +
-            $"{(documented ? "documented" : "missing documentation")}{name} {line}";
-    }
-
-    private static int GetLineNumber(string content, int position)
-    {
-        var lineNumber = 1;
-        for (var index = 0; index < position; index++)
-        {
-            if (content[index] == '\n')
-                lineNumber++;
-        }
-
-        return lineNumber;
-    }
-
-    private static string GetSourceLine(string content, int position)
-    {
-        var start = content.LastIndexOf('\n', Math.Max(0, position - 1)) + 1;
-        var end = content.IndexOf('\n', position);
-        if (end < 0)
-            end = content.Length;
-
-        return content[start..end].Trim();
-    }
-
-    private static bool HasPythonDocstring(
-        string content,
-        Match declaration)
-    {
-        var bodyStart = declaration.Index + declaration.Length;
-        if (bodyStart >= content.Length)
-            return false;
-
-        foreach (var rawLine in content[bodyStart..].Split('\n').Take(8))
-        {
-            var line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith('#'))
-                continue;
-
-            return line.StartsWith("\"\"\"", StringComparison.Ordinal)
-                || line.StartsWith("'''", StringComparison.Ordinal);
-        }
-
-        return false;
-    }
-
-    private static string NormalizePath(string path)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return Path.GetFullPath(path);
-    }
-
-    private static string DetectLanguage(string file)
-    {
-        return Path.GetExtension(file).ToLowerInvariant() switch
-        {
-            ".cs" => "C#",
-            ".java" => "Java",
-            ".py" => "Python",
-            ".ts" or ".tsx" => "TypeScript",
-            ".js" or ".jsx" => "JavaScript",
-            _ => "Unknown"
-        };
-    }
-
-    private static bool IsEligibleSourceFile(string file)
-    {
-        var normalized = file.Replace(
-            Path.AltDirectorySeparatorChar,
-            Path.DirectorySeparatorChar);
-
-        var parts = normalized.Split(
-            Path.DirectorySeparatorChar,
-            StringSplitOptions.RemoveEmptyEntries);
-
-        if (parts.Any(ExcludedDirectoryNames.Contains))
-            return false;
-
-        var filename = Path.GetFileName(file);
-
-        return !filename.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
-            && !filename.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && !filename.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase)
-            && !filename.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase);
-    }
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private sealed record DocumentationProjectScope(
         string Name,
         string Path,
         string ProjectKind,
         string? Framework,
-        IReadOnlyCollection<string> Files);
+        IReadOnlyList<SemanticAnalysisRun> Runs,
+        IReadOnlyCollection<string> ExpectedLanguages);
 
-    private sealed record DeclarationCounts(
-        int Total,
-        int Documented,
-        IReadOnlyCollection<string> Evidence,
-        bool IsComplete = true,
-        IReadOnlyCollection<string>? Diagnostics = null);
+    private enum ApiAccessibility
+    {
+        Public,
+        NotPublic,
+        Incomplete
+    }
+
+    private enum DocumentationAssociation
+    {
+        Documented,
+        Undocumented,
+        Incomplete
+    }
+
+    private sealed record DeclarationDocumentationState(
+        DocumentationAssociation Association,
+        string QualifiedName = "")
+    {
+        public DeclarationDocumentationState Merge(DocumentationAssociation association) =>
+            new(
+                Association == DocumentationAssociation.Documented
+                    || association == DocumentationAssociation.Documented
+                        ? DocumentationAssociation.Documented
+                        : Association == DocumentationAssociation.Incomplete
+                            || association == DocumentationAssociation.Incomplete
+                                ? DocumentationAssociation.Incomplete
+                                : DocumentationAssociation.Undocumented,
+                QualifiedName);
+    }
 }

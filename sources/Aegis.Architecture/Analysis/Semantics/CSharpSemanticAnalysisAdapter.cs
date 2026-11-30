@@ -17,7 +17,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 {
     private static readonly IReadOnlyCollection<string> Capabilities =
-        Array.AsReadOnly(new[] { "symbols", "relationships", "compiler-diagnostics" });
+        Array.AsReadOnly(new[] { "symbols", "relationships", "compiler-diagnostics", "documentation-evidence" });
 
     public string AdapterId => "roslyn-csharp";
 

@@ -1,6 +1,5 @@
 package org.aegis.worker
 
-import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
@@ -19,7 +18,6 @@ import java.nio.file.Path
  * The parser environment is owned by one semantic worker invocation and is
  * disposed after the module result has been serialized.
  */
-@OptIn(CoreEnvironmentDeprecation::class, CompilerConfiguration.Internals::class)
 internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
     private val disposable = Disposer.newDisposable()
     private val environment = KotlinCoreEnvironment.createForProduction(

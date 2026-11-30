@@ -72,7 +72,7 @@ class KotlinSemanticCollector(
 
     fun collect(module: IrModuleFragment) {
         module.files.forEach { file ->
-            if (!documentationSyntaxAdapter.prepare(file.fileEntry.name)) {
+            if (!isGenerated(file) && !documentationSyntaxAdapter.prepare(file.fileEntry.name)) {
                 diagnostics.add(JsonObject().apply {
                     addProperty("code", "KotlinDocumentationSyntaxUnavailable")
                     addProperty("component", "KotlinDocumentationSyntaxAdapter")

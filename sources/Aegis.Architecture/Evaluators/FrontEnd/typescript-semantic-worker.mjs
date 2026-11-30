@@ -459,6 +459,10 @@ function declarationSymbol(node) {
     return checker.getSymbolAtLocation(node) ?? null;
 }
 function documentationOwner(declaration) {
+    if (ts.isVariableDeclaration(declaration)
+        && ts.isVariableDeclarationList(declaration.parent)
+        && ts.isVariableStatement(declaration.parent.parent))
+        return declaration.parent.parent;
     if (ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration) || ts.isClassExpression(declaration)) {
         const parent = declaration.parent;
         if (ts.isVariableDeclaration(parent) && ts.isVariableDeclarationList(parent.parent)

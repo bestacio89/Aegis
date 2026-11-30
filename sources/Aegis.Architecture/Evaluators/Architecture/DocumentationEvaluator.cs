@@ -34,7 +34,8 @@ public sealed class DocumentationEvaluator :
         SemanticDeclarationRole.Constant,
         SemanticDeclarationRole.EnumMember,
         SemanticDeclarationRole.TypeAlias,
-        SemanticDeclarationRole.Extension
+        SemanticDeclarationRole.Extension,
+        SemanticDeclarationRole.Other
     ];
 
     private static readonly HashSet<SemanticDeclarationRole> AccessibilityContainerRoles =

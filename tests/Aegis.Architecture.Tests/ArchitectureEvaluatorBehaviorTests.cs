@@ -376,6 +376,8 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             public sealed class LibraryTests
             {
                 public void Given_InventoryIsAvailable_When_OrderIsCreated_Then_ReturnsCreatedOrder() { }
+                public void Create_Order() { }
+                public void Run_When_Ready() { }
             }
             """);
         project.Write("back/Library/Library.csproj", """
@@ -400,7 +402,13 @@ public sealed class ArchitectureEvaluatorBehaviorTests
                     SemanticDeclarationRole.Class, SemanticAccessibility.Public),
                 CreateNamingSymbol("test-method", "Given_InventoryIsAvailable_When_OrderIsCreated_Then_ReturnsCreatedOrder",
                     Path.Combine(testProjectPath, "LibraryTests.cs"), SemanticDeclarationRole.Method,
-                    SemanticAccessibility.Public, isTestMethod: true)
+                    SemanticAccessibility.Public, isTestMethod: true),
+                CreateNamingSymbol("unannotated-test-project-method", "Create_Order",
+                    Path.Combine(testProjectPath, "LibraryTests.cs"), SemanticDeclarationRole.Method,
+                    SemanticAccessibility.Public),
+                CreateNamingSymbolWithAnnotation("noncanonical-test-annotation", "Run_When_Ready",
+                    Path.Combine(testProjectPath, "LibraryTests.cs"), SemanticDeclarationRole.Method,
+                    SemanticAccessibility.Public, "custom.testing.marker", "true")
             ]));
         context.SemanticAnalysisRuns.Add(CreateNamingRun(
             productionProjectPath,
@@ -420,8 +428,10 @@ public sealed class ArchitectureEvaluatorBehaviorTests
         var productionResult = Assert.Single(results, result =>
             result.Target.Contains("LibraryService.cs", StringComparison.OrdinalIgnoreCase));
 
-        Assert.Equal(100, testResult.Metrics["MethodNamingCompliance"]);
+        Assert.Equal(100.0 / 3.0, testResult.Metrics["MethodNamingCompliance"], 2);
         Assert.Equal(0, productionResult.Metrics["MethodNamingCompliance"]);
+        Assert.Contains("Create_Order", testResult.Metadata["Evidence.MethodNamingCompliance"]);
+        Assert.Contains("Run_When_Ready", testResult.Metadata["Evidence.MethodNamingCompliance"]);
         Assert.Contains("Create_Order", productionResult.Metadata["Evidence.MethodNamingCompliance"]);
     }
 
@@ -1074,6 +1084,34 @@ public sealed class ArchitectureEvaluatorBehaviorTests
         ProjectPath = projectPath,
         Status = SemanticAnalysisStatus.Completed,
         Symbols = symbols.ToList()
+    };
+
+    private static SemanticSymbol CreateNamingSymbolWithAnnotation(
+        string id,
+        string name,
+        string filePath,
+        SemanticDeclarationRole role,
+        SemanticAccessibility accessibility,
+        string annotationKey,
+        string annotationValue) => new()
+    {
+        Id = id,
+        Name = name,
+        QualifiedName = name,
+        Language = "C#",
+        ProjectPath = Path.GetDirectoryName(filePath)!,
+        FilePath = filePath,
+        StartLine = 1,
+        StartColumn = 1,
+        Origin = SemanticSymbolOrigin.Source,
+        DeclarationRole = role,
+        EffectiveAccessibility = accessibility,
+        EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
+        IsPublic = accessibility == SemanticAccessibility.Public,
+        SemanticAnnotations = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [annotationKey] = annotationValue
+        }
     };
 
     private static SemanticSymbol CreateNamingSymbol(

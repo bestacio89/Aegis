@@ -54,6 +54,20 @@ public sealed class NamingConventionResolver
             }
                 => new JavaNamingConventionPolicy(),
 
+            {
+                Language: "Kotlin"
+            }
+                => new KotlinNamingConventionPolicy(),
+
+            {
+                Language: "JavaScript"
+            }
+                => new JavaScriptNamingConventionPolicy(),
+
+            {
+                Language: "TypeScript"
+            }
+                => new TypeScriptNamingConventionPolicy(),
 
             {
                 Language: "Python"

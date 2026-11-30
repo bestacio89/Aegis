@@ -486,9 +486,8 @@ public sealed class DocumentationEvaluator :
             if (containing.DeclarationRole is SemanticDeclarationRole.Namespace
                 or SemanticDeclarationRole.Package)
             {
-                return direct == ApiAccessibility.Public
-                    ? ApiAccessibility.Public
-                    : AddIncompleteAccessibility(symbol, incompleteReasons);
+                containingSymbolId = containing.ContainingSymbolId;
+                continue;
             }
 
             if (containing.DeclarationRole == SemanticDeclarationRole.Module)

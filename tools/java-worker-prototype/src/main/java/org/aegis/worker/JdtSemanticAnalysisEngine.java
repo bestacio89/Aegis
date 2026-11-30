@@ -166,6 +166,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
         result.addProperty("analyzedFileCount", 0);
         result.addProperty("skippedFileCount", skipped);
         result.add("symbols", new JsonArray());
+        result.add("documentationEvidence", new JsonArray());
         result.add("relationships", new JsonArray());
         result.add("serverApiEndpoints", new JsonArray());
         result.add("apiClientRequests", new JsonArray());
@@ -263,6 +264,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
         private final Map<String, JsonObject> symbols = new LinkedHashMap<>();
         private final Map<String, JsonObject> relationships = new LinkedHashMap<>();
         private final JsonArray diagnostics = new JsonArray();
+        private final JsonArray documentationEvidence = new JsonArray();
         private final JsonArray serverApiEndpoints = new JsonArray();
         private final JsonArray apiClientRequests = new JsonArray();
         private final JsonArray messageIntegrations = new JsonArray();
@@ -1244,7 +1246,9 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                                boolean fromSource, Path file, ASTNode node, boolean test, boolean generated,
                                int declarationRole, int effectiveAccessibility, int mutability,
                                int evidenceResolutionStatus, String declarationKind, JsonArray modifiers) {
-            if (id == null || id.isBlank() || symbols.containsKey(id)) return;
+            if (id == null || id.isBlank()) return;
+            if (fromSource) addDocumentationEvidence(id, file, node);
+            if (symbols.containsKey(id)) return;
             JsonObject symbol = new JsonObject();
             symbol.addProperty("id", id);
             symbol.addProperty("kind", kind);
@@ -1273,6 +1277,20 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             provenance.add(provenance(file, node));
             symbol.add("provenance", provenance);
             symbols.put(id, symbol);
+        }
+
+        private void addDocumentationEvidence(String symbolId, Path file, ASTNode node) {
+            ASTNode current = node;
+            while (current != null && !(current instanceof BodyDeclaration)) current = current.getParent();
+            boolean documented = current instanceof BodyDeclaration declaration && declaration.getJavadoc() != null;
+            JsonObject evidence = new JsonObject();
+            evidence.addProperty("symbolId", symbolId);
+            evidence.addProperty("filePath", file.toString());
+            evidence.addProperty("startLine", line(node));
+            evidence.addProperty("startColumn", column(node));
+            evidence.addProperty("associationStatus", documented ? 1 : 2);
+            evidence.addProperty("syntaxKind", "Javadoc");
+            documentationEvidence.add(evidence);
         }
 
         private static int semanticAccessibility(int modifiers) {
@@ -1410,6 +1428,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             JsonArray relationshipArray = new JsonArray();
             relationships.values().forEach(relationshipArray::add);
             result.add("symbols", symbolArray);
+            result.add("documentationEvidence", documentationEvidence);
             result.add("relationships", relationshipArray);
             result.add("serverApiEndpoints", serverApiEndpoints);
             result.add("apiClientRequests", apiClientRequests);

@@ -311,11 +311,12 @@ if (fs.existsSync(packageManifest) && isAllowedCompilerPath(packageManifest)) {
     });
 }
 const symbols = [];
+const documentationEvidence = [];
 const relationships = [];
 const symbolIds = new Map();
 const moduleSymbolIds = new Map();
 const emittedSymbols = new Set();
-const capabilities = ["symbols", "relationships", "compiler-diagnostics"];
+const capabilities = ["symbols", "relationships", "compiler-diagnostics", "documentation-evidence"];
 const started = Date.now();
 
 function isProjectOwned(file) {
@@ -457,6 +458,19 @@ function declarationSymbol(node) {
     }
     return checker.getSymbolAtLocation(node) ?? null;
 }
+function documentationOwner(declaration) {
+    if (ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration) || ts.isClassExpression(declaration)) {
+        const parent = declaration.parent;
+        if (ts.isVariableDeclaration(parent) && ts.isVariableDeclarationList(parent.parent)
+            && ts.isVariableStatement(parent.parent.parent)) return parent.parent.parent;
+        if (ts.isPropertyAssignment(parent)) return parent;
+    }
+    return declaration;
+}
+function hasJSDoc(declaration) {
+    try { return ts.getJSDocCommentsAndTags(documentationOwner(declaration)).length > 0; }
+    catch { return false; }
+}
 function emitSymbol(symbol, declaration, registerSymbolId = true) {
     const kind = symbolKind(declaration);
     if (kind === 0) return null;
@@ -529,6 +543,17 @@ function emitSymbol(symbol, declaration, registerSymbolId = true) {
             evidenceResolutionStatus: 3,
             provenance: [sourceProvenance(sourceFile, declaration)]
         });
+        if (isProjectSource) {
+            const location = sourceFile.getLineAndCharacterOfPosition(declaration.getStart(sourceFile));
+            documentationEvidence.push({
+                symbolId: id,
+                filePath: normalizeFile(sourceFile.fileName),
+                startLine: location.line + 1,
+                startColumn: location.character + 1,
+                associationStatus: hasJSDoc(declaration) ? 1 : 2,
+                syntaxKind: "JSDoc"
+            });
+        }
     }
     if (registerSymbolId || !symbolIds.has(symbol)) symbolIds.set(symbol, id);
     return id;
@@ -1136,6 +1161,7 @@ const result = {
         + rootNames.length - eligibleRootNames.length,
     capabilities: noSelectedSourceScope ? [] : [...capabilities, "server-api-endpoints", "api-client-requests", "message-integrations"],
     symbols,
+    documentationEvidence,
     relationships,
     serverApiEndpoints,
     apiClientRequests,

@@ -40,9 +40,6 @@ public sealed class SemanticAnalysisRun
 
     public List<SemanticSymbol> Symbols { get; init; } = [];
 
-    /// <summary>Language-native documentation association evidence for declarations in this run.</summary>
-    public List<SemanticDocumentationEvidence> DocumentationEvidence { get; init; } = [];
-
     public List<SemanticRelationship> Relationships { get; init; } = [];
 
     /// <summary>Server HTTP endpoint declarations discovered by language-native semantic providers.</summary>

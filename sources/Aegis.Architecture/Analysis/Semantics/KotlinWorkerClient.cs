@@ -198,6 +198,7 @@ public sealed class KotlinWorkerClient : IKotlinWorkerClient, IAsyncDisposable
             SkippedFileCount = ReadInt32(result, "skippedFileCount"),
             Capabilities = DeserializeArray<string>(result, "capabilities"),
             Symbols = DeserializeArray<SemanticSymbol>(result, "symbols"),
+            DocumentationEvidence = DeserializeArray<SemanticDocumentationEvidence>(result, "documentationEvidence"),
             Relationships = DeserializeArray<SemanticRelationship>(result, "relationships"),
             ServerApiEndpoints = DeserializeArray<ApiEndpointEvidence>(result, "serverApiEndpoints"),
             ApiClientRequests = DeserializeArray<ApiClientRequestEvidence>(result, "apiClientRequests"),

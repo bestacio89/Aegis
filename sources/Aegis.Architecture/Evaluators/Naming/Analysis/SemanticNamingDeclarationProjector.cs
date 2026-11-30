@@ -249,12 +249,23 @@ public sealed class SemanticNamingDeclarationProjector
                 Path.DirectorySeparatorChar)
             .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
 
+        var fileName = Path.GetFileName(filePath);
+        var fileStem = Path.GetFileNameWithoutExtension(filePath);
+
         return segments.Any(segment =>
                 segment.Equals("test", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("tests", StringComparison.OrdinalIgnoreCase)
-                || segment.Equals("testing", StringComparison.OrdinalIgnoreCase))
-            || Path.GetFileName(filePath).Contains(".Tests.", StringComparison.OrdinalIgnoreCase)
-            || Path.GetFileName(filePath).Contains(".Test.", StringComparison.OrdinalIgnoreCase);
+                || segment.Equals("testing", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("testFixtures", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith("Test", StringComparison.Ordinal)
+                || segment.EndsWith("Tests", StringComparison.Ordinal)
+                || segment.StartsWith("test", StringComparison.OrdinalIgnoreCase))
+            || fileName.Contains(".Tests.", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains(".Test.", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains(".test.", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains(".spec.", StringComparison.OrdinalIgnoreCase)
+            || fileStem.EndsWith("Test", StringComparison.Ordinal)
+            || fileStem.EndsWith("Tests", StringComparison.Ordinal);
     }
 
     private static string DetectLanguage(string filePath) =>

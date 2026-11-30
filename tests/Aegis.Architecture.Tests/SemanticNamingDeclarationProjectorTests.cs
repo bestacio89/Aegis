@@ -130,6 +130,32 @@ public sealed class SemanticNamingDeclarationProjectorTests
     }
 
     [Fact]
+    public void Project_recognizes_kotlin_multiplatform_test_source_sets()
+    {
+        using var project = new TemporaryProject();
+        var productionFile = project.Write("src/commonMain/kotlin/Widget.kt", "class Widget");
+        var testFile = project.Write("src/commonTest/kotlin/WidgetTest.kt", "class WidgetTest");
+        var run = Run(project.Root, "Kotlin", "K2", [
+            Symbol("widget", "Widget", productionFile, SemanticDeclarationRole.Class, "Kotlin")
+        ]);
+        run.SourceSetNames.Add("commonMain");
+
+        var projection = new SemanticNamingDeclarationProjector()
+            .Project(
+                SemanticSymbolIndex.Create([run]),
+                project.Root,
+                hasSemanticRuns: true,
+                semanticRuns: [run],
+                sourceFiles: [productionFile, testFile]);
+
+        projection.ForFile(productionFile).Should().ContainSingle();
+        projection.ForFile(testFile).Should().BeEmpty();
+        projection.Diagnostics.Should().ContainSingle(item =>
+            item.Code == "SEMANTIC_ANALYSIS_UNAVAILABLE_FOR_FILE"
+            && item.FilePath == testFile);
+    }
+
+    [Fact]
     public void Project_reports_absent_semantic_runs_as_unavailable()
     {
         using var project = new TemporaryProject();

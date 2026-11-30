@@ -28,9 +28,11 @@ public sealed class SemanticAnalysisCoordinatorTests
         var coordinator = new SemanticAnalysisCoordinator(
             [new RecordingAdapter("roslyn", "C#", ["symbols"])]);
 
-        var run = await coordinator.AnalyzeAsync(CreateRequest("Kotlin", ["symbols"]));
+        var request = CreateRequest("Kotlin", ["symbols"], ["commonTest"]);
+        var run = await coordinator.AnalyzeAsync(request);
 
         Assert.Equal(SemanticAnalysisStatus.Unsupported, run.Status);
+        Assert.Equal(request.SourceSetNames, run.SourceSetNames);
         Assert.Equal("SemanticProviderNotRegistered", Assert.Single(run.Diagnostics).Code);
         Assert.True(run.Diagnostics[0].AffectsCoverage);
     }
@@ -62,13 +64,17 @@ public sealed class SemanticAnalysisCoordinatorTests
         Assert.Equal("SemanticProviderAmbiguous", Assert.Single(run.Diagnostics).Code);
     }
 
-    private static SemanticAnalysisRequest CreateRequest(string language, IReadOnlyList<string> capabilities) =>
+    private static SemanticAnalysisRequest CreateRequest(
+        string language,
+        IReadOnlyList<string> capabilities,
+        IReadOnlyList<string>? sourceSetNames = null) =>
         new()
         {
             Language = language,
             ProjectPath = Path.GetTempPath(),
             SourceRoots = [Path.GetTempPath()],
             SourceFiles = [Path.Combine(Path.GetTempPath(), "Fixture.source")],
+            SourceSetNames = sourceSetNames ?? [],
             RequestedCapabilities = capabilities
         };
 

@@ -235,6 +235,7 @@ public sealed class JavaSemanticAnalysisOrchestrator : ISemanticAnalysisProjectA
             BuildSystem = module.BuildSystem.ToString(),
             SourceFiles = sourceFiles,
             SourceRoots = sourceRoots.Select(root => root.Directory).ToArray(),
+            SourceSetNames = [includeTestCode ? "test" : "production"],
             ReferencedSourceRoots = _sourceRootResolver.ResolveReferencedSourceRoots(
                     module, context, includeTestDependencies, "Java")
                 .Concat(includeTestCode

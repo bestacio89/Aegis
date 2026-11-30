@@ -53,6 +53,8 @@ public sealed class JavaSemanticAnalysisOrchestratorTests
             Assert.Equal(2, adapter.Requests.Count);
             Assert.Equal(new[] { firstFile }, adapter.Requests[0].SourceFiles);
             Assert.Equal(new[] { secondFile }, adapter.Requests[1].SourceFiles);
+            Assert.Equal(new[] { "production" }, adapter.Requests[0].SourceSetNames);
+            Assert.Equal(new[] { "production" }, adapter.Requests[1].SourceSetNames);
             Assert.DoesNotContain(adapter.Requests, request =>
                 request.ProjectPath.Equals(repository, StringComparison.OrdinalIgnoreCase));
         }

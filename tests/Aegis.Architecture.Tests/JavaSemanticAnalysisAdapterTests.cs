@@ -16,6 +16,7 @@ public sealed class JavaSemanticAnalysisAdapterTests
         var run = await adapter.AnalyzeAsync(request);
 
         Assert.Equal(SemanticAnalysisStatus.Unsupported, run.Status);
+        Assert.Equal(request.SourceSetNames, run.SourceSetNames);
         Assert.Equal("eclipse-jdt", run.EngineId);
         Assert.Equal("JavaWorkerNotConfigured", Assert.Single(run.Diagnostics).Code);
         Assert.True(run.Diagnostics[0].AffectsCoverage);
@@ -43,13 +44,25 @@ public sealed class JavaSemanticAnalysisAdapterTests
             && diagnostic.AffectsCoverage);
     }
 
+    [Fact]
+    public async Task Preserves_request_source_set_metadata_when_worker_response_omits_it()
+    {
+        var adapter = new JavaSemanticAnalysisAdapter(new FakeJavaWorkerClient(true));
+        var request = CreateRequest();
+
+        var run = await adapter.AnalyzeAsync(request);
+
+        Assert.Equal(request.SourceSetNames, run.SourceSetNames);
+    }
+
     private static SemanticAnalysisRequest CreateRequest() =>
         new()
         {
             Language = "Java",
             ProjectPath = Path.GetTempPath(),
             SourceRoots = [Path.GetTempPath()],
-            SourceFiles = [Path.Combine(Path.GetTempPath(), "Service.java")]
+            SourceFiles = [Path.Combine(Path.GetTempPath(), "Service.java")],
+            SourceSetNames = ["production"]
         };
 
     private sealed class FakeJavaWorkerClient(bool isConfigured) : IJavaWorkerClient

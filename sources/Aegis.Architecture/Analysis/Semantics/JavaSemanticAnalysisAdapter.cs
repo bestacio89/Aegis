@@ -71,9 +71,6 @@ public sealed class JavaSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 
         var classpathIncomplete = request.HasDeclaredDependencies && !request.ClasspathResolutionComplete;
         var inputIncomplete = request.InputDiagnostics.Any(diagnostic => diagnostic.AffectsCoverage);
-        if (!classpathIncomplete && !inputIncomplete)
-            return run;
-
         var diagnostics = run.Diagnostics.Concat(request.InputDiagnostics).ToList();
         if (classpathIncomplete)
         {
@@ -94,9 +91,12 @@ public sealed class JavaSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             EngineId = run.EngineId,
             EngineVersion = run.EngineVersion,
             ProjectPath = run.ProjectPath,
-            Status = run.Status == SemanticAnalysisStatus.Completed
-                ? SemanticAnalysisStatus.PartiallyCompleted
-                : run.Status,
+            TargetName = string.IsNullOrWhiteSpace(run.TargetName) ? request.TargetName : run.TargetName,
+            SourceSetNames = request.SourceSetNames.ToList(),
+            Status = (classpathIncomplete || inputIncomplete)
+                && run.Status == SemanticAnalysisStatus.Completed
+                    ? SemanticAnalysisStatus.PartiallyCompleted
+                    : run.Status,
             StartedAtUtc = run.StartedAtUtc,
             CompletedAtUtc = run.CompletedAtUtc,
             AnalyzedFileCount = run.AnalyzedFileCount,
@@ -141,6 +141,8 @@ public sealed class JavaSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             EngineId = AdapterId,
             EngineVersion = "3.47.0",
             ProjectPath = request.ProjectPath,
+            TargetName = request.TargetName,
+            SourceSetNames = request.SourceSetNames.ToList(),
             Status = status,
             StartedAtUtc = DateTimeOffset.UtcNow,
             CompletedAtUtc = DateTimeOffset.UtcNow,

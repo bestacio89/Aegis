@@ -7,7 +7,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 public sealed class JavaSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 {
     private static readonly IReadOnlyCollection<string> Capabilities =
-        Array.AsReadOnly(new[] { "symbols", "relationships", "server-api-endpoints", "api-client-requests", "message-integrations", "compiler-diagnostics", "documentation-evidence" });
+        Array.AsReadOnly(new[] { "symbols", "relationships", "server-api-endpoints", "api-client-requests", "message-integrations", "compiler-diagnostics" });
 
     private readonly IJavaWorkerClient _workerClient;
 
@@ -103,7 +103,6 @@ public sealed class JavaSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             SkippedFileCount = run.SkippedFileCount,
             Capabilities = run.Capabilities,
             Symbols = run.Symbols,
-            DocumentationEvidence = run.DocumentationEvidence,
             Relationships = run.Relationships,
             ServerApiEndpoints = run.ServerApiEndpoints,
             ApiClientRequests = run.ApiClientRequests,

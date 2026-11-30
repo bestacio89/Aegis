@@ -1,0 +1,74 @@
+package org.aegis.worker
+
+import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
+import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
+import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.psi.KtPsiFactory
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * Associates KDoc with K2 IR declarations through Kotlin PSI source syntax.
+ * The parser environment is owned by one semantic worker invocation and is
+ * disposed after the module result has been serialized.
+ */
+internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
+    private val disposable = Disposer.newDisposable()
+    private val environment = KotlinCoreEnvironment.createForProduction(
+        disposable,
+        CompilerConfiguration(),
+        EnvironmentConfigFiles.JVM_CONFIG_FILES
+    )
+    private val psiFactory = KtPsiFactory(environment.project, false)
+    private val parsedFiles = HashMap<String, KtFile>()
+
+    fun prepare(filePath: String): Boolean {
+        val normalizedPath = normalizePath(filePath)
+        if (parsedFiles.containsKey(normalizedPath)) return true
+
+        val path = Path.of(normalizedPath)
+        if (!Files.isRegularFile(path)) return false
+
+        val source = Files.readString(path)
+        parsedFiles[normalizedPath] = psiFactory.createFile(path.fileName.toString(), source)
+        return true
+    }
+
+    fun associationStatus(filePath: String, sourceOffset: Int, declarationName: String): Int {
+        val file = parsedFiles[normalizePath(filePath)] ?: return 0
+        if (sourceOffset < 0 || declarationName.isBlank()) return 0
+
+        val candidates = PsiTreeUtil.findChildrenOfType(file, KtDeclaration::class.java)
+            .filter { declaration ->
+                val nameMatches = (declaration as? KtNamedDeclaration)?.name == declarationName
+                nameMatches && (
+                    declaration.textRange.startOffset == sourceOffset
+                        || declaration.textRange.containsOffset(sourceOffset)
+                    )
+            }
+            .sortedBy { it.textRange.length }
+
+        if (candidates.isEmpty()) return 0
+        if (candidates.size > 1
+            && candidates[0].textRange.length == candidates[1].textRange.length) return 3
+
+        val declaration = candidates.first()
+        if (declaration.docComment != null) return 1
+
+        val containingClass = declaration.parent as? org.jetbrains.kotlin.psi.KtClassOrObject
+        return if (containingClass?.docComment != null) 1 else 2
+    }
+
+    override fun close() {
+        parsedFiles.clear()
+        Disposer.dispose(disposable)
+    }
+
+    private fun normalizePath(path: String): String =
+        Path.of(path).toAbsolutePath().normalize().toString()
+}

@@ -76,7 +76,6 @@ public sealed class TypeScriptSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             SkippedFileCount = run.SkippedFileCount,
             Capabilities = run.Capabilities,
             Symbols = run.Symbols,
-            DocumentationEvidence = run.DocumentationEvidence,
             Relationships = run.Relationships,
             ServerApiEndpoints = run.ServerApiEndpoints,
             ApiClientRequests = run.ApiClientRequests,

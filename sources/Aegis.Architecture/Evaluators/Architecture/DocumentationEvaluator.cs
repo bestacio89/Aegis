@@ -180,12 +180,28 @@ public sealed class DocumentationEvaluator :
                     continue;
                 }
 
+                var filePath = documentation.FilePath ?? symbol.FilePath;
+                if (!TryNormalizeSourcePath(filePath, scope.Path, out var normalizedFilePath))
+                {
+                    incompleteReasons.Add(
+                        $"Source location for '{symbol.QualifiedName}' is missing or outside its owning project scope.");
+                    continue;
+                }
+
+                var sourceLine = documentation.StartLine ?? symbol.StartLine;
+                if (sourceLine is null or <= 0)
+                {
+                    incompleteReasons.Add(
+                        $"Source line for '{symbol.QualifiedName}' is unavailable.");
+                    continue;
+                }
+
                 var declarationState = new DeclarationDocumentationState(
                     documentation.Association,
                     occurrence.Language,
                     symbol.QualifiedName,
-                    documentation.FilePath ?? symbol.FilePath,
-                    documentation.StartLine ?? symbol.StartLine);
+                    normalizedFilePath,
+                    sourceLine);
 
                 if (knownDeclarations.TryGetValue(occurrence.Identity, out var existing))
                     knownDeclarations[occurrence.Identity] = existing.Merge(declarationState);
@@ -646,6 +662,27 @@ public sealed class DocumentationEvaluator :
         {
             normalizedPath = NormalizePath(path);
             return true;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryNormalizeSourcePath(
+        string? filePath,
+        string scopePath,
+        out string normalizedPath)
+    {
+        normalizedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(filePath) || !Path.IsPathFullyQualified(filePath))
+            return false;
+
+        try
+        {
+            normalizedPath = Path.GetFullPath(filePath);
+            return IsSameOrDescendantPath(normalizedPath, scopePath);
         }
         catch (Exception exception) when (
             exception is ArgumentException or NotSupportedException or PathTooLongException)

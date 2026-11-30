@@ -16,8 +16,8 @@ public sealed class DocumentationEvaluatorEvidenceTests
         {
             var run = CreateRun(path,
                 [
-                    CreateSymbol("service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
-                    CreateSymbol("operation", "Execute", SemanticDeclarationRole.Method, SemanticAccessibility.Unknown, "service")
+                    CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                    CreateSymbol(path, "operation", "Execute", SemanticDeclarationRole.Method, SemanticAccessibility.Unknown, "service")
                 ]);
             var result = await EvaluateAsync(path, run);
 
@@ -39,7 +39,7 @@ public sealed class DocumentationEvaluatorEvidenceTests
         {
             var run = CreateRun(
                 path,
-                [CreateSymbol("service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public)],
+                [CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public)],
                 ["symbols"]);
             var result = await EvaluateAsync(path, run);
 
@@ -59,7 +59,7 @@ public sealed class DocumentationEvaluatorEvidenceTests
         try
         {
             var run = CreateRun(path,
-                [CreateSymbol("internal-service", "InternalService", SemanticDeclarationRole.Class, SemanticAccessibility.Internal)]);
+                [CreateSymbol(path, "internal-service", "InternalService", SemanticDeclarationRole.Class, SemanticAccessibility.Internal)]);
             var result = await EvaluateAsync(path, run);
 
             Assert.Equal("NoApplicableDeclarations", result.Metadata["EvaluatorExecutionStatus"]);
@@ -80,9 +80,9 @@ public sealed class DocumentationEvaluatorEvidenceTests
         {
             var run = CreateRun(path,
                 [
-                    CreateSymbol("service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
-                    CreateSymbol("factory", "Create", SemanticDeclarationRole.Method, SemanticAccessibility.Public, "service"),
-                    CreateSymbol("local-function", "LocalFunction", SemanticDeclarationRole.Function, SemanticAccessibility.NotApplicable, "factory")
+                    CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                    CreateSymbol(path, "factory", "Create", SemanticDeclarationRole.Method, SemanticAccessibility.Public, "service"),
+                    CreateSymbol(path, "local-function", "LocalFunction", SemanticDeclarationRole.Function, SemanticAccessibility.NotApplicable, "factory")
                 ]);
             var result = await EvaluateAsync(path, run);
 
@@ -104,7 +104,27 @@ public sealed class DocumentationEvaluatorEvidenceTests
         try
         {
             var run = CreateRun(path,
-                [CreateSymbol("unknown", "UnknownDeclaration", SemanticDeclarationRole.Unknown, SemanticAccessibility.NotApplicable)]);
+                [CreateSymbol(path, "unknown", "UnknownDeclaration", SemanticDeclarationRole.Unknown, SemanticAccessibility.NotApplicable)]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal("Incomplete", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.DoesNotContain("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Missing_source_location_produces_incomplete_status_without_coverage()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [CreateSymbol(path, "service", "Service", SemanticDeclarationRole.Class,
+                    SemanticAccessibility.Public, filePath: string.Empty)]);
             var result = await EvaluateAsync(path, run);
 
             Assert.Equal("Incomplete", result.Metadata["EvaluatorExecutionStatus"]);
@@ -172,11 +192,13 @@ public sealed class DocumentationEvaluatorEvidenceTests
         };
 
     private static SemanticSymbol CreateSymbol(
+        string projectPath,
         string id,
         string name,
         SemanticDeclarationRole role,
         SemanticAccessibility accessibility,
-        string? containingSymbolId = null) =>
+        string? containingSymbolId = null,
+        string? filePath = null) =>
         new()
         {
             Id = id,
@@ -186,7 +208,7 @@ public sealed class DocumentationEvaluatorEvidenceTests
             Name = name,
             QualifiedName = name,
             Language = "C#",
-            FilePath = Path.Combine(Path.GetTempPath(), "DocumentationFixture.cs"),
+            FilePath = filePath ?? Path.Combine(projectPath, "DocumentationFixture.cs"),
             StartLine = 1,
             StartColumn = 1,
             ContainingSymbolId = containingSymbolId,

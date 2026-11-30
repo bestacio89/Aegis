@@ -117,8 +117,10 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 run(): void;
             }
 
+            /** Public controller API documentation. */
             @Controller("/heroes")
             export class HeroesController implements HeroContract {
+                /** Handles the public request operation. */
                 @Get(":id")
                 @Post("create")
                 @MessagePattern("heroes.created")
@@ -202,7 +204,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
             run.Capabilities.Should().Contain(
                 ["symbols", "relationships", "compiler-diagnostics", "server-api-endpoints",
-                    "api-client-requests", "message-integrations"]);
+                    "api-client-requests", "message-integrations", "documentation-evidence"]);
             run.AnalyzedFileCount.Should().Be(3);
             run.SkippedFileCount.Should().Be(3);
             var controllerSymbol = run.Symbols.Should().ContainSingle(symbol =>
@@ -211,6 +213,15 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             controllerSymbol.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
             controllerSymbol.Mutability.Should().Be(SemanticMutability.NotApplicable);
             controllerSymbol.EvidenceResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            run.DocumentationEvidence.Should().ContainSingle(evidence =>
+                evidence.SymbolId == controllerSymbol.Id
+                && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented
+                && evidence.SyntaxKind == "JSDoc");
+            var runMethodSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "run").Which;
+            run.DocumentationEvidence.Should().ContainSingle(evidence =>
+                evidence.SymbolId == runMethodSymbol.Id
+                && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
             var helperSymbol = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Name == "helper").Which;
             helperSymbol.DeclarationRole.Should().Be(SemanticDeclarationRole.Method);
@@ -858,8 +869,10 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         var sourcePath = Path.Combine(root, "entry.js");
         var configPath = Path.Combine(root, "tsconfig.json");
         await File.WriteAllTextAsync(sourcePath, """
+            /** Exported constant documentation. */
             export const constant = 1;
             export let mutable = 0;
+            /** Exported class documentation. */
             export class Sample {
                 #secret = 0;
                 run() {
@@ -922,6 +935,13 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
             var constant = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "constant").Which;
             constant.Language.Should().Be("JavaScript");
+            run.DocumentationEvidence.Should().ContainSingle(evidence =>
+                evidence.SymbolId == constant.Id
+                && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
+            var sample = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "Sample").Which;
+            run.DocumentationEvidence.Should().ContainSingle(evidence =>
+                evidence.SymbolId == sample.Id
+                && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
             constant.DeclarationRole.Should().Be(SemanticDeclarationRole.Other);
             constant.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
             constant.Mutability.Should().Be(SemanticMutability.ReadOnly);

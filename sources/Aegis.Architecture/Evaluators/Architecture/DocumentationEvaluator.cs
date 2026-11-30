@@ -452,7 +452,6 @@ public sealed class DocumentationEvaluator :
                 or SemanticAccessibility.Package
                 or SemanticAccessibility.Module
                 or SemanticAccessibility.File => ApiAccessibility.NotPublic,
-            SemanticAccessibility.NotApplicable => ApiAccessibility.NotPublic,
             _ => ApiAccessibility.Incomplete
         };
 

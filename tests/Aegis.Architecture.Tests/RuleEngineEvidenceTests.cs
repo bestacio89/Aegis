@@ -80,6 +80,54 @@ public sealed class RuleEngineEvidenceTests
         Assert.Equal(1, outcome.Stats.EvaluationsInsufficientEvidence);
     }
 
+    [Fact]
+    public void EvaluateDetailed_applies_field_and_property_naming_rules_across_languages()
+    {
+        var javaFieldFact = new ArchitectureEvaluatorResult("NamingEvaluator", "Service.java")
+        {
+            File = "src/Service.java",
+            Metrics = new Dictionary<string, double>
+            {
+                ["FieldNamingCompliance"] = 50
+            },
+            Metadata = new Dictionary<string, string>
+            {
+                ["EvaluationScope"] = "File",
+                ["FilePath"] = "src/Service.java",
+                ["Language"] = "Java",
+                ["EvaluationStatus"] = "Evaluated",
+                ["FieldsAnalyzed"] = "1"
+            }
+        };
+        var kotlinPropertyFact = new ArchitectureEvaluatorResult("NamingEvaluator", "Widget.kt")
+        {
+            File = "src/Widget.kt",
+            Metrics = new Dictionary<string, double>
+            {
+                ["PropertyNamingCompliance"] = 50
+            },
+            Metadata = new Dictionary<string, string>
+            {
+                ["EvaluationScope"] = "File",
+                ["FilePath"] = "src/Widget.kt",
+                ["Language"] = "Kotlin",
+                ["EvaluationStatus"] = "Evaluated",
+                ["PropertiesAnalyzed"] = "1"
+            }
+        };
+
+        var engine = CreateEngine();
+        var javaOutcome = engine.EvaluateDetailed(
+            new ProjectArchitectureContext { Language = "Java" },
+            [javaFieldFact]);
+        var kotlinOutcome = engine.EvaluateDetailed(
+            new ProjectArchitectureContext { Language = "Kotlin" },
+            [kotlinPropertyFact]);
+
+        Assert.Contains(javaOutcome.Results, result => result.RuleId == "AEG-NAM-R8");
+        Assert.Contains(kotlinOutcome.Results, result => result.RuleId == "AEG-NAM-R9");
+    }
+
     private static RuleEngineCore CreateEngine() =>
         new(NullLogger<RuleEngineCore>.Instance, new AegisArchitecturePolicy());
 }

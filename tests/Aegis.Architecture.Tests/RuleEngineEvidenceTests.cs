@@ -114,7 +114,7 @@ public sealed class RuleEngineEvidenceTests
             out var reason);
 
         Assert.False(applicable);
-        Assert.Contains("no declarations", reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no declarations", reason.ToLowerInvariant());
     }
 
     [Fact]

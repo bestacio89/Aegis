@@ -357,7 +357,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 language,
                 fileContext.Framework,
                 "SemanticSymbolIndex",
-                analysisDiagnostics.Count > 0
+                analysisDiagnostics.Length > 0
                     ? NamingAnalysisStatus.PartiallyEvaluated
                     : semanticDeclarations.Count > 0
                         ? NamingAnalysisStatus.Evaluated
@@ -401,7 +401,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
     /// Incomplete semantic evidence is retained as coverage metadata and is never
     /// counted as a naming violation or a compliance pass.
     /// </summary>
-    private ArchitectureEvaluatorResult EvaluateCSharpFile(
+    private ArchitectureEvaluatorResult EvaluateSemanticFile(
         string file,
         NamingAnalysisResult analysis,
         INamingConventionPolicy convention,
@@ -943,10 +943,10 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         return result;
     }
 
-    private static double SumMetric(
+    private static int SumMetric(
         IEnumerable<ArchitectureEvaluatorResult> results,
         string metricName) =>
-        results.Sum(result => result.Metrics.GetValueOrDefault(metricName, 0));
+        results.Sum(result => checked((int)result.Metrics.GetValueOrDefault(metricName, 0)));
 
     private ArchitectureEvaluatorResult CreateSummary(
         IReadOnlyCollection<ArchitectureEvaluatorResult> fileResults,

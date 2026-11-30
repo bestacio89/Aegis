@@ -145,12 +145,12 @@ public sealed class SemanticNamingDeclarationProjector
                 foreach (var conflictingOccurrence in pair.Value
                     .DistinctBy(item => item.Symbol.FilePath, PathComparer))
                 {
-                    var symbol = conflictingOccurrence.Symbol;
+                    var conflictingSymbol = conflictingOccurrence.Symbol;
                     diagnostics.Add(new("SEMANTIC_IDENTITY_CONFLICT",
                         $"Semantic identity '{pair.Key.SymbolId}' maps to conflicting source declarations and was excluded.",
-                        symbol.FilePath ?? conflictingOccurrence.Run.ProjectPath,
-                        symbol.StartLine,
-                        symbol.StartColumn));
+                        conflictingSymbol.FilePath ?? conflictingOccurrence.Run.ProjectPath,
+                        conflictingSymbol.StartLine,
+                        conflictingSymbol.StartColumn));
                 }
 
                 continue;

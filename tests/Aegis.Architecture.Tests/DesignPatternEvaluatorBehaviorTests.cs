@@ -511,7 +511,11 @@ public sealed class DesignPatternEvaluatorBehaviorTests
         Assert.DoesNotContain(
             results,
             result => result.Metadata.GetValueOrDefault("EvaluationScope") == "File");
-        Assert.Contains(results, result => result.Target == "MediatorPatternSummary");
+        var summary = Assert.Single(
+            results,
+            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
+        Assert.Equal(1, summary.Metrics["DiscoveredFiles"]);
+        Assert.Equal(1, summary.Metrics["AnalyzedFiles"]);
     }
 
     // M0 characterization: known defect F6. The rule consumes a metric that the
@@ -561,7 +565,7 @@ public sealed class DesignPatternEvaluatorBehaviorTests
         var results = await Evaluate(project, "MediatorPatternEvaluator");
         var summary = Assert.Single(
             results,
-            result => result.Target == "MediatorPatternSummary");
+            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
 
         Assert.Equal("GenericMediator", summary.Metadata["MediatorFramework"]);
         Assert.Equal(0, summary.Metrics["AverageComplianceScore"]);

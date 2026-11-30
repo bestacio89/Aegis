@@ -7,20 +7,25 @@ import java.nio.file.Path
 
 /**
  * Associates KDoc with K2 IR declarations using the Kotlin compiler's native lexer.
- * It recognizes only a KDoc comment followed by a declaration prefix consisting of
- * whitespace, annotations and modifiers; uncertain associations are never promoted
- * to undocumented or documented compliance.
+ * Only one source file is retained at a time; token storage is compact and bounded.
+ * Uncertain associations are never promoted to documented or undocumented evidence.
  */
 internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
-    private val files = HashMap<String, List<LexicalToken>>()
+    private var currentPath: String? = null
+    private var currentFile: LexedFile? = null
 
     fun prepare(filePath: String): Boolean {
         val normalizedPath = normalizePath(filePath)
-        if (files.containsKey(normalizedPath)) return true
+        if (normalizedPath == currentPath && currentFile != null) return true
+        releaseCurrentFile()
+
         return try {
             val path = Path.of(normalizedPath)
             if (!Files.isRegularFile(path)) return false
-            files[normalizedPath] = tokenize(Files.readString(path))
+            val source = Files.readString(path)
+            val lexed = tokenize(source) ?: return false
+            currentPath = normalizedPath
+            currentFile = lexed
             true
         } catch (_: Exception) {
             false
@@ -28,68 +33,52 @@ internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
     }
 
     fun associationStatus(filePath: String, sourceOffset: Int, declarationName: String): Int {
-        val tokens = files[normalizePath(filePath)] ?: return 0
+        val normalizedPath = normalizePath(filePath)
+        val file = currentFile?.takeIf { normalizedPath == currentPath } ?: return 0
         if (sourceOffset < 0 || declarationName.isBlank()) return 0
 
-        val documentationIndex = tokens.indexOfLast { token ->
-            token.isDocumentationComment && token.end <= sourceOffset
+        var documentationIndex = -1
+        for (index in 0 until file.tokenCount) {
+            if (file.ends[index] <= sourceOffset
+                && file.hasFlag(index, DocumentationCommentFlag)) {
+                documentationIndex = index
+            }
         }
         if (documentationIndex < 0) return 2
 
-        val documentation = tokens[documentationIndex]
-        val prefix = tokens.subList(documentationIndex + 1, tokens.indexOfFirstAfter(sourceOffset))
-            .filter { it.start >= documentation.end && it.end <= sourceOffset }
+        return classifyDeclarationPrefix(file, documentationIndex, sourceOffset, declarationName)
+    }
 
-        return when (classifyDeclarationPrefix(prefix, declarationName)) {
-            PrefixStatus.Valid -> 1
-            PrefixStatus.Separated -> 2
-            PrefixStatus.Uncertain -> 0
-        }
+    fun release(filePath: String) {
+        if (normalizePath(filePath) == currentPath) releaseCurrentFile()
     }
 
     override fun close() {
-        files.clear()
-    }
-
-    private fun tokenize(source: String): List<LexicalToken> {
-        val lexer = KotlinLexer()
-        lexer.start(source)
-        val tokens = ArrayList<LexicalToken>()
-        while (lexer.tokenType != null) {
-            val tokenType = lexer.tokenType
-            val start = lexer.tokenStart
-            val end = lexer.tokenEnd
-            tokens.add(
-                LexicalToken(
-                    source.substring(start, end),
-                    start,
-                    end,
-                    tokenType == KtTokens.DOC_COMMENT,
-                    tokenType == KtTokens.BLOCK_COMMENT || tokenType == KtTokens.EOL_COMMENT,
-                    source.substring(start, end).all(Char::isWhitespace)
-                )
-            )
-            lexer.advance()
-        }
-        return tokens
+        releaseCurrentFile()
     }
 
     private fun classifyDeclarationPrefix(
-        tokens: List<LexicalToken>,
+        file: LexedFile,
+        documentationIndex: Int,
+        sourceOffset: Int,
         declarationName: String
-    ): PrefixStatus {
+    ): Int {
         var insideAnnotation = false
         var annotationParenthesisDepth = 0
         var declarationStarted = false
 
-        for (token in tokens) {
-            if (token.isWhitespace) continue
-            if (token.isComment || token.isDocumentationComment) return PrefixStatus.Separated
+        for (index in documentationIndex + 1 until file.tokenCount) {
+            val start = file.starts[index]
+            val end = file.ends[index]
+            if (start >= sourceOffset) break
+            if (end > sourceOffset) continue
+            if (file.hasFlag(index, WhitespaceFlag)) continue
+            if (file.hasFlag(index, CommentFlag)
+                || file.hasFlag(index, DocumentationCommentFlag)) return 2
 
-            val value = token.text
+            val value = file.source.substring(start, end)
             if (value.startsWith("@")) {
-                if (annotationParenthesisDepth != 0) continue
-                insideAnnotation = true
+                if (annotationParenthesisDepth == 0) insideAnnotation = true
                 continue
             }
 
@@ -106,53 +95,93 @@ internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
                     }
                     annotationParenthesisDepth > 0 -> continue
                     value in DeclarationModifiers || value in DeclarationKeywords -> insideAnnotation = false
-                    value == "." || value == ":" || value == "*" || value.firstOrNull()?.isLetter() == true || value.startsWith("_") ->
-                        continue
+                    value == "." || value == ":" || value == "*" ||
+                        value.firstOrNull()?.isLetter() == true || value.startsWith("_") -> continue
                     else -> insideAnnotation = false
                 }
             }
 
-            if (value in DeclarationModifiers)
-                continue
-
+            if (value in DeclarationModifiers) continue
             if (value in DeclarationKeywords || value == declarationName) {
                 declarationStarted = true
                 continue
             }
 
             if (value == "}" || value == "{" || value == ";" || value == "=" || declarationStarted)
-                return PrefixStatus.Separated
+                return 2
 
-            return PrefixStatus.Uncertain
+            return 0
         }
 
-        return PrefixStatus.Valid
+        return 1
     }
 
-    private fun List<LexicalToken>.indexOfFirstAfter(offset: Int): Int {
-        val index = indexOfFirst { it.start >= offset }
-        return if (index < 0) size else index
+    private fun tokenize(source: String): LexedFile? {
+        var starts = IntArray(4096)
+        var ends = IntArray(4096)
+        var flags = ByteArray(4096)
+        var count = 0
+        val lexer = KotlinLexer()
+        lexer.start(source)
+
+        while (lexer.tokenType != null) {
+            if (count == MaximumTokensPerFile) return null
+            if (count == starts.size) {
+                val newSize = (starts.size * 2).coerceAtMost(MaximumTokensPerFile)
+                starts = starts.copyOf(newSize)
+                ends = ends.copyOf(newSize)
+                flags = flags.copyOf(newSize)
+            }
+
+            val tokenType = lexer.tokenType
+            val start = lexer.tokenStart
+            val end = lexer.tokenEnd
+            val tokenText = source.substring(start, end)
+            var tokenFlags: Byte = 0
+            if (tokenType == KtTokens.DOC_COMMENT)
+                tokenFlags = (tokenFlags.toInt() or DocumentationCommentFlag.toInt()).toByte()
+            if (tokenType == KtTokens.BLOCK_COMMENT || tokenType == KtTokens.EOL_COMMENT)
+                tokenFlags = (tokenFlags.toInt() or CommentFlag.toInt()).toByte()
+            if (tokenText.all { it.isWhitespace() })
+                tokenFlags = (tokenFlags.toInt() or WhitespaceFlag.toInt()).toByte()
+
+            starts[count] = start
+            ends[count] = end
+            flags[count] = tokenFlags
+            count++
+            lexer.advance()
+        }
+
+        return LexedFile(source, starts.copyOf(count), ends.copyOf(count), flags.copyOf(count))
+    }
+
+    private fun releaseCurrentFile() {
+        currentPath = null
+        currentFile = null
     }
 
     private fun normalizePath(path: String): String =
         Path.of(path).toAbsolutePath().normalize().toString()
 
-    private data class LexicalToken(
-        val text: String,
-        val start: Int,
-        val end: Int,
-        val isDocumentationComment: Boolean,
-        val isComment: Boolean,
-        val isWhitespace: Boolean
-    )
+    private class LexedFile(
+        val source: String,
+        val starts: IntArray,
+        val ends: IntArray,
+        private val flags: ByteArray
+    ) {
+        val tokenCount: Int
+            get() = starts.size
 
-    private enum class PrefixStatus {
-        Valid,
-        Separated,
-        Uncertain
+        fun hasFlag(index: Int, flag: Byte): Boolean =
+            flags[index].toInt() and flag.toInt() != 0
     }
 
     private companion object {
+        const val MaximumTokensPerFile = 1_000_000
+        const val DocumentationCommentFlag: Byte = 1
+        const val CommentFlag: Byte = 2
+        const val WhitespaceFlag: Byte = 4
+
         val DeclarationModifiers = setOf(
             "public", "private", "protected", "internal",
             "expect", "actual", "open", "final", "abstract",

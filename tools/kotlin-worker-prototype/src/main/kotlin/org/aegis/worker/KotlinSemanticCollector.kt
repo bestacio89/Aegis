@@ -65,23 +65,13 @@ class KotlinSemanticCollector(
     private val sourceTextCache = HashMap<String, String>()
     private val documentationEvidence = JsonArray()
     private val diagnostics = JsonArray()
+    private var currentFileDocumentationAvailable = false
 
     private val serverApiEndpoints = JsonArray()
     private val apiClientRequests = JsonArray()
     private val messageIntegrations = JsonArray()
 
     fun collect(module: IrModuleFragment) {
-        module.files.forEach { file ->
-            if (!isGenerated(file) && !documentationSyntaxAdapter.prepare(file.fileEntry.name)) {
-                diagnostics.add(JsonObject().apply {
-                    addProperty("code", "KotlinDocumentationSyntaxUnavailable")
-                    addProperty("component", "KotlinDocumentationSyntaxAdapter")
-                    addProperty("message", "KDoc syntax could not be parsed for a source file; documentation coverage is incomplete.")
-                    addProperty("target", file.fileEntry.name)
-                    addProperty("affectsCoverage", true)
-                })
-            }
-        }
         module.acceptChildrenVoid(DeclarationCollector())
         module.acceptChildrenVoid(RelationshipCollector())
         serverApiEndpoints.addAll(KotlinServerApiEndpointCollector(projectPath).collect(module))
@@ -126,10 +116,33 @@ class KotlinSemanticCollector(
         }
 
         override fun visitFile(declaration: IrFile) {
-            val previous = currentFile
+            val previousFile = currentFile
+            val previousDocumentationAvailability = currentFileDocumentationAvailable
             currentFile = declaration
-            declaration.acceptChildrenVoid(this)
-            currentFile = previous
+
+            val generated = isGenerated(declaration)
+            val documentationAvailable = !generated
+                && documentationSyntaxAdapter.prepare(declaration.fileEntry.name)
+            currentFileDocumentationAvailable = documentationAvailable
+
+            if (!generated && !documentationAvailable) {
+                diagnostics.add(JsonObject().apply {
+                    addProperty("code", "KotlinDocumentationSyntaxUnavailable")
+                    addProperty("component", "KotlinDocumentationSyntaxAdapter")
+                    addProperty("message", "KDoc syntax could not be parsed for a source file; documentation coverage is incomplete.")
+                    addProperty("target", declaration.fileEntry.name)
+                    addProperty("affectsCoverage", true)
+                })
+            }
+
+            try {
+                declaration.acceptChildrenVoid(this)
+            } finally {
+                if (documentationAvailable)
+                    documentationSyntaxAdapter.release(declaration.fileEntry.name)
+                currentFile = previousFile
+                currentFileDocumentationAvailable = previousDocumentationAvailability
+            }
         }
 
         override fun visitBlock(expression: IrBlock) {
@@ -333,7 +346,7 @@ class KotlinSemanticCollector(
                     addProperty("associationStatus", associationStatus)
                     addProperty("syntaxKind", "KDoc")
                 })
-                if (associationStatus == 0 || associationStatus == 3) {
+                if (currentFileDocumentationAvailable && (associationStatus == 0 || associationStatus == 3)) {
                     diagnostics.add(JsonObject().apply {
                         addProperty("code", "KotlinDocumentationAssociationUnresolved")
                         addProperty("component", "KotlinDocumentationSyntaxAdapter")

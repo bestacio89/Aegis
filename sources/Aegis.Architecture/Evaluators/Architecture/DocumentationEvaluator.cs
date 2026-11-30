@@ -158,23 +158,24 @@ public sealed class DocumentationEvaluator :
                 }
 
                 var documentation = ResolveDocumentationAssociation(occurrence);
-                if (documentation == DocumentationAssociation.Incomplete)
+                if (documentation.Association == DocumentationAssociation.Incomplete)
                 {
                     incompleteReasons.Add(
                         $"Documentation association for '{symbol.QualifiedName}' is unavailable or ambiguous.");
                     continue;
                 }
 
+                var declarationState = new DeclarationDocumentationState(
+                    documentation.Association,
+                    occurrence.Language,
+                    symbol.QualifiedName,
+                    documentation.FilePath ?? symbol.FilePath,
+                    documentation.StartLine ?? symbol.StartLine);
+
                 if (knownDeclarations.TryGetValue(occurrence.Identity, out var existing))
-                {
-                    knownDeclarations[occurrence.Identity] = existing.Merge(documentation);
-                }
+                    knownDeclarations[occurrence.Identity] = existing.Merge(declarationState);
                 else
-                {
-                    knownDeclarations.Add(
-                        occurrence.Identity,
-                        new DeclarationDocumentationState(documentation));
-                }
+                    knownDeclarations.Add(occurrence.Identity, declarationState);
             }
 
             var isComplete = incompleteReasons.Count == 0;
@@ -428,43 +429,56 @@ public sealed class DocumentationEvaluator :
             _ => ApiAccessibility.Incomplete
         };
 
-    private static DocumentationAssociation ResolveDocumentationAssociation(
+    private static DocumentationAssociationResult ResolveDocumentationAssociation(
         SemanticSymbolOccurrence occurrence)
     {
         var evidence = occurrence.Run.DocumentationEvidence
             .Where(item => string.Equals(item.SymbolId, occurrence.Symbol.Id, StringComparison.Ordinal))
             .ToArray();
 
-        if (evidence.Length == 0)
-            return DocumentationAssociation.Incomplete;
-
-        if (evidence.Any(item => item.AssociationStatus is
+        if (evidence.Length == 0
+            || evidence.Any(item => item.AssociationStatus is
                 SemanticDocumentationAssociationStatus.Unavailable
                 or SemanticDocumentationAssociationStatus.Ambiguous))
-            return DocumentationAssociation.Incomplete;
+        {
+            return new DocumentationAssociationResult(DocumentationAssociation.Incomplete, null, null);
+        }
 
-        return evidence.Any(item =>
+        var association = evidence.Any(item =>
                 item.AssociationStatus == SemanticDocumentationAssociationStatus.Documented)
             ? DocumentationAssociation.Documented
             : evidence.All(item =>
                 item.AssociationStatus == SemanticDocumentationAssociationStatus.Undocumented)
                 ? DocumentationAssociation.Undocumented
                 : DocumentationAssociation.Incomplete;
+
+        var selectedEvidence = evidence
+            .Where(item => item.AssociationStatus == SemanticDocumentationAssociationStatus.Documented)
+            .Concat(evidence)
+            .First();
+
+        return new DocumentationAssociationResult(association, selectedEvidence.FilePath, selectedEvidence.StartLine);
     }
 
     private static IReadOnlyCollection<string> BuildEvidence(
         IReadOnlyDictionary<SemanticSymbolIdentity, DeclarationDocumentationState> declarations,
         string scopePath)
     {
-        return declarations
-            .OrderBy(pair => pair.Key.Language, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(pair => pair.Key.SymbolId, StringComparer.Ordinal)
-            .Select(pair =>
+        return declarations.Values
+            .OrderBy(item => item.Language, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.FilePath, PathComparer)
+            .ThenBy(item => item.StartLine)
+            .ThenBy(item => item.QualifiedName, StringComparer.Ordinal)
+            .Select(item =>
             {
-                var state = pair.Value.Association == DocumentationAssociation.Documented
+                var state = item.Association == DocumentationAssociation.Documented
                     ? "documented"
                     : "missing documentation";
-                return $"{pair.Key.Language}: {pair.Value.QualifiedName} — {state}";
+                var relativePath = string.IsNullOrWhiteSpace(item.FilePath)
+                    ? "unknown source"
+                    : Path.GetRelativePath(scopePath, item.FilePath);
+                var line = item.StartLine?.ToString() ?? "?";
+                return $"{relativePath}:{line}: {item.Language} {item.QualifiedName}: {state}";
             })
             .ToArray();
     }
@@ -556,12 +570,13 @@ public sealed class DocumentationEvaluator :
             || !TryNormalizePath(parent, out var normalizedParent))
             return false;
 
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
         return PathComparer.Equals(normalizedCandidate, normalizedParent)
             || normalizedCandidate.StartsWith(
                 normalizedParent + Path.DirectorySeparatorChar,
-                PathComparer == StringComparer.OrdinalIgnoreCase
-                    ? StringComparison.OrdinalIgnoreCase
-                    : StringComparison.Ordinal);
+                comparison);
     }
 
     private static bool TryNormalizePath(string? path, out string normalizedPath)
@@ -610,19 +625,30 @@ public sealed class DocumentationEvaluator :
         Incomplete
     }
 
+    private sealed record DocumentationAssociationResult(
+        DocumentationAssociation Association,
+        string? FilePath,
+        int? StartLine);
+
     private sealed record DeclarationDocumentationState(
         DocumentationAssociation Association,
-        string QualifiedName = "")
+        string Language,
+        string QualifiedName,
+        string? FilePath,
+        int? StartLine)
     {
-        public DeclarationDocumentationState Merge(DocumentationAssociation association) =>
+        public DeclarationDocumentationState Merge(DeclarationDocumentationState other) =>
             new(
                 Association == DocumentationAssociation.Documented
-                    || association == DocumentationAssociation.Documented
+                    || other.Association == DocumentationAssociation.Documented
                         ? DocumentationAssociation.Documented
                         : Association == DocumentationAssociation.Incomplete
-                            || association == DocumentationAssociation.Incomplete
+                            || other.Association == DocumentationAssociation.Incomplete
                                 ? DocumentationAssociation.Incomplete
                                 : DocumentationAssociation.Undocumented,
-                QualifiedName);
+                Language,
+                QualifiedName,
+                FilePath ?? other.FilePath,
+                StartLine ?? other.StartLine);
     }
 }

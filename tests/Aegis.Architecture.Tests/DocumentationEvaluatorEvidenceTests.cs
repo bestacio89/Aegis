@@ -1,0 +1,161 @@
+using Aegis.Architecture.Evaluators.Architecture;
+using Aegis.Shared.Architecture.Enums;
+using Aegis.Shared.Architecture.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Aegis.Architecture.Tests;
+
+public sealed class DocumentationEvaluatorEvidenceTests
+{
+    [Fact]
+    public async Task Unknown_accessibility_produces_incomplete_status_without_coverage_metric()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [
+                    CreateSymbol("service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                    CreateSymbol("operation", "Execute", SemanticDeclarationRole.Method, SemanticAccessibility.Unknown, "service")
+                ]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal("Incomplete", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.Equal("false", result.Metadata["AnalysisComplete"]);
+            Assert.DoesNotContain("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Missing_documentation_capability_produces_incomplete_status()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(
+                path,
+                [CreateSymbol("service", "Service", SemanticDeclarationRole.Class, SemanticAccessibility.Public)],
+                ["symbols"]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal("Incomplete", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.DoesNotContain("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Complete_scope_with_only_internal_declarations_is_not_applicable()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            var run = CreateRun(path,
+                [CreateSymbol("internal-service", "InternalService", SemanticDeclarationRole.Class, SemanticAccessibility.Internal)]);
+            var result = await EvaluateAsync(path, run);
+
+            Assert.Equal("NoApplicableDeclarations", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.Equal("true", result.Metadata["AnalysisComplete"]);
+            Assert.DoesNotContain("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    private static async Task<ArchitectureEvaluatorResult> EvaluateAsync(
+        string path,
+        SemanticAnalysisRun run)
+    {
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "DocumentationFixture",
+            RootPath = path,
+            Language = "C#",
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "DocumentationFixture",
+                    Path = path,
+                    Languages = ["C#"]
+                }
+            ],
+            SemanticAnalysisRuns = [run]
+        };
+        context.SemanticSymbolIndex = SemanticSymbolIndex.Create(context.SemanticAnalysisRuns);
+        var evaluator = new DocumentationEvaluator(NullLogger<DocumentationEvaluator>.Instance);
+        return Assert.Single(await evaluator.EvaluateAsync(path, context));
+    }
+
+    private static SemanticAnalysisRun CreateRun(
+        string projectPath,
+        params SemanticSymbol[] symbols) =>
+        CreateRun(projectPath, symbols, ["symbols", "documentation-evidence"]);
+
+    private static SemanticAnalysisRun CreateRun(
+        string projectPath,
+        SemanticSymbol[] symbols,
+        List<string> capabilities) =>
+        new()
+        {
+            RunId = Guid.NewGuid().ToString("N"),
+            Language = "C#",
+            EngineId = "roslyn-csharp",
+            ProjectPath = projectPath,
+            Status = SemanticAnalysisStatus.Completed,
+            AnalyzedFileCount = 1,
+            Capabilities = capabilities,
+            Symbols = symbols.ToList(),
+            DocumentationEvidence = symbols.Select(symbol => new SemanticDocumentationEvidence
+            {
+                SymbolId = symbol.Id,
+                FilePath = symbol.FilePath,
+                StartLine = symbol.StartLine,
+                StartColumn = symbol.StartColumn,
+                AssociationStatus = SemanticDocumentationAssociationStatus.Undocumented,
+                SyntaxKind = "XmlDocumentation"
+            }).ToList()
+        };
+
+    private static SemanticSymbol CreateSymbol(
+        string id,
+        string name,
+        SemanticDeclarationRole role,
+        SemanticAccessibility accessibility,
+        string? containingSymbolId = null) =>
+        new()
+        {
+            Id = id,
+            Kind = role == SemanticDeclarationRole.Class
+                ? SemanticSymbolKind.Class
+                : SemanticSymbolKind.Method,
+            Name = name,
+            QualifiedName = name,
+            Language = "C#",
+            FilePath = Path.Combine(Path.GetTempPath(), "DocumentationFixture.cs"),
+            StartLine = 1,
+            StartColumn = 1,
+            ContainingSymbolId = containingSymbolId,
+            Origin = SemanticSymbolOrigin.Source,
+            DeclarationRole = role,
+            EffectiveAccessibility = accessibility,
+            EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved
+        };
+
+    private static string CreateProjectPath()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"AegisDocumentation_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+}

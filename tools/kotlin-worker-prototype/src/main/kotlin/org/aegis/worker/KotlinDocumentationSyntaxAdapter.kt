@@ -43,7 +43,17 @@ internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
 
     fun associationStatus(filePath: String, sourceOffset: Int, declarationName: String): Int {
         val file = parsedFiles[normalizePath(filePath)] ?: return 0
-        if (sourceOffset < 0 || declarationName.isBlank()) return 0
+        if (sourceOffset < 0) return 0
+
+        if (declarationName == "<init>") {
+            val containingClass = PsiTreeUtil.findChildrenOfType(file, KtClassOrObject::class.java)
+                .filter { it.textRange.containsOffset(sourceOffset) }
+                .minByOrNull { it.textRange.length }
+                ?: return 0
+            return if (containingClass.docComment != null) 1 else 2
+        }
+
+        if (declarationName.isBlank()) return 0
         val candidates = PsiTreeUtil.findChildrenOfType(file, KtDeclaration::class.java)
             .filter { declaration ->
                 (declaration as? KtNamedDeclaration)?.name == declarationName
@@ -55,8 +65,8 @@ internal class KotlinDocumentationSyntaxAdapter : AutoCloseable {
         if (candidates.size > 1 && candidates[0].textRange.length == candidates[1].textRange.length) return 3
         val declaration = candidates.first()
         if (declaration.docComment != null) return 1
-        val containingClass = declaration.parent as? KtClassOrObject
-        return if (containingClass?.docComment != null) 1 else 2
+        val parentClass = declaration.parent as? KtClassOrObject
+        return if (parentClass?.docComment != null) 1 else 2
     }
 
     override fun close() {

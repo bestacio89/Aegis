@@ -2,6 +2,7 @@ using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.Evaluators.DesignPatterns;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
+using Aegis.Shared.Architecture.Models.Rules.Sets;
 using Aegis.Shared.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -464,6 +465,111 @@ public sealed class DesignPatternEvaluatorBehaviorTests
         Assert.Contains("_orderService.Execute", mediator.Metadata["Evidence.CouplingRisk"]);
         Assert.Contains("_orderService.Execute", mediator.Metadata["CodeSnippet.CouplingRisk"]);
         Assert.True(mediator.LineNumber is > 0);
+    }
+
+    // M0 characterization: known defect F1/F4. Suffix and method-name hints are
+    // currently treated as mediator evidence without contract or receiver resolution.
+    [Fact]
+    public async Task MediatorPatternEvaluator_characterizes_unrelated_handler_and_send_name_false_positives()
+    {
+        using var project = new TemporaryProject();
+        project.Write("back/Infrastructure/SocketHandler.cs", """
+            public sealed class SocketHandler
+            {
+                public void Send(byte[] payload)
+                {
+                }
+            }
+            """);
+
+        var results = await Evaluate(project, "MediatorPatternEvaluator");
+        var result = Assert.Single(results, item =>
+            item.Metadata.GetValueOrDefault("EvaluationScope") == "File");
+
+        Assert.Equal(1, result.Metrics["HandlerCount"]);
+        Assert.Equal(1, result.Metrics["MediatorCallCount"]);
+        Assert.Equal("GenericMediator", result.Metadata["MediatorFramework"]);
+    }
+
+    // M0 characterization: known defect F2/F3. Event contracts are not recognized
+    // as mediator evidence, so the file is omitted from file-level results.
+    [Fact]
+    public async Task MediatorPatternEvaluator_characterizes_unrecognized_event_handler_contract()
+    {
+        using var project = new TemporaryProject();
+        project.Write("back/Application/OrderEventHandler.cs", """
+            public sealed class OrderEvents : IEventHandler<OrderPlacedEvent>
+            {
+                public void Handle(OrderPlacedEvent message)
+                {
+                }
+            }
+            """);
+
+        var results = await Evaluate(project, "MediatorPatternEvaluator");
+
+        Assert.DoesNotContain(
+            results,
+            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "File");
+        var summary = Assert.Single(
+            results,
+            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
+        Assert.Equal(1, summary.Metrics["DiscoveredFiles"]);
+        Assert.Equal(1, summary.Metrics["AnalyzedFiles"]);
+    }
+
+    // M0 characterization: known defect F6. The rule consumes a metric that the
+    // evaluator does not emit, so this evaluator cannot satisfy MEDI002.
+    [Fact]
+    public async Task MediatorPatternEvaluator_characterizes_missing_direct_handler_call_metric()
+    {
+        using var project = new TemporaryProject();
+        project.Write("back/Application/OrderHandler.cs", """
+            public sealed class OrderHandler
+            {
+                private readonly IOrderHandler _handler;
+
+                public void Execute(Order message)
+                {
+                    _handler.Handle(message);
+                }
+            }
+            """);
+
+        var results = await Evaluate(project, "MediatorPatternEvaluator");
+        var fileResult = Assert.Single(results, result =>
+            result.Metadata.GetValueOrDefault("EvaluationScope") == "File");
+        var directCallRule = Assert.Single(
+            DesignPatternRuleset.Get(),
+            rule => rule.Id == "AEG-DES-MEDI002");
+
+        Assert.Equal("MediatorDirectCallCount", directCallRule.MetricKey);
+        Assert.DoesNotContain("MediatorDirectCallCount", fileResult.Metrics.Keys);
+    }
+
+    // M0 characterization: known defect F9. No mediator currently produces a
+    // zero-valued compliance/health result rather than NotApplicable.
+    [Fact]
+    public async Task MediatorPatternEvaluator_characterizes_zero_health_for_projects_without_mediator_evidence()
+    {
+        using var project = new TemporaryProject();
+        project.Write("back/Application/OrderService.cs", """
+            public sealed class OrderService
+            {
+                public void Execute()
+                {
+                }
+            }
+            """);
+
+        var results = await Evaluate(project, "MediatorPatternEvaluator");
+        var summary = Assert.Single(
+            results,
+            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
+
+        Assert.Equal("GenericMediator", summary.Metadata["MediatorFramework"]);
+        Assert.Equal(0, summary.Metrics["AverageComplianceScore"]);
+        Assert.Equal(0, summary.Metrics["OverallMediatorHealth"]);
     }
 
     [Fact]

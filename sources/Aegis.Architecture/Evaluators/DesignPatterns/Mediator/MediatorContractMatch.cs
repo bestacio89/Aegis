@@ -5,4 +5,11 @@ namespace Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 public sealed record MediatorContractMatch(
     SemanticSymbol ImplementingSymbol,
     MediatorContractDefinition Definition,
-    string? HandledMessageType);
+    string? HandledMessageType)
+{
+    /// <summary>
+    /// Exact provider-emitted identity of the constructed contract type that was
+    /// resolved for this implementation. Consumers must treat it as opaque.
+    /// </summary>
+    public string ContractTypeIdentity { get; init; } = string.Empty;
+}

@@ -498,7 +498,7 @@ public sealed class DesignPatternEvaluatorBehaviorTests
     {
         using var project = new TemporaryProject();
         project.Write("back/Application/OrderEventHandler.cs", """
-            public sealed class OrderEventHandler : IEventHandler<OrderPlacedEvent>
+            public sealed class OrderEvents : IEventHandler<OrderPlacedEvent>
             {
                 public void Handle(OrderPlacedEvent message)
                 {

@@ -181,10 +181,10 @@ public sealed class DocumentationEvaluator :
                 }
 
                 var filePath = documentation.FilePath ?? symbol.FilePath;
-                if (!TryNormalizeSourcePath(filePath, scope.Path, out var normalizedFilePath))
+                if (!TryNormalizeSourcePath(filePath, out var normalizedFilePath))
                 {
                     incompleteReasons.Add(
-                        $"Source location for '{symbol.QualifiedName}' is missing or outside its owning project scope.");
+                        $"Source location for '{symbol.QualifiedName}' is missing or is not a fully qualified path.");
                     continue;
                 }
 
@@ -672,7 +672,6 @@ public sealed class DocumentationEvaluator :
 
     private static bool TryNormalizeSourcePath(
         string? filePath,
-        string scopePath,
         out string normalizedPath)
     {
         normalizedPath = string.Empty;
@@ -682,7 +681,7 @@ public sealed class DocumentationEvaluator :
         try
         {
             normalizedPath = Path.GetFullPath(filePath);
-            return IsSameOrDescendantPath(normalizedPath, scopePath);
+            return true;
         }
         catch (Exception exception) when (
             exception is ArgumentException or NotSupportedException or PathTooLongException)

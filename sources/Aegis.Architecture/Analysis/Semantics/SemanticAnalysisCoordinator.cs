@@ -125,6 +125,8 @@ public sealed class SemanticAnalysisCoordinator
             Language = request.Language,
             EngineId = nameof(SemanticAnalysisCoordinator),
             ProjectPath = request.ProjectPath,
+            TargetName = request.TargetName,
+            SourceSetNames = request.SourceSetNames.ToList(),
             Status = SemanticAnalysisStatus.Unsupported,
             StartedAtUtc = DateTimeOffset.UtcNow,
             CompletedAtUtc = DateTimeOffset.UtcNow,

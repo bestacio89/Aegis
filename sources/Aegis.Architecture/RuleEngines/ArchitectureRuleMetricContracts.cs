@@ -626,12 +626,6 @@ internal static class ArchitectureRuleMetricContracts
 
         reason = string.Empty;
 
-        if (IsCSharpOnlyNamingRule(rule.Id) && !HasCSharpEvidence(context))
-        {
-            reason = $"Rule '{rule.Id}' applies only when the repository contains C# field/property declarations.";
-            return false;
-        }
-
         if (IsLayerBoundaryRule(rule.Id)
             && ArchitectureLayerApplicability.IsMultiProjectWithoutLayerBoundaryModel(context))
         {
@@ -765,16 +759,6 @@ internal static class ArchitectureRuleMetricContracts
             return false;
         }
 
-        if (IsCSharpOnlyNamingRule(rule.Id))
-        {
-            var language = fact.Metadata?.GetValueOrDefault("Language");
-            if (!string.Equals(language, "C#", StringComparison.OrdinalIgnoreCase))
-            {
-                reason = $"Rule '{rule.Id}' applies only to C# field/property declarations.";
-                return false;
-            }
-        }
-
         var declarationCountKey = GetNamingDeclarationCountKey(rule.Id);
         if (declarationCountKey is not null
             && fact.Metadata is not null
@@ -787,9 +771,6 @@ internal static class ArchitectureRuleMetricContracts
             reason = $"Rule '{rule.Id}' is not applicable because this file contains no declarations of the required kind.";
             return false;
         }
-
-        if (IsCSharpOnlyNamingRule(rule.Id))
-            return true;
 
         if (!FrontendRuleScopes.TryGetValue(rule.Id, out var targetScope))
             return true;
@@ -839,19 +820,14 @@ internal static class ArchitectureRuleMetricContracts
         || ruleId.Equals("AEG-ARCH-R3", StringComparison.OrdinalIgnoreCase)
         || ruleId.Equals("AEG-ARCH-R5", StringComparison.OrdinalIgnoreCase);
 
-    private static bool HasCSharpEvidence(ProjectArchitectureContext context) =>
-        string.Equals(context.Language, "C#", StringComparison.OrdinalIgnoreCase)
-        || context.Modules.Any(module =>
-            module.Languages.Any(language =>
-                string.Equals(language, "C#", StringComparison.OrdinalIgnoreCase)));
-
-    private static bool IsCSharpOnlyNamingRule(string ruleId) =>
-        ruleId.Equals("AEG-NAM-R8", StringComparison.OrdinalIgnoreCase)
-        || ruleId.Equals("AEG-NAM-R9", StringComparison.OrdinalIgnoreCase);
-
     private static string? GetNamingDeclarationCountKey(string ruleId) =>
         ruleId.ToUpperInvariant() switch
         {
+            "AEG-NAM-R1" => "TypesAnalyzed",
+            "AEG-NAM-R2" => "InterfacesAnalyzed",
+            "AEG-NAM-R3" => "MethodsAnalyzed",
+            "AEG-NAM-R4" => "VariablesAnalyzed",
+            "AEG-NAM-R6" => "DeclarationsAnalyzed",
             "AEG-NAM-R7" => "ConstantsAnalyzed",
             "AEG-NAM-R8" => "FieldsAnalyzed",
             "AEG-NAM-R9" => "PropertiesAnalyzed",

@@ -54,6 +54,26 @@ public sealed class NamingConventionResolver
             }
                 => new JavaNamingConventionPolicy(),
 
+            {
+                Language: "Kotlin"
+            }
+                => new KotlinNamingConventionPolicy(),
+
+            {
+                Language: "JavaScript",
+                Framework: "React"
+            }
+                => new ReactNamingConventionPolicy(),
+
+            {
+                Language: "JavaScript"
+            }
+                => new JavaScriptNamingConventionPolicy(),
+
+            {
+                Language: "TypeScript"
+            }
+                => new TypeScriptNamingConventionPolicy(),
 
             {
                 Language: "Python"

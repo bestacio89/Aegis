@@ -8,7 +8,7 @@ public sealed class JavaScriptSemanticAnalysisAdapter : ISemanticAnalysisAdapter
     private static readonly IReadOnlyCollection<string> Capabilities =
         Array.AsReadOnly(new[]
         {
-            "symbols", "relationships", "compiler-diagnostics", "server-api-endpoints", "api-client-requests", "message-integrations"
+            "symbols", "relationships", "compiler-diagnostics", "server-api-endpoints", "api-client-requests", "message-integrations", "documentation-evidence"
         });
 
     private readonly ITypeScriptWorkerClient _workerClient;

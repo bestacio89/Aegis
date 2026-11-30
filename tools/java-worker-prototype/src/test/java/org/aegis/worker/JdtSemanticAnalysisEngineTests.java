@@ -121,6 +121,54 @@ final class JdtSemanticAnalysisEngineTests {
         assertEquals(3, method.get("evidenceResolutionStatus").getAsInt());
     }
 
+    @Test
+    void emits_javadoc_association_for_types_and_methods_with_intervening_annotations() throws Exception {
+        Path project = Files.createDirectories(workspace.resolve("javadoc-evidence"));
+        Path sourceRoot = Files.createDirectories(project.resolve("src/main/java/sample"));
+        Path source = sourceRoot.resolve("DocumentationFixture.java");
+        Files.writeString(source, """
+            package sample;
+            /** Service API documentation. */
+            @Deprecated
+            public class DocumentationFixture {
+                /** Operation documentation. */
+                @Deprecated
+                public void documentedOperation() {}
+                public void undocumentedOperation() {}
+            }
+            """);
+
+        JsonObject payload = new JsonObject();
+        payload.addProperty("projectPath", project.toString());
+        payload.add("sourceRoots", paths(sourceRoot.getParent()));
+        payload.add("sourceFiles", paths(source));
+        payload.add("classpathEntries", new JsonArray());
+
+        JsonObject result = new JdtSemanticAnalysisEngine().analyze(payload);
+        assertEquals(2, result.get("status").getAsInt());
+
+        JsonArray symbols = result.getAsJsonArray("symbols");
+        JsonObject type = findSymbol(symbols, "DocumentationFixture");
+        JsonObject documented = findSymbol(symbols, "documentedOperation");
+        JsonObject undocumented = findSymbol(symbols, "undocumentedOperation");
+        JsonArray evidence = result.getAsJsonArray("documentationEvidence");
+
+        assertEquals(1, evidence.asList().stream()
+            .map(item -> item.getAsJsonObject())
+            .filter(item -> item.get("symbolId").getAsString().equals(type.get("id").getAsString()))
+            .findFirst().orElseThrow().get("associationStatus").getAsInt());
+        assertEquals(1, evidence.asList().stream()
+            .map(item -> item.getAsJsonObject())
+            .filter(item -> item.get("symbolId").getAsString().equals(documented.get("id").getAsString()))
+            .findFirst().orElseThrow().get("associationStatus").getAsInt());
+        assertEquals(2, evidence.asList().stream()
+            .map(item -> item.getAsJsonObject())
+            .filter(item -> item.get("symbolId").getAsString().equals(undocumented.get("id").getAsString()))
+            .findFirst().orElseThrow().get("associationStatus").getAsInt());
+        assertTrue(evidence.asList().stream().allMatch(item ->
+            item.getAsJsonObject().get("syntaxKind").getAsString().equals("Javadoc")));
+    }
+
     private static JsonObject findSymbol(JsonArray symbols, String name) {
         return symbols.asList().stream()
             .map(item -> item.getAsJsonObject())

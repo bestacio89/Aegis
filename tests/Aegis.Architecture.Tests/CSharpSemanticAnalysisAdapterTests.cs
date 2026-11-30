@@ -139,6 +139,46 @@ public sealed class CSharpSemanticAnalysisAdapterTests
         _sut.CanAnalyze(request).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task AnalyzeAsync_Emits_xml_documentation_association_for_declarations_after_attributes()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Documentation.cs", """
+            /// <summary>Service API documentation.</summary>
+            [System.Obsolete]
+            public class DocumentationFixture
+            {
+                /// <summary>Operation documentation.</summary>
+                [System.Obsolete]
+                public void DocumentedOperation() { }
+
+                public void UndocumentedOperation() { }
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        run.Status.Should().Be(SemanticAnalysisStatus.Completed);
+        run.Capabilities.Should().Contain("documentation-evidence");
+        var service = run.Symbols.Should().ContainSingle(symbol =>
+            symbol.Name == "DocumentationFixture").Which;
+        var documented = run.Symbols.Should().ContainSingle(symbol =>
+            symbol.Name == "DocumentedOperation").Which;
+        var undocumented = run.Symbols.Should().ContainSingle(symbol =>
+            symbol.Name == "UndocumentedOperation").Which;
+
+        run.DocumentationEvidence.Should().ContainSingle(evidence =>
+            evidence.SymbolId == service.Id
+            && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented
+            && evidence.SyntaxKind == "XmlDocumentation");
+        run.DocumentationEvidence.Should().ContainSingle(evidence =>
+            evidence.SymbolId == documented.Id
+            && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
+        run.DocumentationEvidence.Should().ContainSingle(evidence =>
+            evidence.SymbolId == undocumented.Id
+            && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Undocumented);
+    }
+
     private static SemanticAnalysisRequest CreateRequest(TemporaryCSharpWorkspace workspace) =>
         new()
         {

@@ -17,12 +17,13 @@ class KotlinSemanticIrExtension : IrGenerationExtension {
             .split(java.io.File.pathSeparator)
             .filter(String::isNotBlank)
             .map { Path.of(it).toAbsolutePath().normalize() }
-        val collector = KotlinSemanticCollector(projectPath, isTestCode, generatedRoots)
-        collector.collect(moduleFragment)
-
-        val output = Path.of(outputPath).toAbsolutePath().normalize()
-        Files.createDirectories(output.parent)
-        Files.writeString(output, Gson().toJson(collector.toJson(moduleFragment.files.size)))
+        KotlinDocumentationSyntaxAdapter().use { documentationSyntaxAdapter ->
+            val collector = KotlinSemanticCollector(projectPath, isTestCode, generatedRoots, documentationSyntaxAdapter)
+            collector.collect(moduleFragment)
+            val output = Path.of(outputPath).toAbsolutePath().normalize()
+            Files.createDirectories(output.parent)
+            Files.writeString(output, Gson().toJson(collector.toJson(moduleFragment.files.size)))
+        }
     }
 
     private companion object {

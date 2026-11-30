@@ -53,7 +53,8 @@ internal @OptIn(UnsafeDuringIrConstructionAPI::class)
 class KotlinSemanticCollector(
     private val projectPath: String,
     private val isTestCode: Boolean,
-    private val generatedRoots: List<Path>
+    private val generatedRoots: List<Path>,
+    private val documentationSyntaxAdapter: KotlinDocumentationSyntaxAdapter
 ) {
     private val symbols = LinkedHashMap<String, JsonObject>()
     private val relationships = LinkedHashMap<String, JsonObject>()
@@ -62,6 +63,9 @@ class KotlinSemanticCollector(
     private val localDeclarationIds = IdentityHashMap<IrDeclaration, String>()
     private val lexicalScopes = ArrayDeque<LexicalScope>()
     private val sourceTextCache = HashMap<String, String>()
+    private val documentationEvidence = JsonArray()
+    private val diagnostics = JsonArray()
+    private var currentFileDocumentationAvailable = false
 
     private val serverApiEndpoints = JsonArray()
     private val apiClientRequests = JsonArray()
@@ -80,15 +84,26 @@ class KotlinSemanticCollector(
         result.addProperty("engineId", "kotlin-k2-ir")
         result.addProperty("engineVersion", "2.4.21")
         result.addProperty("projectPath", projectPath)
-        result.addProperty("status", 2)
+        result.addProperty("status", if (diagnostics.size() == 0) 2 else 3)
         result.addProperty("analyzedFileCount", analyzedFileCount)
         result.addProperty("skippedFileCount", 0)
+        result.add("capabilities", JsonArray().apply {
+            add("symbols")
+            add("relationships")
+            add("documentation-evidence")
+            add("server-api-endpoints")
+            add("api-client-requests")
+            add("message-integrations")
+            add("compiler-diagnostics")
+            add("jvm-interop")
+        })
         result.add("symbols", JsonArray().also { array -> symbols.values.forEach(array::add) })
+        result.add("documentationEvidence", documentationEvidence)
         result.add("relationships", JsonArray().also { array -> relationships.values.forEach(array::add) })
         result.add("serverApiEndpoints", serverApiEndpoints)
         result.add("apiClientRequests", apiClientRequests)
         result.add("messageIntegrations", messageIntegrations)
-        result.add("diagnostics", JsonArray())
+        result.add("diagnostics", diagnostics)
         return result
     }
 
@@ -101,10 +116,33 @@ class KotlinSemanticCollector(
         }
 
         override fun visitFile(declaration: IrFile) {
-            val previous = currentFile
+            val previousFile = currentFile
+            val previousDocumentationAvailability = currentFileDocumentationAvailable
             currentFile = declaration
-            declaration.acceptChildrenVoid(this)
-            currentFile = previous
+
+            val generated = isGenerated(declaration)
+            val documentationAvailable = !generated
+                && documentationSyntaxAdapter.prepare(declaration.fileEntry.name)
+            currentFileDocumentationAvailable = documentationAvailable
+
+            if (!generated && !documentationAvailable) {
+                diagnostics.add(JsonObject().apply {
+                    addProperty("code", "KotlinDocumentationSyntaxUnavailable")
+                    addProperty("component", "KotlinDocumentationSyntaxAdapter")
+                    addProperty("message", "KDoc syntax could not be parsed for a source file; documentation coverage is incomplete.")
+                    addProperty("target", declaration.fileEntry.name)
+                    addProperty("affectsCoverage", true)
+                })
+            }
+
+            try {
+                declaration.acceptChildrenVoid(this)
+            } finally {
+                if (documentationAvailable)
+                    documentationSyntaxAdapter.release(declaration.fileEntry.name)
+                currentFile = previousFile
+                currentFileDocumentationAvailable = previousDocumentationAvailability
+            }
         }
 
         override fun visitBlock(expression: IrBlock) {
@@ -297,6 +335,27 @@ class KotlinSemanticCollector(
             })
             addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
             symbol.add("provenance", provenance(file, offset))
+            if (isSource && file != null && !isGenerated(file)) {
+                val sourcePath = file.fileEntry.name
+                val associationStatus = documentationSyntaxAdapter.associationStatus(sourcePath, offset, name)
+                documentationEvidence.add(JsonObject().apply {
+                    addProperty("symbolId", id)
+                    addProperty("filePath", sourcePath)
+                    addProperty("startLine", file.fileEntry.getLineNumber(offset) + 1)
+                    addProperty("startColumn", file.fileEntry.getColumnNumber(offset) + 1)
+                    addProperty("associationStatus", associationStatus)
+                    addProperty("syntaxKind", "KDoc")
+                })
+                if (currentFileDocumentationAvailable && (associationStatus == 0 || associationStatus == 3)) {
+                    diagnostics.add(JsonObject().apply {
+                        addProperty("code", "KotlinDocumentationAssociationUnresolved")
+                        addProperty("component", "KotlinDocumentationSyntaxAdapter")
+                        addProperty("message", "KDoc association could not be uniquely established for a semantic declaration.")
+                        addProperty("target", sourcePath)
+                        addProperty("affectsCoverage", true)
+                    })
+                }
+            }
             symbols[id] = symbol
         }
     }

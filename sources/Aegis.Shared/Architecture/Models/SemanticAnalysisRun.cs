@@ -45,6 +45,13 @@ public sealed class SemanticAnalysisRun
 
     public List<SemanticRelationship> Relationships { get; init; } = [];
 
+    /// <summary>
+    /// Provider-neutral observations of dependency-injection or composition-root
+    /// registrations. A registration mechanism observation does not prove that
+    /// every type discoverable by that mechanism was individually registered.
+    /// </summary>
+    public List<SemanticRegistrationEvidence> Registrations { get; init; } = [];
+
     /// <summary>Server HTTP endpoint declarations discovered by language-native semantic providers.</summary>
     public List<ApiEndpointEvidence> ServerApiEndpoints { get; init; } = [];
 

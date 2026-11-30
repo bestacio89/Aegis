@@ -34,6 +34,7 @@ public static class MediatorContractIndexBuilder
         var dispatchers = new List<MediatorContractMatch>();
         var pipelineStages = new List<MediatorContractMatch>();
         var ambiguous = new List<MediatorAmbiguousContract>();
+        var registrationMatches = new List<MediatorRegistrationMatch>();
         var isComplete = csharpRunIndexes.All(item => item.run.IsComplete);
 
         foreach (var (run, runIndex) in csharpRunIndexes)
@@ -118,7 +119,10 @@ public static class MediatorContractIndexBuilder
                 var match = new MediatorContractMatch(
                     implementingSymbol,
                     definition,
-                    handledMessageType);
+                    handledMessageType)
+                {
+                    ContractTypeIdentity = contractSymbol.QualifiedName
+                };
 
                 switch (definition.Role)
                 {
@@ -127,6 +131,7 @@ public static class MediatorContractIndexBuilder
                         break;
                     case MediatorContractRole.Handler:
                         handlers.Add(match);
+                        AddRegistrationMatches(run.Registrations, match, registrationMatches);
                         break;
                     case MediatorContractRole.Dispatcher:
                         dispatchers.Add(match);
@@ -147,6 +152,11 @@ public static class MediatorContractIndexBuilder
                 .OrderBy(item => item.ImplementingSymbol.QualifiedName, StringComparer.Ordinal)
                 .ThenBy(item => item.ContractSymbol.QualifiedName, StringComparer.Ordinal)
                 .ToArray()),
+            Array.AsReadOnly(registrationMatches
+                .OrderBy(item => item.HandlerContract.ImplementingSymbol.QualifiedName, StringComparer.Ordinal)
+                .ThenBy(item => item.Registration.RegistrationCallSiteId, StringComparer.Ordinal)
+                .ThenBy(item => item.CorrelationKind)
+                .ToArray()),
             !isComplete
                 ? MediatorContractIndexStatus.Incomplete
                 : messages.Count == 0
@@ -156,6 +166,52 @@ public static class MediatorContractIndexBuilder
                     && ambiguous.Count == 0
                     ? MediatorContractIndexStatus.NotApplicable
                     : MediatorContractIndexStatus.Complete);
+    }
+
+    private static void AddRegistrationMatches(
+        IReadOnlyList<SemanticRegistrationEvidence> registrations,
+        MediatorContractMatch handler,
+        ICollection<MediatorRegistrationMatch> matches)
+    {
+        var implementationIdentity = handler.ImplementingSymbol.QualifiedName;
+        if (string.IsNullOrWhiteSpace(implementationIdentity)
+            || string.IsNullOrWhiteSpace(handler.ContractTypeIdentity))
+            return;
+
+        foreach (var registration in registrations)
+        {
+            if (registration.ResolutionStatus != SemanticResolutionStatus.Resolved
+                || string.IsNullOrWhiteSpace(registration.RegistrationCallSiteId)
+                || !StringComparer.Ordinal.Equals(
+                    registration.ImplementationTypeIdentity,
+                    implementationIdentity))
+            {
+                continue;
+            }
+
+            if (registration.Mechanism == SemanticRegistrationMechanism.ExplicitTypeMapping
+                && StringComparer.Ordinal.Equals(
+                    registration.RegisteredServiceTypeIdentity,
+                    handler.ContractTypeIdentity))
+            {
+                matches.Add(new MediatorRegistrationMatch(
+                    registration,
+                    handler,
+                    MediatorRegistrationCorrelationKind.ServiceContractMapping));
+                continue;
+            }
+
+            if (registration.Mechanism == SemanticRegistrationMechanism.SelfRegistration
+                && StringComparer.Ordinal.Equals(
+                    registration.RegisteredServiceTypeIdentity,
+                    implementationIdentity))
+            {
+                matches.Add(new MediatorRegistrationMatch(
+                    registration,
+                    handler,
+                    MediatorRegistrationCorrelationKind.SelfRegisteredImplementation));
+            }
+        }
     }
 
     private static IReadOnlyList<MediatorContractMatch> Sort(
@@ -172,5 +228,6 @@ public static class MediatorContractIndexBuilder
             Array.Empty<MediatorContractMatch>(),
             Array.Empty<MediatorContractMatch>(),
             Array.Empty<MediatorAmbiguousContract>(),
+            Array.Empty<MediatorRegistrationMatch>(),
             status);
 }

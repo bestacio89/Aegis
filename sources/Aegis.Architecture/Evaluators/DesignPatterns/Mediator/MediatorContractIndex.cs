@@ -8,6 +8,7 @@ public sealed class MediatorContractIndex
         IReadOnlyList<MediatorContractMatch> dispatchers,
         IReadOnlyList<MediatorContractMatch> pipelineStages,
         IReadOnlyList<MediatorAmbiguousContract> ambiguousContracts,
+        IReadOnlyList<MediatorRegistrationMatch> registrationMatches,
         MediatorContractIndexStatus status)
     {
         Messages = messages;
@@ -15,6 +16,7 @@ public sealed class MediatorContractIndex
         Dispatchers = dispatchers;
         PipelineStages = pipelineStages;
         AmbiguousContracts = ambiguousContracts;
+        RegistrationMatches = registrationMatches;
         Status = status;
     }
 
@@ -27,6 +29,12 @@ public sealed class MediatorContractIndex
     public IReadOnlyList<MediatorContractMatch> PipelineStages { get; }
 
     public IReadOnlyList<MediatorAmbiguousContract> AmbiguousContracts { get; }
+
+    /// <summary>
+    /// Source registration occurrences correlated to resolved handler contracts.
+    /// Entries do not establish runtime resolution, dispatch, or execution.
+    /// </summary>
+    public IReadOnlyList<MediatorRegistrationMatch> RegistrationMatches { get; }
 
     public MediatorContractIndexStatus Status { get; }
 }

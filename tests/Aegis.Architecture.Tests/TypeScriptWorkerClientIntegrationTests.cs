@@ -880,6 +880,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             /** Exported class documentation. */
             export class Sample {
                 #secret = 0;
+                /** Reads the public value property. */
+                get value() {
+                    return this.#secret;
+                }
+                /**
+                 * Updates the public value property.
+                 * @param {number} next
+                 */
+                set value(next) {
+                    this.#secret = next;
+                }
                 run() {
                     const local = this.#secret;
                     this.#secret = local + 1;
@@ -958,6 +969,17 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             constant.Mutability.Should().Be(SemanticMutability.ReadOnly);
             var mutable = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "mutable").Which;
             mutable.Mutability.Should().Be(SemanticMutability.Mutable);
+            var valueProperties = run.Symbols.Where(symbol => symbol.Name == "value").ToArray();
+            valueProperties.Should().NotBeEmpty();
+            valueProperties.Should().OnlyContain(symbol =>
+                symbol.DeclarationRole == SemanticDeclarationRole.Property
+                && symbol.EffectiveAccessibility == SemanticAccessibility.Public);
+            foreach (var valueProperty in valueProperties)
+            {
+                run.DocumentationEvidence.Should().Contain(evidence =>
+                    evidence.SymbolId == valueProperty.Id
+                    && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
+            }
             var privateField = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Name.Contains("secret", StringComparison.Ordinal)).Which;
             privateField.EffectiveAccessibility.Should().Be(SemanticAccessibility.Private);

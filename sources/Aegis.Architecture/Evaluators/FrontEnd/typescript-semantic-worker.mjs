@@ -316,6 +316,7 @@ const relationships = [];
 const symbolIds = new Map();
 const moduleSymbolIds = new Map();
 const emittedSymbols = new Set();
+const emittedDocumentationEvidence = new Set();
 const capabilities = ["symbols", "relationships", "compiler-diagnostics", "documentation-evidence"];
 const started = Date.now();
 
@@ -367,7 +368,7 @@ function declarationRole(declaration) {
     if (ts.isEnumDeclaration(declaration)) return 5;
     if (ts.isTypeAliasDeclaration(declaration)) return 23;
     if (ts.isConstructorDeclaration(declaration)) return 13;
-    if (ts.isGetAccessor(declaration) || ts.isSetAccessor(declaration)) return 14;
+    if (ts.isGetAccessor(declaration) || ts.isSetAccessor(declaration)) return 17;
     if (ts.isMethodDeclaration(declaration) || ts.isMethodSignature(declaration)) return 12;
     if (ts.isFunctionDeclaration(declaration) || ts.isFunctionExpression(declaration)
         || ts.isArrowFunction(declaration)) return 11;
@@ -546,7 +547,12 @@ function emitSymbol(symbol, declaration, registerSymbolId = true) {
             evidenceResolutionStatus: 3,
             provenance: [sourceProvenance(sourceFile, declaration)]
         });
-        if (isProjectSource) {
+    }
+    if (isProjectSource) {
+        const documentationKey = id + "|" + normalizeFile(sourceFile.fileName)
+            + "|" + declaration.pos + "|" + declaration.end;
+        if (!emittedDocumentationEvidence.has(documentationKey)) {
+            emittedDocumentationEvidence.add(documentationKey);
             const location = sourceFile.getLineAndCharacterOfPosition(declaration.getStart(sourceFile));
             documentationEvidence.push({
                 symbolId: id,

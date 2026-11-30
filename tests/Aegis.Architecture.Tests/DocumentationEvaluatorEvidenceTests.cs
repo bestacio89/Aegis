@@ -216,6 +216,47 @@ public sealed class DocumentationEvaluatorEvidenceTests
     }
 
     [Fact]
+    public async Task Gradle_kotlin_dsl_manifest_does_not_create_a_kotlin_source_requirement()
+    {
+        var path = CreateProjectPath();
+        try
+        {
+            File.WriteAllText(Path.Combine(path, "pom.xml"), "<project />");
+            File.WriteAllText(Path.Combine(path, "build.gradle.kts"), "plugins { }");
+            var serviceFile = Path.Combine(path, "Service.java");
+            File.WriteAllText(serviceFile, "public class Service { }");
+
+            var symbol = CreateSymbol(
+                path,
+                "service",
+                "Service",
+                SemanticDeclarationRole.Class,
+                SemanticAccessibility.Public,
+                filePath: serviceFile,
+                language: "Java");
+            var run = CreateRun(
+                path,
+                [symbol],
+                ["symbols", "documentation-evidence"],
+                "Java");
+
+            var result = await EvaluateAsync(
+                path,
+                run,
+                language: "Java",
+                includeModule: false);
+
+            Assert.Equal("Completed", result.Metadata["EvaluatorExecutionStatus"]);
+            Assert.Equal("true", result.Metadata["AnalysisComplete"]);
+            Assert.Contains("DocumentationCoverage", result.Metrics.Keys);
+        }
+        finally
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Mixed_language_root_without_modules_requires_a_run_for_each_supported_language()
     {
         var path = CreateProjectPath();

@@ -703,7 +703,8 @@ public sealed class DocumentationEvaluator :
         {
             ".cs" => "C#",
             ".java" => "Java",
-            ".kt" or ".kts" => "Kotlin",
+            ".kt" => "Kotlin",
+            ".kts" when !LanguageAndBuildDetector.IsGradleManifest(filePath) => "Kotlin",
             ".py" => "Python",
             ".ts" or ".tsx" or ".mts" or ".cts" => "TypeScript",
             ".js" or ".jsx" or ".mjs" or ".cjs" => "JavaScript",

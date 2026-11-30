@@ -9,6 +9,8 @@ public sealed class SemanticNamingDeclarationProjector
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    private const string TestMethodAnnotationKey = "testing.is-test-method";
+
     public SemanticNamingProjection Project(
         SemanticSymbolIndex index,
         string projectRoot,
@@ -198,9 +200,11 @@ public sealed class SemanticNamingDeclarationProjector
                 symbol.IsPublic,
                 symbol.Modifiers.Contains("static", StringComparer.OrdinalIgnoreCase),
                 symbol.DeclarationRole == SemanticDeclarationRole.Constant,
-                symbol.SemanticAnnotations.Any(annotation =>
-                    annotation.Key.Contains("test", StringComparison.OrdinalIgnoreCase)
-                    && bool.TryParse(annotation.Value, out var isTest) && isTest),
+                symbol.SemanticAnnotations.TryGetValue(
+                    TestMethodAnnotationKey,
+                    out var testMethodValue)
+                    && bool.TryParse(testMethodValue, out var isTestMethod)
+                    && isTestMethod,
                 AccessibilityName(symbol.EffectiveAccessibility)));
         }
 

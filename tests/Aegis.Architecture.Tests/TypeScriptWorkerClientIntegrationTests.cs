@@ -218,7 +218,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             helperSymbol.Mutability.Should().Be(SemanticMutability.NotApplicable);
             var sharedHeroDeclaration = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Name == "sharedHero").Which;
-            sharedHeroDeclaration.DeclarationRole.Should().Be(SemanticDeclarationRole.Constant);
+            sharedHeroDeclaration.DeclarationRole.Should().Be(SemanticDeclarationRole.Other);
             sharedHeroDeclaration.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
             sharedHeroDeclaration.Mutability.Should().Be(SemanticMutability.ReadOnly);
             sharedHeroDeclaration.EvidenceResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
@@ -922,7 +922,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
             var constant = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "constant").Which;
             constant.Language.Should().Be("JavaScript");
-            constant.DeclarationRole.Should().Be(SemanticDeclarationRole.Constant);
+            constant.DeclarationRole.Should().Be(SemanticDeclarationRole.Other);
             constant.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
             constant.Mutability.Should().Be(SemanticMutability.ReadOnly);
             var mutable = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "mutable").Which;

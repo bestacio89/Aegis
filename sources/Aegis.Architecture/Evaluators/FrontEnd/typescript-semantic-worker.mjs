@@ -375,11 +375,8 @@ function declarationRole(declaration) {
     if (ts.isParameter(declaration)) return 18;
     if (ts.isEnumMember(declaration)) return 22;
     if (ts.isVariableDeclaration(declaration)) {
-        const list = declaration.parent;
         const isFunctionLocal = isFunctionLocalDeclaration(declaration);
         if (isFunctionLocal) return 20;
-        if (list && ts.isVariableDeclarationList(list)
-            && (list.flags & ts.NodeFlags.Const) !== 0) return 21;
         return 25;
     }
     return 25;
@@ -389,6 +386,7 @@ function effectiveAccessibility(declaration, modifiers, isClassMember, isPrivate
     if (modifiers.includes("ProtectedKeyword")) return 2;
     if (modifiers.includes("PublicKeyword")) return 1;
     if (ts.isParameter(declaration) || ts.isEnumMember(declaration)
+        || ts.isPropertyAssignment(declaration)
         || isFunctionLocalDeclaration(declaration)) return 9;
     if (isClassMember) return 1;
     if (modifiers.includes("ExportKeyword") || modifiers.includes("DefaultKeyword")) return 1;

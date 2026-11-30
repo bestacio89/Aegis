@@ -1020,11 +1020,13 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
         }
 
         private String addType(ITypeBinding binding, ASTNode node, Path file, boolean test, boolean generated, int kind) {
-            String id = binding == null ? fallbackId(file, node, "type") : bindingId(binding);
+            String id = binding == null || binding.isRecovered()
+                ? fallbackId(file, node, "type")
+                : bindingId(binding);
             String name = node instanceof AbstractTypeDeclaration declaration
                 ? declaration.getName().getIdentifier()
                 : binding == null ? node.getClass().getSimpleName() : binding.getName();
-            String qualified = binding == null
+            String qualified = binding == null || binding.isRecovered()
                 ? sourceQualifiedTypeName(node, name)
                 : binding.getTypeDeclaration().getQualifiedName();
             if (qualified == null || qualified.isBlank()) {
@@ -1033,31 +1035,64 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
 
             // The declaration belongs to the source file currently being visited.
             // Binding recovery affects semantic confidence, not source ownership.
+            int modifiers = binding == null || binding.isRecovered() ? 0 : binding.getModifiers();
             addSymbol(id, name, qualified, kind,
-                binding != null && org.eclipse.jdt.core.dom.Modifier.isPublic(binding.getModifiers()),
-                true, file, node, test, generated);
+                org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers),
+                true, file, node, test, generated,
+                declarationRoleForType(kind),
+                binding == null || binding.isRecovered() ? 0 : semanticAccessibility(modifiers),
+                5,
+                binding == null || binding.isRecovered() ? 1 : 3,
+                declarationKindForType(kind),
+                declarationModifiers(modifiers));
             return id;
         }
 
         private void addMethod(IMethodBinding binding, MethodDeclaration node, Path file, boolean test, boolean generated) {
-            if (binding == null) return;
-            IMethodBinding declaration = binding.getMethodDeclaration();
-            String id = bindingId(declaration);
-            String name = declaration.isConstructor() ? "<init>" : declaration.getName();
-            String qualified = methodIdentity(declaration);
+            IMethodBinding declaration = binding == null ? null : binding.getMethodDeclaration();
+            String id = declaration == null || declaration.isRecovered()
+                ? fallbackId(file, node, "method")
+                : bindingId(declaration);
+            boolean constructor = node.isConstructor()
+                || declaration != null && declaration.isConstructor();
+            String name = constructor ? "<init>" : node.getName().getIdentifier();
+            String qualified = declaration == null || declaration.isRecovered()
+                ? sourceQualifiedMethodName(node, name)
+                : methodIdentity(declaration);
+            int modifiers = declaration == null || declaration.isRecovered() ? 0 : declaration.getModifiers();
             addSymbol(id, name, qualified,
-                declaration.isConstructor() ? PROTOCOL_SYMBOL_CONSTRUCTOR : PROTOCOL_SYMBOL_METHOD,
-                org.eclipse.jdt.core.dom.Modifier.isPublic(declaration.getModifiers()),
-                true, file, node, test, generated);
+                constructor ? PROTOCOL_SYMBOL_CONSTRUCTOR : PROTOCOL_SYMBOL_METHOD,
+                org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers),
+                true, file, node, test, generated,
+                constructor ? 13 : 12,
+                declaration == null || declaration.isRecovered() ? 0 : semanticAccessibility(modifiers),
+                5,
+                declaration == null || declaration.isRecovered() ? 1 : 3,
+                constructor ? "Constructor" : "Method",
+                declarationModifiers(modifiers));
         }
 
         private void addVariable(IVariableBinding binding, ASTNode node, Path file, boolean test, boolean generated, ITypeBinding owner) {
-            String id = binding.getVariableDeclaration().getKey();
-            if (id == null || id.isBlank()) id = fallbackId(file, node, "field");
-            String qualified = owner == null ? binding.getName() : owner.getTypeDeclaration().getQualifiedName() + "#" + binding.getName();
-            addSymbol(id, binding.getName(), qualified, PROTOCOL_SYMBOL_FIELD,
-                org.eclipse.jdt.core.dom.Modifier.isPublic(binding.getModifiers()),
-                true, file, node, test, generated);
+            IVariableBinding declaration = binding == null ? null : binding.getVariableDeclaration();
+            String name = declaration == null ? node.toString() : declaration.getName();
+            String id = declaration == null || declaration.getKey() == null || declaration.getKey().isBlank()
+                ? fallbackId(file, node, "field")
+                : declaration.getKey();
+            String qualified = owner == null ? name : owner.getTypeDeclaration().getQualifiedName() + "#" + name;
+            int modifiers = declaration == null || declaration.isRecovered() ? 0 : declaration.getModifiers();
+            Object constantValue = declaration == null || declaration.isRecovered()
+                ? null : declaration.getConstantValue();
+            boolean constant = constantValue != null;
+            boolean resolved = declaration != null && !declaration.isRecovered();
+            addSymbol(id, name, qualified, PROTOCOL_SYMBOL_FIELD,
+                org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers),
+                true, file, node, test, generated,
+                constant ? 21 : 16,
+                resolved ? semanticAccessibility(modifiers) : 0,
+                constant ? 4 : org.eclipse.jdt.core.dom.Modifier.isFinal(modifiers) ? 3 : 1,
+                resolved ? 3 : 1,
+                constant ? "Constant" : "Field",
+                declarationModifiers(modifiers));
         }
 
         private void addTypeRelationship(String sourceId, ITypeBinding target, String unresolved,
@@ -1169,6 +1204,26 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
 
         private void addSymbol(String id, String name, String qualified, int kind, boolean isPublic,
                                boolean fromSource, Path file, ASTNode node, boolean test, boolean generated) {
+            int role = switch (kind) {
+                case PROTOCOL_SYMBOL_PACKAGE -> 8;
+                case PROTOCOL_SYMBOL_INTERFACE -> 3;
+                case PROTOCOL_SYMBOL_RECORD -> 4;
+                case PROTOCOL_SYMBOL_ENUM -> 5;
+                case PROTOCOL_SYMBOL_ANNOTATION -> 6;
+                case PROTOCOL_SYMBOL_CONSTRUCTOR -> 13;
+                case PROTOCOL_SYMBOL_METHOD -> 12;
+                case PROTOCOL_SYMBOL_FIELD -> 16;
+                default -> 2;
+            };
+            addSymbol(id, name, qualified, kind, isPublic, fromSource, file, node, test, generated,
+                role, kind == PROTOCOL_SYMBOL_PACKAGE ? 9 : isPublic ? 1 : 0,
+                5, fromSource ? 1 : 3, declarationKindForType(kind), new JsonArray());
+        }
+
+        private void addSymbol(String id, String name, String qualified, int kind, boolean isPublic,
+                               boolean fromSource, Path file, ASTNode node, boolean test, boolean generated,
+                               int declarationRole, int effectiveAccessibility, int mutability,
+                               int evidenceResolutionStatus, String declarationKind, JsonArray modifiers) {
             if (id == null || id.isBlank() || symbols.containsKey(id)) return;
             JsonObject symbol = new JsonObject();
             symbol.addProperty("id", id);
@@ -1188,10 +1243,65 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             symbol.addProperty("origin", fromSource ? (generated ? 2 : PROTOCOL_SOURCE) : PROTOCOL_EXTERNAL);
             symbol.addProperty("isTestCode", test);
             symbol.addProperty("isPublic", isPublic);
+            symbol.addProperty("declarationRole", declarationRole);
+            symbol.addProperty("effectiveAccessibility", effectiveAccessibility);
+            symbol.addProperty("mutability", mutability);
+            symbol.addProperty("evidenceResolutionStatus", evidenceResolutionStatus);
+            if (declarationKind != null) symbol.addProperty("declarationKind", declarationKind);
+            symbol.add("modifiers", modifiers);
             JsonArray provenance = new JsonArray();
             provenance.add(provenance(file, node));
             symbol.add("provenance", provenance);
             symbols.put(id, symbol);
+        }
+
+        private static int semanticAccessibility(int modifiers) {
+            if (org.eclipse.jdt.core.dom.Modifier.isPublic(modifiers)) return 1;
+            if (org.eclipse.jdt.core.dom.Modifier.isProtected(modifiers)) return 2;
+            if (org.eclipse.jdt.core.dom.Modifier.isPrivate(modifiers)) return 7;
+            return 4;
+        }
+
+        private static int declarationRoleForType(int kind) {
+            return switch (kind) {
+                case PROTOCOL_SYMBOL_INTERFACE -> 3;
+                case PROTOCOL_SYMBOL_RECORD -> 4;
+                case PROTOCOL_SYMBOL_ENUM -> 5;
+                case PROTOCOL_SYMBOL_ANNOTATION -> 6;
+                default -> 2;
+            };
+        }
+
+        private static String declarationKindForType(int kind) {
+            return switch (kind) {
+                case PROTOCOL_SYMBOL_INTERFACE -> "Interface";
+                case PROTOCOL_SYMBOL_RECORD -> "Record";
+                case PROTOCOL_SYMBOL_ENUM -> "Enum";
+                case PROTOCOL_SYMBOL_ANNOTATION -> "Annotation";
+                case PROTOCOL_SYMBOL_PACKAGE -> "Package";
+                default -> "Class";
+            };
+        }
+
+        private static JsonArray declarationModifiers(int modifiers) {
+            JsonArray result = new JsonArray();
+            if (org.eclipse.jdt.core.dom.Modifier.isStatic(modifiers)) result.add("Static");
+            if (org.eclipse.jdt.core.dom.Modifier.isFinal(modifiers)) result.add("Final");
+            if (org.eclipse.jdt.core.dom.Modifier.isAbstract(modifiers)) result.add("Abstract");
+            if (org.eclipse.jdt.core.dom.Modifier.isSynchronized(modifiers)) result.add("Synchronized");
+            if (org.eclipse.jdt.core.dom.Modifier.isNative(modifiers)) result.add("Native");
+            if (org.eclipse.jdt.core.dom.Modifier.isTransient(modifiers)) result.add("Transient");
+            if (org.eclipse.jdt.core.dom.Modifier.isVolatile(modifiers)) result.add("Volatile");
+            return result;
+        }
+
+        private static String sourceQualifiedMethodName(MethodDeclaration node, String name) {
+            ASTNode current = node.getParent();
+            while (current != null && !(current instanceof AbstractTypeDeclaration)) current = current.getParent();
+            String owner = current instanceof AbstractTypeDeclaration type
+                ? sourceQualifiedTypeName(type, type.getName().getIdentifier())
+                : packageName(node);
+            return owner.isBlank() ? name : owner + "#" + name;
         }
 
         private static String sourceQualifiedTypeName(ASTNode node, String name) {

@@ -295,9 +295,71 @@ class KotlinSemanticCollector(
             symbol.add("modifiers", JsonArray().apply {
                 declarationModifiers(declaration).forEach(::add)
             })
+            addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
             symbol.add("provenance", provenance(file, offset))
             symbols[id] = symbol
         }
+    }
+
+    private fun addNormalizedEvidence(
+        symbol: JsonObject,
+        declaration: IrDeclaration?,
+        fallbackRole: Int,
+        isResolved: Boolean
+    ) {
+        symbol.addProperty("declarationRole", declaration?.let(::declarationRole) ?: fallbackRole)
+        symbol.addProperty("effectiveAccessibility", declaration?.let(::effectiveAccessibility) ?: 0)
+        symbol.addProperty("mutability", declaration?.let(::declarationMutability) ?: 5)
+        symbol.addProperty("evidenceResolutionStatus", if (isResolved) 3 else 2)
+    }
+
+    private fun declarationRole(declaration: IrDeclaration): Int = when (declaration) {
+        is IrClass -> when (declaration.kind.name) {
+            "INTERFACE" -> 3
+            "ENUM_CLASS" -> 5
+            "ANNOTATION_CLASS" -> 6
+            else -> 2
+        }
+        is IrTypeAlias -> 23
+        is IrProperty -> when {
+            declaration.isConst -> 21
+            receiverType(declaration) != null -> 24
+            else -> 17
+        }
+        is IrEnumEntry -> 22
+        is IrConstructor -> 13
+        is IrSimpleFunction -> when {
+            receiverType(declaration) != null -> 24
+            declaration.parent is IrClass -> 12
+            else -> 11
+        }
+        is IrFunction -> if (declaration.parent is IrClass) 12 else 11
+        is IrField -> 16
+        else -> 25
+    }
+
+    private fun effectiveAccessibility(declaration: IrDeclaration): Int {
+        val visibility = (declaration as? IrDeclarationWithVisibility)?.visibility?.name ?: return 0
+        return when (visibility.lowercase()) {
+            "public" -> 1
+            "protected" -> 2
+            "internal" -> 3
+            "package_private", "package-private", "package" -> 4
+            "private" -> if (declaration.parent is IrFile) 6 else 7
+            "local" -> 7
+            else -> 0
+        }
+    }
+
+    private fun declarationMutability(declaration: IrDeclaration): Int = when (declaration) {
+        is IrProperty -> when {
+            declaration.isConst -> 4
+            declaration.isVar -> 1
+            else -> 3
+        }
+        is IrField -> if (declaration.isFinal) 3 else 1
+        is IrEnumEntry -> 4
+        else -> 5
     }
 
     private inner class RelationshipCollector : IrVisitorVoid() {
@@ -614,6 +676,10 @@ class KotlinSemanticCollector(
         symbol.add("modifiers", JsonArray().apply {
             declarationModifiers(declaration).forEach(::add)
         })
+        addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
+        addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
+        addNormalizedEvidence(symbol, declaration, 25, isResolved = true)
+        addNormalizedEvidence(symbol, declaration, 22, isResolved = true)
         symbol.add("provenance", JsonArray())
         symbols[id] = symbol
     }
@@ -838,6 +904,12 @@ class KotlinSemanticCollector(
         symbol.addProperty(
             "declarationKind",
             declaration?.let(::declarationKind) ?: if (isInterface) "Interface" else "Class"
+        )
+        addNormalizedEvidence(
+            symbol,
+            declaration,
+            if (isInterface) 3 else 2,
+            isResolved = declaration != null
         )
         symbol.add("provenance", JsonArray())
         symbols[id] = symbol

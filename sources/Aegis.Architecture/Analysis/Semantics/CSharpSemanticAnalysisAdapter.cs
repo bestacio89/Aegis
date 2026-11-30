@@ -391,6 +391,11 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                     DeclarationKind = existing.DeclarationKind,
                     Visibility = existing.Visibility,
                     Modifiers = existing.Modifiers,
+                    DeclarationRole = existing.DeclarationRole,
+                    EffectiveAccessibility = existing.EffectiveAccessibility,
+                    Mutability = existing.Mutability,
+                    EvidenceResolutionStatus = existing.EvidenceResolutionStatus,
+                    SemanticAnnotations = existing.SemanticAnnotations,
                     Provenance = existing.Provenance.Append(provenance).ToList()
                 };
             }
@@ -425,9 +430,58 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             DeclarationKind = symbol.Kind.ToString(),
             Visibility = accessibility.ToString(),
             Modifiers = modifiers,
+            DeclarationRole = GetDeclarationRole(symbol),
+            EffectiveAccessibility = MapAccessibility(accessibility),
+            Mutability = GetMutability(symbol),
+            EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
             Provenance = [provenance]
         };
     }
+
+    private static SemanticDeclarationRole GetDeclarationRole(ISymbol symbol) => symbol switch
+    {
+        INamespaceSymbol => SemanticDeclarationRole.Namespace,
+        INamedTypeSymbol { TypeKind: TypeKind.Interface } => SemanticDeclarationRole.Interface,
+        INamedTypeSymbol { TypeKind: TypeKind.Enum } => SemanticDeclarationRole.Enum,
+        INamedTypeSymbol { TypeKind: TypeKind.Delegate } => SemanticDeclarationRole.Delegate,
+        INamedTypeSymbol { IsRecord: true } => SemanticDeclarationRole.Record,
+        INamedTypeSymbol => SemanticDeclarationRole.Class,
+        IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } => SemanticDeclarationRole.Constructor,
+        IMethodSymbol { MethodKind: MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove or MethodKind.EventRaise } => SemanticDeclarationRole.Accessor,
+        IMethodSymbol => SemanticDeclarationRole.Method,
+        IEventSymbol => SemanticDeclarationRole.Event,
+        IPropertySymbol => SemanticDeclarationRole.Property,
+        IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum } => SemanticDeclarationRole.EnumMember,
+        IFieldSymbol { IsConst: true } => SemanticDeclarationRole.Constant,
+        IFieldSymbol => SemanticDeclarationRole.Field,
+        IParameterSymbol => SemanticDeclarationRole.Parameter,
+        _ => SemanticDeclarationRole.Other
+    };
+
+    private static SemanticAccessibility MapAccessibility(Accessibility accessibility) => accessibility switch
+    {
+        Accessibility.Public => SemanticAccessibility.Public,
+        Accessibility.Protected => SemanticAccessibility.Protected,
+        Accessibility.Internal => SemanticAccessibility.Internal,
+        Accessibility.Private => SemanticAccessibility.Private,
+        Accessibility.File => SemanticAccessibility.File,
+        Accessibility.ProtectedAndInternal or Accessibility.ProtectedOrInternal => SemanticAccessibility.Restricted,
+        Accessibility.NotApplicable => SemanticAccessibility.NotApplicable,
+        _ => SemanticAccessibility.Unknown
+    };
+
+    private static SemanticMutability GetMutability(ISymbol symbol) => symbol switch
+    {
+        IFieldSymbol { IsConst: true } => SemanticMutability.Constant,
+        IFieldSymbol { IsReadOnly: true } => SemanticMutability.ReadOnly,
+        IFieldSymbol => SemanticMutability.Mutable,
+        IPropertySymbol { SetMethod: null } => SemanticMutability.ReadOnly,
+        IPropertySymbol { SetMethod.IsInitOnly: true } => SemanticMutability.ReadOnly,
+        IPropertySymbol => SemanticMutability.Mutable,
+        IParameterSymbol { RefKind: RefKind.In or RefKind.RefReadOnlyParameter } => SemanticMutability.ReadOnly,
+        IParameterSymbol => SemanticMutability.Mutable,
+        _ => SemanticMutability.NotApplicable
+    };
 
     private static void AddTypeRelationship(
         INamedTypeSymbol source,

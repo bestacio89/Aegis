@@ -25,6 +25,8 @@ public sealed class CSharpSemanticAnalysisAdapterTests
             using Sample.Contracts;
             public sealed class Clock : IClock
             {
+                public const int Precision = 7;
+                private readonly object _gate = new();
                 public DateTimeOffset Now => DateTimeOffset.UtcNow;
                 public DateTimeOffset Read() => Now;
             }
@@ -40,7 +42,25 @@ public sealed class CSharpSemanticAnalysisAdapterTests
             && symbol.Origin == SemanticSymbolOrigin.Source);
         run.Symbols.Should().Contain(symbol =>
             symbol.Name == "IClock"
-            && symbol.Kind == SemanticSymbolKind.Interface);
+            && symbol.Kind == SemanticSymbolKind.Interface
+            && symbol.DeclarationRole == SemanticDeclarationRole.Interface
+            && symbol.EffectiveAccessibility == SemanticAccessibility.Public
+            && symbol.EvidenceResolutionStatus == SemanticEvidenceResolutionStatus.Resolved
+            && symbol.Mutability == SemanticMutability.NotApplicable);
+        run.Symbols.Should().Contain(symbol =>
+            symbol.Name == "Now"
+            && symbol.DeclarationRole == SemanticDeclarationRole.Property
+            && symbol.Mutability == SemanticMutability.ReadOnly
+            && symbol.EvidenceResolutionStatus == SemanticEvidenceResolutionStatus.Resolved);
+        run.Symbols.Should().Contain(symbol =>
+            symbol.Name == "Precision"
+            && symbol.DeclarationRole == SemanticDeclarationRole.Constant
+            && symbol.Mutability == SemanticMutability.Constant);
+        run.Symbols.Should().Contain(symbol =>
+            symbol.Name == "_gate"
+            && symbol.DeclarationRole == SemanticDeclarationRole.Field
+            && symbol.Mutability == SemanticMutability.ReadOnly
+            && symbol.EffectiveAccessibility == SemanticAccessibility.Private);
         run.Relationships.Should().Contain(relationship =>
             relationship.Kind == SemanticRelationshipKind.Implements
             && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved

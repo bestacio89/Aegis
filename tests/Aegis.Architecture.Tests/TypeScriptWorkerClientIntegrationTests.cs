@@ -205,8 +205,28 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                     "api-client-requests", "message-integrations"]);
             run.AnalyzedFileCount.Should().Be(3);
             run.SkippedFileCount.Should().Be(3);
-            run.Symbols.Should().Contain(symbol => symbol.Name == "HeroesController");
-            run.Symbols.Should().Contain(symbol => symbol.Name == "HeroContract");
+            var controllerSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "HeroesController").Which;
+            controllerSymbol.DeclarationRole.Should().Be(SemanticDeclarationRole.Class);
+            controllerSymbol.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
+            controllerSymbol.Mutability.Should().Be(SemanticMutability.NotApplicable);
+            controllerSymbol.EvidenceResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            var helperSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "helper").Which;
+            helperSymbol.DeclarationRole.Should().Be(SemanticDeclarationRole.Method);
+            helperSymbol.EffectiveAccessibility.Should().Be(SemanticAccessibility.Private);
+            helperSymbol.Mutability.Should().Be(SemanticMutability.NotApplicable);
+            var sharedHeroDeclaration = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "sharedHero").Which;
+            sharedHeroDeclaration.DeclarationRole.Should().Be(SemanticDeclarationRole.Constant);
+            sharedHeroDeclaration.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
+            sharedHeroDeclaration.Mutability.Should().Be(SemanticMutability.ReadOnly);
+            sharedHeroDeclaration.EvidenceResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            run.Symbols.Should().Contain(symbol =>
+                symbol.Name == "HeroContract"
+                && symbol.DeclarationRole == SemanticDeclarationRole.Interface
+                && symbol.EffectiveAccessibility == SemanticAccessibility.Module
+                && symbol.EvidenceResolutionStatus == SemanticEvidenceResolutionStatus.Resolved);
             run.Symbols.Should().Contain(symbol =>
                 symbol.Name == "createSharedHero" && symbol.Kind == SemanticSymbolKind.Method);
             run.Symbols.Should().Contain(symbol =>
@@ -827,6 +847,98 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         finally
         {
             Directory.Delete(workspaceRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task JavaScript_worker_preserves_module_scope_and_binding_mutability()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var sourcePath = Path.Combine(root, "entry.js");
+        var configPath = Path.Combine(root, "tsconfig.json");
+        await File.WriteAllTextAsync(sourcePath, """
+            export const constant = 1;
+            export let mutable = 0;
+            export class Sample {
+                #secret = 0;
+                run() {
+                    const local = this.#secret;
+                    this.#secret = local + 1;
+                }
+            }
+            """);
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "allowJs": true,
+                "checkJs": true,
+                "strict": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "moduleResolution": "node",
+                "skipLibCheck": true
+              },
+              "include": ["entry.js"]
+            }
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory,
+                "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "JavaScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "javascript-evidence",
+                SourceFiles = [sourcePath],
+                SourceRoots = [root],
+                TargetName = "tsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.Completed,
+                because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
+            var constant = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "constant").Which;
+            constant.Language.Should().Be("JavaScript");
+            constant.DeclarationRole.Should().Be(SemanticDeclarationRole.Constant);
+            constant.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
+            constant.Mutability.Should().Be(SemanticMutability.ReadOnly);
+            var mutable = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "mutable").Which;
+            mutable.Mutability.Should().Be(SemanticMutability.Mutable);
+            var privateField = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name.Contains("secret", StringComparison.Ordinal)).Which;
+            privateField.EffectiveAccessibility.Should().Be(SemanticAccessibility.Private);
+            privateField.Mutability.Should().Be(SemanticMutability.Mutable);
+            var local = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "local").Which;
+            local.DeclarationRole.Should().Be(SemanticDeclarationRole.LocalVariable);
+            local.Mutability.Should().Be(SemanticMutability.ReadOnly);
+            local.EffectiveAccessibility.Should().Be(SemanticAccessibility.NotApplicable);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
 

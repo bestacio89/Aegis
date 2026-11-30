@@ -71,6 +71,65 @@ final class JdtSemanticAnalysisEngineTests {
     }
 
     @Test
+    void emits_normalized_declaration_evidence_without_collapsing_java_visibility_or_mutability() throws Exception {
+        Path project = Files.createDirectories(workspace.resolve("declaration-evidence"));
+        Path sourceRoot = Files.createDirectories(project.resolve("src/main/java/sample"));
+        Path source = sourceRoot.resolve("EvidenceFixture.java");
+        Files.writeString(source, """
+            package sample;
+            public class EvidenceFixture {
+                public static final String NAME = "aegis";
+                protected final Object token = new Object();
+                private int counter;
+                public EvidenceFixture() {}
+                public void execute() {}
+            }
+            """);
+
+        JsonObject payload = new JsonObject();
+        payload.addProperty("projectPath", project.toString());
+        payload.add("sourceRoots", paths(sourceRoot.getParent()));
+        payload.add("sourceFiles", paths(source));
+        payload.add("classpathEntries", new JsonArray());
+
+        JsonObject result = new JdtSemanticAnalysisEngine().analyze(payload);
+        JsonArray symbols = result.getAsJsonArray("symbols");
+
+        JsonObject type = findSymbol(symbols, "EvidenceFixture");
+        assertEquals(2, type.get("declarationRole").getAsInt());
+        assertEquals(1, type.get("effectiveAccessibility").getAsInt());
+        assertEquals(5, type.get("mutability").getAsInt());
+        assertEquals(3, type.get("evidenceResolutionStatus").getAsInt());
+
+        JsonObject constant = findSymbol(symbols, "NAME");
+        assertEquals(21, constant.get("declarationRole").getAsInt());
+        assertEquals(1, constant.get("effectiveAccessibility").getAsInt());
+        assertEquals(4, constant.get("mutability").getAsInt());
+
+        JsonObject readOnly = findSymbol(symbols, "token");
+        assertEquals(16, readOnly.get("declarationRole").getAsInt());
+        assertEquals(2, readOnly.get("effectiveAccessibility").getAsInt());
+        assertEquals(3, readOnly.get("mutability").getAsInt());
+
+        JsonObject mutable = findSymbol(symbols, "counter");
+        assertEquals(7, mutable.get("effectiveAccessibility").getAsInt());
+        assertEquals(1, mutable.get("mutability").getAsInt());
+
+        JsonObject method = findSymbol(symbols, "execute");
+        assertEquals(12, method.get("declarationRole").getAsInt());
+        assertEquals(5, method.get("mutability").getAsInt());
+        assertEquals(3, method.get("evidenceResolutionStatus").getAsInt());
+    }
+
+    private static JsonObject findSymbol(JsonArray symbols, String name) {
+        return symbols.asList().stream()
+            .map(item -> item.getAsJsonObject())
+            .filter(item -> item.get("name").getAsString().equals(name))
+            .findFirst()
+            .orElseThrow();
+    }
+
+    @Test
     void marks_analysis_partial_when_jdt_reports_coverage_affecting_compiler_errors() throws Exception {
         Path project = Files.createDirectories(workspace.resolve("broken-project"));
         Path sourceRoot = Files.createDirectories(project.resolve("src/main/java/example"));

@@ -336,14 +336,84 @@ function symbolKind(declaration) {
     if (ts.isConstructorDeclaration(declaration)) return 10;
     if (ts.isMethodDeclaration(declaration) || ts.isFunctionDeclaration(declaration)
         || ts.isMethodSignature(declaration) || ts.isFunctionExpression(declaration)
-        || ts.isArrowFunction(declaration)) return 9;
+        || ts.isArrowFunction(declaration) || ts.isGetAccessor(declaration)
+        || ts.isSetAccessor(declaration)) return 9;
     if (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration)) return 12;
     if (ts.isParameter(declaration)) return 13;
+    if (ts.isEnumMember(declaration)) return 11;
     if (ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration)) return 11;
     return 0;
 }
+function isClassMemberDeclaration(declaration) {
+    return ts.isMethodDeclaration(declaration) || ts.isConstructorDeclaration(declaration)
+        || ts.isPropertyDeclaration(declaration) || ts.isGetAccessor(declaration)
+        || ts.isSetAccessor(declaration) || ts.isMethodSignature(declaration)
+        || ts.isPropertySignature(declaration);
+}
+function isFunctionLocalDeclaration(declaration) {
+    for (let parent = declaration.parent; parent; parent = parent.parent) {
+        if (ts.isFunctionDeclaration(parent) || ts.isMethodDeclaration(parent)
+            || ts.isConstructorDeclaration(parent) || ts.isFunctionExpression(parent)
+            || ts.isArrowFunction(parent)) return true;
+        if (ts.isSourceFile(parent)) return false;
+    }
+    return false;
+}
+function declarationRole(declaration) {
+    if (ts.isModuleDeclaration(declaration)) return 10;
+    if (ts.isClassDeclaration(declaration) || ts.isClassExpression(declaration)) return 2;
+    if (ts.isInterfaceDeclaration(declaration)) return 3;
+    if (ts.isEnumDeclaration(declaration)) return 5;
+    if (ts.isTypeAliasDeclaration(declaration)) return 23;
+    if (ts.isConstructorDeclaration(declaration)) return 13;
+    if (ts.isGetAccessor(declaration) || ts.isSetAccessor(declaration)) return 14;
+    if (ts.isMethodDeclaration(declaration) || ts.isMethodSignature(declaration)) return 12;
+    if (ts.isFunctionDeclaration(declaration) || ts.isFunctionExpression(declaration)
+        || ts.isArrowFunction(declaration)) return 11;
+    if (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration)
+        || ts.isPropertyAssignment(declaration)) return 17;
+    if (ts.isParameter(declaration)) return 18;
+    if (ts.isEnumMember(declaration)) return 22;
+    if (ts.isVariableDeclaration(declaration)) {
+        const list = declaration.parent;
+        const statement = list && ts.isVariableDeclarationList(list) ? list.parent : null;
+        const isFunctionLocal = isFunctionLocalDeclaration(declaration);
+        if (isFunctionLocal) return 20;
+        if (list && ts.isVariableDeclarationList(list)
+            && (list.flags & ts.NodeFlags.Const) !== 0) return 21;
+        return 25;
+    }
+    return 25;
+}
+function effectiveAccessibility(declaration, modifiers, isClassMember, isPrivateIdentifier) {
+    if (modifiers.includes("PrivateKeyword") || isPrivateIdentifier) return 7;
+    if (modifiers.includes("ProtectedKeyword")) return 2;
+    if (modifiers.includes("PublicKeyword")) return 1;
+    if (ts.isParameter(declaration) || ts.isEnumMember(declaration)
+        || isFunctionLocalDeclaration(declaration)) return 9;
+    if (isClassMember) return 1;
+    if (modifiers.includes("ExportKeyword") || modifiers.includes("DefaultKeyword")) return 1;
+    const sourceFile = declaration.getSourceFile();
+    if (sourceFile.externalModuleIndicator) return 5;
+    return 1;
+}
+function declarationMutability(declaration, modifiers) {
+    if (ts.isEnumMember(declaration)) return 4;
+    if (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration)
+        || ts.isParameter(declaration)) {
+        return modifiers.includes("ReadonlyKeyword") ? 3 : 1;
+    }
+    if (ts.isVariableDeclaration(declaration)) {
+        const list = declaration.parent;
+        return list && ts.isVariableDeclarationList(list)
+            && (list.flags & ts.NodeFlags.Const) !== 0 ? 3 : 1;
+    }
+    if (ts.isPropertyAssignment(declaration)) return 1;
+    return 5;
+}
 function declarationName(declaration) {
     if (declaration.name && ts.isIdentifier(declaration.name)) return declaration.name.text;
+    if (declaration.name && ts.isPrivateIdentifier(declaration.name)) return declaration.name.getText();
     if (declaration.name && (ts.isStringLiteral(declaration.name) || ts.isNumericLiteral(declaration.name)))
         return declaration.name.text;
     const parent = declaration.parent;
@@ -430,11 +500,15 @@ function emitSymbol(symbol, declaration, registerSymbolId = true) {
     if (!emittedSymbols.has(id)) {
         emittedSymbols.add(id);
         const pos = sourceFile.getLineAndCharacterOfPosition(declaration.getStart(sourceFile));
-        const modifiers = ts.getModifiers(declaration)?.map(modifier => ts.SyntaxKind[modifier.kind]) ?? [];
-        const isClassMember = ts.isMethodDeclaration(declaration) || ts.isConstructorDeclaration(declaration)
-            || ts.isPropertyDeclaration(declaration) || ts.isGetAccessor(declaration)
-            || ts.isSetAccessor(declaration) || ts.isMethodSignature(declaration)
-            || ts.isPropertySignature(declaration);
+        const directModifiers = ts.getModifiers(declaration) ?? [];
+        const variableStatementModifiers = ts.isVariableDeclaration(declaration)
+            && ts.isVariableDeclarationList(declaration.parent)
+            && ts.isVariableStatement(declaration.parent.parent)
+                ? ts.getModifiers(declaration.parent.parent) ?? []
+                : [];
+        const modifiers = [...new Set([...directModifiers, ...variableStatementModifiers]
+            .map(modifier => ts.SyntaxKind[modifier.kind]))];
+        const isClassMember = isClassMemberDeclaration(declaration);
         const isExported = modifiers.includes("ExportKeyword") || modifiers.includes("DefaultKeyword");
         const isPrivateIdentifier = declaration.name && ts.isPrivateIdentifier(declaration.name);
         const visibility = modifiers.includes("PrivateKeyword") || isPrivateIdentifier ? "Private"
@@ -452,6 +526,10 @@ function emitSymbol(symbol, declaration, registerSymbolId = true) {
             isTestCode: isTestSource(sourceFile.fileName),
             isPublic: visibility === "Public", declarationKind: ts.SyntaxKind[declaration.kind],
             visibility, modifiers,
+            declarationRole: declarationRole(declaration),
+            effectiveAccessibility: effectiveAccessibility(declaration, modifiers, isClassMember, isPrivateIdentifier),
+            mutability: declarationMutability(declaration, modifiers),
+            evidenceResolutionStatus: 3,
             provenance: [sourceProvenance(sourceFile, declaration)]
         });
     }
@@ -494,6 +572,8 @@ function moduleSymbolFor(sourceFile) {
             origin: owned ? (isGeneratedSource(file) ? 2 : 1) : 3,
             isTestCode: isTestSource(file), isPublic: false,
             declarationKind: "SourceFile", visibility: "Unknown", modifiers: [],
+            declarationRole: 10, effectiveAccessibility: 9, mutability: 5,
+            evidenceResolutionStatus: 1,
             provenance: [{
                 analyzerId: "typescript-compiler-api", source: 2, filePath: normalized,
                 startLine: 1, startColumn: 1, confidence: 1

@@ -872,6 +872,11 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             /** Exported constant documentation. */
             export const constant = 1;
             export let mutable = 0;
+            /** Exported enum documentation. */
+            export enum Status {
+                /** Active status documentation. */
+                Active = 1
+            }
             /** Exported class documentation. */
             export class Sample {
                 #secret = 0;
@@ -941,6 +946,12 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             var sample = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "Sample").Which;
             run.DocumentationEvidence.Should().ContainSingle(evidence =>
                 evidence.SymbolId == sample.Id
+                && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
+            var activeStatus = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "Active").Which;
+            activeStatus.DeclarationRole.Should().Be(SemanticDeclarationRole.EnumMember);
+            activeStatus.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);
+            run.DocumentationEvidence.Should().ContainSingle(evidence =>
+                evidence.SymbolId == activeStatus.Id
                 && evidence.AssociationStatus == SemanticDocumentationAssociationStatus.Documented);
             constant.DeclarationRole.Should().Be(SemanticDeclarationRole.Other);
             constant.EffectiveAccessibility.Should().Be(SemanticAccessibility.Public);

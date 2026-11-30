@@ -386,8 +386,8 @@ function effectiveAccessibility(declaration, modifiers, isClassMember, isPrivate
     if (modifiers.includes("PrivateKeyword") || isPrivateIdentifier) return 7;
     if (modifiers.includes("ProtectedKeyword")) return 2;
     if (modifiers.includes("PublicKeyword")) return 1;
-    if (ts.isParameter(declaration) || ts.isEnumMember(declaration)
-        || ts.isPropertyAssignment(declaration)
+    if (ts.isEnumMember(declaration)) return 1;
+    if (ts.isParameter(declaration) || ts.isPropertyAssignment(declaration)
         || isFunctionLocalDeclaration(declaration)) return 9;
     if (isClassMember) return 1;
     if (modifiers.includes("ExportKeyword") || modifiers.includes("DefaultKeyword")) return 1;

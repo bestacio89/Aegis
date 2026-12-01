@@ -226,6 +226,126 @@ public sealed class MediatorContractIndexBuilderTests
         index.Status.Should().Be(MediatorContractIndexStatus.Incomplete);
     }
 
+    [Fact]
+    public async Task Build_does_not_correlate_handler_calls_with_member_contracts_from_another_run()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("CrossRun.cs", """
+            namespace MediatR
+            {
+                public interface IRequestHandler<TRequest>
+                {
+                    void Handle(TRequest request);
+                }
+            }
+
+            namespace Sample
+            {
+                public sealed class Request { }
+
+                public sealed class RequestHandler : MediatR.IRequestHandler<Request>
+                {
+                    public void Handle(Request request) { }
+                }
+
+                public sealed class Caller
+                {
+                    public void Direct(RequestHandler handler, Request request) =>
+                        handler.Handle(request);
+                }
+            }
+            """);
+
+        var completeRun = await new CSharpSemanticAnalysisAdapter().AnalyzeAsync(CreateRequest(workspace));
+        var callRun = CopyRun(
+            completeRun,
+            completeRun.Relationships.Where(relationship =>
+                relationship.Kind == Aegis.Shared.Architecture.Enums.SemanticRelationshipKind.Calls),
+            "calls");
+        var implementationRun = CopyRun(
+            completeRun,
+            completeRun.Relationships.Where(relationship =>
+                relationship.Kind == Aegis.Shared.Architecture.Enums.SemanticRelationshipKind.ImplementsMember),
+            "implementations");
+        var runs = new[] { callRun, implementationRun };
+        var context = new ProjectArchitectureContext
+        {
+            SemanticAnalysisRuns = runs.ToList(),
+            SemanticSymbolIndex = SemanticSymbolIndex.Create(runs)
+        };
+
+        var index = MediatorContractIndexBuilder.Build(
+            context,
+            MediatorContractRegistryLoader.Load(new DesignPatternPolicy()));
+
+        index.DirectHandlerCalls.Should().BeEmpty();
+        index.Status.Should().Be(MediatorContractIndexStatus.NotApplicable);
+    }
+
+    [Fact]
+    public async Task Build_rejects_ambiguous_handler_contract_implementation_for_a_call_site()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Ambiguous.cs", """
+            namespace Sample
+            {
+                public sealed class Request { }
+
+                public interface IHandlerA
+                {
+                    void Handle(Request request);
+                }
+
+                public interface IHandlerB
+                {
+                    void Handle(Request request);
+                }
+
+                public sealed class RequestHandler : IHandlerA, IHandlerB
+                {
+                    public void Handle(Request request) { }
+                }
+
+                public sealed class Caller
+                {
+                    public void Direct(RequestHandler handler, Request request) =>
+                        handler.Handle(request);
+                }
+            }
+            """);
+
+        var policy = new DesignPatternPolicy();
+        policy.MediatorContractEntries.Add(new MediatorContractPolicyEntry
+        {
+            Language = "C#",
+            Library = "Sample.HandlerA",
+            Role = "Handler",
+            FullyQualifiedName = "Sample.IHandlerA",
+            GenericArity = 0
+        });
+        policy.MediatorContractEntries.Add(new MediatorContractPolicyEntry
+        {
+            Language = "C#",
+            Library = "Sample.HandlerB",
+            Role = "Handler",
+            FullyQualifiedName = "Sample.IHandlerB",
+            GenericArity = 0
+        });
+        var run = await new CSharpSemanticAnalysisAdapter().AnalyzeAsync(CreateRequest(workspace));
+        var context = new ProjectArchitectureContext
+        {
+            SemanticAnalysisRuns = [run],
+            SemanticSymbolIndex = SemanticSymbolIndex.Create([run])
+        };
+
+        var index = MediatorContractIndexBuilder.Build(
+            context,
+            MediatorContractRegistryLoader.Load(policy));
+
+        index.DirectHandlerCalls.Should().BeEmpty();
+        index.Status.Should().Be(MediatorContractIndexStatus.Incomplete);
+    }
+
     private static SemanticAnalysisRequest CreateRequest(TemporaryCSharpWorkspace workspace) =>
         new()
         {
@@ -237,6 +357,30 @@ public sealed class MediatorContractIndexBuilderTests
             SourceRoots = [workspace.Root],
             SourceFiles = workspace.SourceFiles,
             ClasspathResolutionComplete = true
+        };
+
+    private static SemanticAnalysisRun CopyRun(
+        SemanticAnalysisRun source,
+        IEnumerable<Aegis.Shared.Architecture.Models.SemanticRelationship> relationships,
+        string suffix) =>
+        new()
+        {
+            RunId = source.RunId + suffix,
+            Language = source.Language,
+            EngineId = source.EngineId,
+            EngineVersion = source.EngineVersion,
+            ProjectPath = source.ProjectPath,
+            TargetName = source.TargetName,
+            SourceSetNames = source.SourceSetNames.ToList(),
+            Status = source.Status,
+            StartedAtUtc = source.StartedAtUtc,
+            CompletedAtUtc = source.CompletedAtUtc,
+            AnalyzedFileCount = source.AnalyzedFileCount,
+            SkippedFileCount = source.SkippedFileCount,
+            Capabilities = source.Capabilities.ToList(),
+            Symbols = source.Symbols.ToList(),
+            Relationships = relationships.ToList(),
+            Registrations = source.Registrations.ToList()
         };
 
     private sealed class TemporaryCSharpWorkspace : IDisposable

@@ -63,7 +63,7 @@ public sealed class MediatorRuleAlignmentTests
     }
 
     [Fact]
-    public void Mediator001_remains_unsupported_and_legacy_candidate_summaries_cannot_mark_it_not_applicable()
+    public void Mediator001_uses_project_scoped_candidate_metric_and_ignores_legacy_candidate_summaries()
     {
         var engine = CreateEngine(CreatePolicy());
         var legacySummary = new ArchitectureEvaluatorResult(
@@ -75,7 +75,8 @@ public sealed class MediatorRuleAlignmentTests
                 ["MediatorImplementationCount"] = 0,
                 ["AnalyzedFiles"] = 10,
                 ["DiscoveredFiles"] = 10,
-                ["UnreadableFiles"] = 0
+                ["UnreadableFiles"] = 0,
+                ["MediatorCouplingIndex"] = 0
             },
             Metadata = new Dictionary<string, string>
             {
@@ -85,15 +86,22 @@ public sealed class MediatorRuleAlignmentTests
             }
         };
 
+        var rule = ArchitectureRuleRegistry.GetById("AEG-DES-MEDI001");
+        rule.Should().NotBeNull();
+        rule!.Scope.Should().Be(RuleEvaluationScope.Project);
+        rule.MetricKey.Should().Be("MediatorApplicabilityCandidateCount");
+        rule.OutcomeKind.Should().Be(RuleOutcomeKind.Recommendation);
+
         var outcome = engine.EvaluateDetailed(
             new ProjectArchitectureContext(),
             [legacySummary]);
 
-        ArchitectureRuleRegistry.GetById("AEG-DES-MEDI001")!.MetricKey
-            .Should().Be("MediatorCouplingIndex");
         outcome.Stats.RulesNotApplicable.Should().NotContain("AEG-DES-MEDI001");
-        outcome.Stats.UnsupportedRuleReasons.Should().ContainKey("AEG-DES-MEDI001");
+        outcome.Stats.UnsupportedRuleReasons.Should().NotContainKey("AEG-DES-MEDI001");
+        outcome.Stats.RulesNotEvaluated.Should().Contain("AEG-DES-MEDI001");
         outcome.Evaluations.Should().NotContain(
+            item => item.RuleId == "AEG-DES-MEDI001");
+        outcome.Results.Should().NotContain(
             item => item.RuleId == "AEG-DES-MEDI001");
     }
 

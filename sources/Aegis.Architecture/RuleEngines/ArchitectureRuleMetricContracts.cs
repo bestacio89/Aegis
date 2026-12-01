@@ -46,6 +46,7 @@ internal static class ArchitectureRuleMetricContracts
 
                 ["AEG-DES-BLD001"] = ["BuilderPatternEvaluator"],
                 ["AEG-DES-CMD001"] = ["CommandPatternEvaluator"],
+                ["AEG-DES-MEDI001"] = ["MediatorApplicabilityEvidenceEvaluator"],
                 ["AEG-DES-MEDI002"] = ["MediatorSemanticEvidenceEvaluator"],
                 ["AEG-DES-DEC001"] = ["DecoratorPatternEvaluator"],
                 ["AEG-DES-FAC001"] = ["FacadePatternEvaluator"],
@@ -123,8 +124,6 @@ internal static class ArchitectureRuleMetricContracts
                     "ErrorHandlingEvaluator currently measures catch/except blocks without recognized logging or rethrowing indicators. This is not operation-level error-handling coverage and can misclassify legitimate fallback handling; retain as diagnostic until semantic handling analysis exists.",
                 ["AEG-DES-ADM001"] =
                     "AnemicDomainModelEvaluator currently emits lexical state-to-method heuristics and explicitly does not establish domain-model role or behavior semantics. Keep the metric diagnostic-only until candidate identification and behavior analysis are compiler-backed.",
-                ["AEG-DES-MEDI001"] =
-                    "No validated mediator-coupling index or defensible centralization denominator exists. M4/M5 establish resolved source call-site observations only; call counts do not measure responsibility concentration or excessive mediator centralization.",
                 ["AEG-DES-CIRC001"] =
                     "No dedicated pattern-circular-reference producer exists yet; CircularDependencyEvaluator measures module dependency cycles and is not a semantic substitute.",
                 ["AEG-DES-OVER001"] =
@@ -303,6 +302,40 @@ internal static class ArchitectureRuleMetricContracts
 
         return RuleProducerContracts.TryGetValue(ruleId, out var producers)
             && producers.Contains(producerName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Recognizes an explicit MEDI001 project fact that withholds its candidate
+    /// metric because the semantic candidate projection is incomplete.
+    /// This does not treat an absent producer or arbitrary missing metric as
+    /// insufficient evidence.
+    /// </summary>
+    public static bool TryGetExplicitIncompleteMetricEvidence(
+        ArchitectureRuleDefinition rule,
+        ArchitectureEvaluatorResult fact,
+        out string reason)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(fact);
+
+        reason = string.Empty;
+
+        if (!string.Equals(rule.Id, "AEG-DES-MEDI001", StringComparison.OrdinalIgnoreCase)
+            || rule.Scope != RuleEvaluationScope.Project
+            || !IsDeclaredProducer(rule.Id, fact.Source)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("EvaluationScope"), "Project", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("ProjectionStatus"), "Incomplete", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("AnalysisComplete"), bool.FalseString, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("MetricStatus.MediatorApplicabilityCandidateCount"), "InsufficientEvidence", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("RuntimeExecutionEstablished"), bool.FalseString, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        reason = fact.Metadata?.GetValueOrDefault("CandidateProjectionReason")
+            ?? "MEDI001 withheld its candidate count because production semantic evidence is incomplete.";
+
+        return true;
     }
 
     /// <summary>
@@ -519,6 +552,7 @@ internal static class ArchitectureRuleMetricContracts
         {
             ["AEG-DES-FAC002"] = new("PublicSurfaceRatio", "RatioOfConfiguredMaximum", ComparisonOperator.GreaterThan, 0.0, 0.0, 1.0),
             ["AEG-DES-GOD001"] = new("GodClassSeverity", "MinimumOfLineAndMethodLimitRatios", ComparisonOperator.GreaterThan, 0.0, 1.0, null),
+            ["AEG-DES-MEDI001"] = new("MediatorApplicabilityCandidateCount", "DistinctProductionSourceMethodCoordinationCandidateCount", ComparisonOperator.GreaterThan, 0.0, 0.0, null),
             ["AEG-DES-MEDI002"] = new("MediatorDirectCallCount", "ResolvedProductionSourceCallSiteCount", ComparisonOperator.GreaterThan, 1.0, 0.0, null)
         };
 

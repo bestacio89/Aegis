@@ -250,6 +250,26 @@ public sealed class RuleEngineCore
 
                 if (!metricExists)
                 {
+                    if (ArchitectureRuleMetricContracts.TryGetExplicitIncompleteMetricEvidence(
+                            rule,
+                            fact,
+                            out var incompleteMetricReason))
+                    {
+                        var incompleteThreshold = ResolveThreshold(rule);
+                        insufficientEvidenceReasons[rule.Id] = incompleteMetricReason;
+                        evaluations.Add(CreateInsufficientEvidenceEvaluation(
+                            rule,
+                            fact,
+                            domain,
+                            rule.MetricKey,
+                            observedValue: null,
+                            threshold: double.IsFinite(incompleteThreshold)
+                                ? incompleteThreshold
+                                : null,
+                            reason: incompleteMetricReason));
+                        evaluatedRuleIds.Add(rule.Id);
+                    }
+
                     continue;
                 }
 
@@ -989,8 +1009,8 @@ public sealed class RuleEngineCore
         ArchitectureEvaluatorResult fact,
         string domain,
         string metricKey,
-        double observedValue,
-        double threshold,
+        double? observedValue,
+        double? threshold,
         string reason) =>
         new()
         {

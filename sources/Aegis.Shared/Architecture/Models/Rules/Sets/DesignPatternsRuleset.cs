@@ -170,7 +170,7 @@ public static class DesignPatternRuleset
             Scope = RuleEvaluationScope.File,
             Name = "Mediator Centralization Too High",
             Category = nameof(ArchitectureRuleCategory.DesignPatterns),
-            MetricKey = "CouplingRisk",
+            MetricKey = "MediatorCouplingIndex",
             Operator = ComparisonOperator.GreaterThan,
             Threshold = 0.6,
             Severity = ArchitectureRuleSeverity.Medium,

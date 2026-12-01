@@ -46,6 +46,7 @@ internal static class ArchitectureRuleMetricContracts
 
                 ["AEG-DES-BLD001"] = ["BuilderPatternEvaluator"],
                 ["AEG-DES-CMD001"] = ["CommandPatternEvaluator"],
+                ["AEG-DES-MEDI002"] = ["MediatorSemanticEvidenceEvaluator"],
                 ["AEG-DES-DEC001"] = ["DecoratorPatternEvaluator"],
                 ["AEG-DES-FAC001"] = ["FacadePatternEvaluator"],
                 ["AEG-DES-FAC002"] = ["FacadePatternEvaluator"],
@@ -104,8 +105,6 @@ internal static class ArchitectureRuleMetricContracts
                 ["AEG-DES-FACR001"] = ("FactoryPatternEvaluator", "FactoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-FACR002"] = ("FactoryPatternEvaluator", "FactoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-GOD001"] = ("GodClassEvaluator", "ClassCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
-                ["AEG-DES-MEDI001"] = ("MediatorPatternEvaluator", "MediatorImplementationCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
-                ["AEG-DES-MEDI002"] = ("MediatorPatternEvaluator", "MediatorImplementationCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-OBS001"] = ("ObserverPatternEvaluator", "ObserverCandidateCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-OBS002"] = ("ObserverPatternEvaluator", "ObserverCandidateCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-REPO001"] = ("RepositoryPatternEvaluator", "RepositoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
@@ -125,7 +124,7 @@ internal static class ArchitectureRuleMetricContracts
                 ["AEG-DES-ADM001"] =
                     "AnemicDomainModelEvaluator currently emits lexical state-to-method heuristics and explicitly does not establish domain-model role or behavior semantics. Keep the metric diagnostic-only until candidate identification and behavior analysis are compiler-backed.",
                 ["AEG-DES-MEDI001"] =
-                    "MediatorPatternEvaluator currently emits lexical adoption and service-like call signals, not a validated mediator-coupling index. Pattern usage or service-like calls alone do not prove excessive mediator centralization.",
+                    "No validated mediator-coupling index or defensible centralization denominator exists. M4/M5 establish resolved source call-site observations only; call counts do not measure responsibility concentration or excessive mediator centralization.",
                 ["AEG-DES-CIRC001"] =
                     "No dedicated pattern-circular-reference producer exists yet; CircularDependencyEvaluator measures module dependency cycles and is not a semantic substitute.",
                 ["AEG-DES-OVER001"] =
@@ -146,7 +145,6 @@ internal static class ArchitectureRuleMetricContracts
                 ["AEG-DES-BLD002"] = "BuilderPatternEvaluator treats internal mutation without a fluent return as a mutability violation. Builder implementations commonly mutate internal state while being configured; this heuristic does not prove externally exposed mutable state, so keep diagnostic-only until member accessibility and object-state semantics are resolved.",
                 ["AEG-DES-FACR002"] = "FactoryPatternEvaluator measures instantiation inside factory candidates, where construction is expected; it does not measure direct construction outside a factory boundary.",
                 ["AEG-DES-CMD002"] = "CommandPatternEvaluator pairs command and handler names but does not measure handler overloads.",
-                ["AEG-DES-MEDI002"] = "MediatorPatternEvaluator does not resolve direct handler calls independently from service-like coupling signals.",
                 ["AEG-DES-OBS002"] = "ObserverPatternEvaluator does not emit a file-scope observer coupling index.",
                 ["AEG-DES-SING002"] = "SingletonPatternEvaluator does not currently measure global-state usage.",
                 ["AEG-PERF-R3"] = "No runtime allocation profiler is integrated; static lexical analysis cannot claim a memory allocation rate.",
@@ -520,7 +518,8 @@ internal static class ArchitectureRuleMetricContracts
         new Dictionary<string, MetricSemanticsContract>(StringComparer.OrdinalIgnoreCase)
         {
             ["AEG-DES-FAC002"] = new("PublicSurfaceRatio", "RatioOfConfiguredMaximum", ComparisonOperator.GreaterThan, 0.0, 0.0, 1.0),
-            ["AEG-DES-GOD001"] = new("GodClassSeverity", "MinimumOfLineAndMethodLimitRatios", ComparisonOperator.GreaterThan, 0.0, 1.0, null)
+            ["AEG-DES-GOD001"] = new("GodClassSeverity", "MinimumOfLineAndMethodLimitRatios", ComparisonOperator.GreaterThan, 0.0, 1.0, null),
+            ["AEG-DES-MEDI002"] = new("MediatorDirectCallCount", "ResolvedProductionSourceCallSiteCount", ComparisonOperator.GreaterThan, 1.0, 0.0, null)
         };
 
     public static bool TryValidateMetricContract(ArchitectureRuleDefinition rule, ArchitectureEvaluatorResult fact, double value, double threshold, out string reason)
@@ -757,6 +756,26 @@ internal static class ArchitectureRuleMetricContracts
                 $"Rule '{rule.Id}' requires evidence from [{string.Join(", ", allowedProducers)}], " +
                 $"but fact producer '{fact.Source}' is not a declared producer for this rule.";
             return false;
+        }
+
+        if (string.Equals(rule.Id, "AEG-DES-MEDI002", StringComparison.OrdinalIgnoreCase))
+        {
+            var metadata = fact.Metadata;
+            if (metadata is null
+                || !string.Equals(metadata.GetValueOrDefault("ProjectionStatus"), "Complete", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("SemanticIndexStatus"), "Complete", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("SemanticEvidenceLevel"), "Observed", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("MediatorSourceOwnership"), "Production", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("RuntimeExecutionEstablished"), bool.FalseString, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(metadata.GetValueOrDefault("DirectHandlerEvidenceIds"))
+                || !fact.Metrics.TryGetValue(rule.MetricKey, out var directCallCount)
+                || !double.IsFinite(directCallCount)
+                || directCallCount < 1)
+            {
+                reason =
+                    $"Rule '{rule.Id}' requires complete, unambiguous, production-owned semantic direct-handler call-site evidence; diagnostic, test, unknown-ownership, incomplete, and empty observations are not eligible.";
+                return false;
+            }
         }
 
         var declarationCountKey = GetNamingDeclarationCountKey(rule.Id);

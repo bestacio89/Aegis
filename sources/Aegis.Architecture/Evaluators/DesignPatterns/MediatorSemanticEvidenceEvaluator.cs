@@ -97,6 +97,17 @@ public sealed class MediatorSemanticEvidenceEvaluator
                 result.Metrics["ObservedDirectHandlerCallCount"] = directHandlerCount;
             }
 
+            if (projection.Status == MediatorEvidenceProjectionStatus.Complete
+                && file.Ownership == ProjectSourceRootOwnership.Production
+                && !file.DirectHandlerAttributionAmbiguous
+                && file.ObservedDirectHandlerCallCount is int productionDirectHandlerCount
+                && productionDirectHandlerCount > 0)
+            {
+                result.Metrics["MediatorDirectCallCount"] = productionDirectHandlerCount;
+                result.Metadata["MetricUnit.MediatorDirectCallCount"] =
+                    "ResolvedProductionSourceCallSiteCount";
+            }
+
             results.Add(result);
         }
 

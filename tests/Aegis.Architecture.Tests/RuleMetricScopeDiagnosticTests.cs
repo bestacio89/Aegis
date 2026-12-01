@@ -361,7 +361,6 @@ public sealed class RuleMetricScopeDiagnosticTests
     [InlineData("FacadePatternEvaluator", "FacadeCandidateCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles", "AEG-DES-FAC002")]
     [InlineData("FactoryPatternEvaluator", "FactoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles", "AEG-DES-FACR001")]
     [InlineData("FactoryPatternEvaluator", "FactoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles", "AEG-DES-FACR002")]
-    [InlineData("MediatorPatternEvaluator", "MediatorImplementationCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles", "AEG-DES-MEDI001")]
     [InlineData("RepositoryPatternEvaluator", "RepositoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles", "AEG-DES-REPO001")]
     public void Candidate_rules_are_not_applicable_only_after_every_source_file_was_analyzed(
         string producer,

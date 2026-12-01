@@ -1,0 +1,140 @@
+using Aegis.Architecture.RuleEngines;
+using Aegis.Shared.Architecture.Enums;
+using Aegis.Shared.Architecture.Models;
+using Aegis.Shared.Architecture.Models.Policies;
+using Aegis.Shared.Architecture.Models.Rules;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Aegis.Architecture.Tests;
+
+public sealed class MediatorRuleAlignmentTests
+{
+    [Fact]
+    public void Mediator002_violates_only_for_complete_production_semantic_direct_handler_calls()
+    {
+        var engine = CreateEngine(CreatePolicy());
+        var outcome = engine.EvaluateDetailed(
+            new ProjectArchitectureContext(),
+            [CreateSemanticFact("Production", "Complete", 2)]);
+
+        outcome.Evaluations.Should().ContainSingle(
+            item => item.RuleId == "AEG-DES-MEDI002")
+            .Which.Status.Should().Be(RuleEvaluationStatus.Violated);
+        outcome.Results.Should().ContainSingle(
+            result => result.RuleId == "AEG-DES-MEDI002");
+    }
+
+    [Theory]
+    [InlineData("Test", "Complete")]
+    [InlineData("Unknown", "Complete")]
+    [InlineData("Production", "Incomplete")]
+    [InlineData("Production", "Ambiguous")]
+    public void Mediator002_withholds_rule_eligibility_without_complete_production_attribution(
+        string ownership,
+        string projectionStatus)
+    {
+        var engine = CreateEngine(CreatePolicy());
+        var outcome = engine.EvaluateDetailed(
+            new ProjectArchitectureContext(),
+            [CreateSemanticFact(ownership, projectionStatus, 2)]);
+
+        outcome.Evaluations.Should().NotContain(
+            item => item.RuleId == "AEG-DES-MEDI002");
+        outcome.Results.Should().NotContain(
+            result => result.RuleId == "AEG-DES-MEDI002");
+    }
+
+    [Fact]
+    public void Mediator002_rejects_legacy_heuristic_producer_even_when_metric_key_matches()
+    {
+        var engine = CreateEngine(CreatePolicy());
+        var legacyFact = CreateSemanticFact("Production", "Complete", 3);
+        legacyFact.Source = "MediatorPatternEvaluator";
+
+        var outcome = engine.EvaluateDetailed(
+            new ProjectArchitectureContext(),
+            [legacyFact]);
+
+        outcome.Evaluations.Should().NotContain(
+            item => item.RuleId == "AEG-DES-MEDI002");
+        outcome.Results.Should().NotContain(
+            result => result.RuleId == "AEG-DES-MEDI002");
+    }
+
+    [Fact]
+    public void Mediator001_remains_unsupported_and_legacy_candidate_summaries_cannot_mark_it_not_applicable()
+    {
+        var engine = CreateEngine(CreatePolicy());
+        var legacySummary = new ArchitectureEvaluatorResult(
+            "MediatorPatternEvaluator",
+            "MediatorSummary")
+        {
+            Metrics = new Dictionary<string, double>
+            {
+                ["MediatorImplementationCount"] = 0,
+                ["AnalyzedFiles"] = 10,
+                ["DiscoveredFiles"] = 10,
+                ["UnreadableFiles"] = 0
+            },
+            Metadata = new Dictionary<string, string>
+            {
+                ["EvaluationScope"] = "Project",
+                ["AnalysisComplete"] = "true",
+                ["AnalysisStatus"] = "Completed"
+            }
+        };
+
+        var outcome = engine.EvaluateDetailed(
+            new ProjectArchitectureContext(),
+            [legacySummary]);
+
+        ArchitectureRuleRegistry.GetById("AEG-DES-MEDI001")!.MetricKey
+            .Should().Be("MediatorCouplingIndex");
+        outcome.Stats.RulesNotApplicable.Should().NotContain("AEG-DES-MEDI001");
+        outcome.Stats.UnsupportedRuleReasons.Should().ContainKey("AEG-DES-MEDI001");
+        outcome.Evaluations.Should().NotContain(
+            item => item.RuleId == "AEG-DES-MEDI001");
+    }
+
+    private static AegisArchitecturePolicy CreatePolicy()
+    {
+        var policy = new AegisArchitecturePolicy();
+        policy.Architecture.DesignPatterns.EnforceMediatorPattern = true;
+        return policy;
+    }
+
+    private static RuleEngineCore CreateEngine(AegisArchitecturePolicy policy) =>
+        new(NullLogger<RuleEngineCore>.Instance, policy);
+
+    private static ArchitectureEvaluatorResult CreateSemanticFact(
+        string ownership,
+        string projectionStatus,
+        int directCallCount)
+    {
+        return new ArchitectureEvaluatorResult(
+            "MediatorSemanticEvidenceEvaluator",
+            "src/Handlers/OrderHandler.cs")
+        {
+            Category = "MediatorSemanticEvidence",
+            Metrics = new Dictionary<string, double>
+            {
+                ["MediatorDirectCallCount"] = directCallCount
+            },
+            Metadata = new Dictionary<string, string>
+            {
+                ["EvaluationScope"] = "File",
+                ["FilePath"] = "src/Handlers/OrderHandler.cs",
+                ["ProjectionStatus"] = projectionStatus,
+                ["SemanticIndexStatus"] = "Complete",
+                ["SemanticEvidenceLevel"] = "Observed",
+                ["MediatorSourceOwnership"] = ownership,
+                ["RuntimeExecutionEstablished"] = bool.FalseString,
+                ["DirectHandlerEvidenceIds"] = "run-0:relationship-12",
+                ["MetricUnit.MediatorDirectCallCount"] =
+                    "ResolvedProductionSourceCallSiteCount"
+            }
+        };
+    }
+}

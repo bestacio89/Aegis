@@ -19,5 +19,6 @@ public enum SemanticRelationshipKind
     LoadsDynamically = 10,
     Actualizes = 11,
     Imports = 12,
-    Exports = 13
+    Exports = 13,
+    ImplementsMember = 14
 }

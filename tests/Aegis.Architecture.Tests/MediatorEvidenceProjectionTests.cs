@@ -1,4 +1,5 @@
 using Aegis.Architecture.Analysis.Semantics;
+using Aegis.Architecture.Evaluators;
 using Aegis.Architecture.Evaluators.DesignPatterns;
 using Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 using Aegis.Shared.Architecture.Enums;

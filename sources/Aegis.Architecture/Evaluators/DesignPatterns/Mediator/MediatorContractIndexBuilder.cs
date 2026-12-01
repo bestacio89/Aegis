@@ -4,7 +4,7 @@ using Aegis.Shared.Architecture.Models;
 namespace Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 
 /// <summary>
-/// Builds the C# mediator contract view from existing semantic relationships.
+/// Builds the C# mediator contract and call-evidence view from one semantic context.
 /// Compiler-specific display syntax is normalized only within this C# boundary.
 /// </summary>
 public static class MediatorContractIndexBuilder
@@ -35,62 +35,57 @@ public static class MediatorContractIndexBuilder
         var pipelineStages = new List<MediatorContractMatch>();
         var ambiguous = new List<MediatorAmbiguousContract>();
         var registrationMatches = new List<MediatorRegistrationMatch>();
+        var dispatchCalls = new List<MediatorDispatchCallMatch>();
+        var directHandlerCalls = new List<MediatorDirectHandlerCallMatch>();
         var isComplete = csharpRunIndexes.All(item => item.run.IsComplete);
 
         foreach (var (run, runIndex) in csharpRunIndexes)
         {
-            var occurrences = symbolIndex.ForRun(runIndex);
-            var symbolsById = occurrences
+            var symbolsById = symbolIndex.ForRun(runIndex)
                 .Where(item => !string.IsNullOrWhiteSpace(item.Symbol.Id))
                 .GroupBy(item => item.Symbol.Id, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(item => item.Symbol).ToArray(),
+                    StringComparer.Ordinal);
 
-            foreach (var relationship in run.Relationships)
+            var resolvedRelationships = run.Relationships
+                .Select((relationship, index) => (relationship, index))
+                .Where(item =>
+                    item.relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
+                    && !string.IsNullOrWhiteSpace(item.relationship.SourceSymbolId)
+                    && !string.IsNullOrWhiteSpace(item.relationship.TargetSymbolId))
+                .ToArray();
+
+            foreach (var item in resolvedRelationships.Where(item =>
+                         item.relationship.Kind == SemanticRelationshipKind.Implements))
             {
-                if (relationship.Kind != SemanticRelationshipKind.Implements)
-                    continue;
-
-                if (relationship.ResolutionStatus != SemanticResolutionStatus.Resolved
-                    || string.IsNullOrWhiteSpace(relationship.SourceSymbolId)
-                    || string.IsNullOrWhiteSpace(relationship.TargetSymbolId))
+                if (!TryGetSingleSymbol(symbolsById, item.relationship.SourceSymbolId, out var implementingSymbol)
+                    || !TryGetSingleSymbol(symbolsById, item.relationship.TargetSymbolId!, out var contractSymbol))
                 {
                     isComplete = false;
                     continue;
                 }
 
-                if (!symbolsById.TryGetValue(relationship.SourceSymbolId, out var sourceMatches)
-                    || sourceMatches.Length != 1
-                    || !symbolsById.TryGetValue(relationship.TargetSymbolId, out var targetMatches)
-                    || targetMatches.Length != 1)
+                if (implementingSymbol.Origin == SemanticSymbolOrigin.External
+                    || contractSymbol.Origin != SemanticSymbolOrigin.External)
+                    continue;
+
+                if (!TryResolveDefinition(contractSymbol, registry, null, out var candidates))
                 {
-                    isComplete = false;
-                    continue;
-                }
+                    if (candidates.Count > 1)
+                    {
+                        ambiguous.Add(new MediatorAmbiguousContract(
+                            implementingSymbol,
+                            contractSymbol,
+                            Array.AsReadOnly(candidates.ToArray())));
+                    }
+                    else if (candidates.Count == 0
+                        && !CSharpConstructedContractIdentity.TryParse(contractSymbol.QualifiedName, out _))
+                    {
+                        isComplete = false;
+                    }
 
-                var implementingSymbol = sourceMatches[0].Symbol;
-                var contractSymbol = targetMatches[0].Symbol;
-                if (implementingSymbol.Origin is SemanticSymbolOrigin.External
-                    || contractSymbol.Origin is not SemanticSymbolOrigin.External)
-                    continue;
-
-                if (!CSharpConstructedContractIdentity.TryParse(
-                    contractSymbol.QualifiedName,
-                    out var identity))
-                {
-                    isComplete = false;
-                    continue;
-                }
-
-                var candidates = registry.FindExact("C#", identity.DefinitionName, identity.GenericArity);
-                if (candidates.Count == 0)
-                    continue;
-
-                if (candidates.Count > 1)
-                {
-                    ambiguous.Add(new MediatorAmbiguousContract(
-                        implementingSymbol,
-                        contractSymbol,
-                        Array.AsReadOnly(candidates.ToArray())));
                     continue;
                 }
 
@@ -100,14 +95,13 @@ public static class MediatorContractIndexBuilder
                     or MediatorContractRole.Handler
                     or MediatorContractRole.Dispatcher
                     or MediatorContractRole.PipelineStage))
-                {
                     continue;
-                }
 
                 string? handledMessageType = null;
                 if (definition.HandledMessageTypeArgumentPosition is int argumentPosition)
                 {
-                    if (argumentPosition >= identity.TypeArguments.Count)
+                    if (!CSharpConstructedContractIdentity.TryParse(contractSymbol.QualifiedName, out var identity)
+                        || argumentPosition >= identity.TypeArguments.Count)
                     {
                         isComplete = false;
                         continue;
@@ -116,10 +110,7 @@ public static class MediatorContractIndexBuilder
                     handledMessageType = identity.TypeArguments[argumentPosition];
                 }
 
-                var match = new MediatorContractMatch(
-                    implementingSymbol,
-                    definition,
-                    handledMessageType)
+                var match = new MediatorContractMatch(implementingSymbol, definition, handledMessageType)
                 {
                     ContractTypeIdentity = contractSymbol.QualifiedName
                 };
@@ -141,6 +132,92 @@ public static class MediatorContractIndexBuilder
                         break;
                 }
             }
+
+            foreach (var item in run.Relationships.Select((relationship, index) => (relationship, index)))
+            {
+                var relationship = item.relationship;
+                if (relationship.Kind != SemanticRelationshipKind.Calls
+                    || relationship.ResolutionStatus != SemanticResolutionStatus.Resolved
+                    || string.IsNullOrWhiteSpace(relationship.SourceSymbolId)
+                    || string.IsNullOrWhiteSpace(relationship.TargetSymbolId))
+                {
+                    continue;
+                }
+
+                if (!TryGetSingleSymbol(symbolsById, relationship.SourceSymbolId, out var caller)
+                    || !TryGetSingleSymbol(symbolsById, relationship.TargetSymbolId, out var targetMethod)
+                    || !IsMethod(targetMethod))
+                {
+                    isComplete = false;
+                    continue;
+                }
+
+                if (targetMethod.ContainingSymbolId is null
+                    || !TryGetSingleSymbol(symbolsById, targetMethod.ContainingSymbolId, out var targetType))
+                {
+                    isComplete = false;
+                    continue;
+                }
+
+                var evidence = new SemanticRelationshipEvidence(
+                    runIndex,
+                    item.index,
+                    run.RunId,
+                    run.Language,
+                    run.EngineId,
+                    run.ProjectPath,
+                    run.Status,
+                    relationship);
+
+                var dispatcher = ResolveCallContract(
+                    targetMethod,
+                    targetType,
+                    resolvedRelationships,
+                    symbolsById,
+                    registry,
+                    MediatorContractRole.Dispatcher);
+
+                if (dispatcher.Ambiguous)
+                {
+                    isComplete = false;
+                    continue;
+                }
+
+                if (dispatcher.ContractType is not null && dispatcher.Definition is not null)
+                {
+                    dispatchCalls.Add(new MediatorDispatchCallMatch(
+                        evidence,
+                        caller,
+                        targetMethod,
+                        dispatcher.ContractType,
+                        dispatcher.Definition));
+                }
+
+                var handler = ResolveCallContract(
+                    targetMethod,
+                    targetType,
+                    resolvedRelationships,
+                    symbolsById,
+                    registry,
+                    MediatorContractRole.Handler);
+
+                if (handler.Ambiguous)
+                {
+                    isComplete = false;
+                    continue;
+                }
+
+                if (handler.ContractType is not null && handler.Definition is not null)
+                {
+                    directHandlerCalls.Add(new MediatorDirectHandlerCallMatch(
+                        evidence,
+                        caller,
+                        targetMethod,
+                        handler.ContractType,
+                        handler.Definition,
+                        handler.IsImplementation ? targetType : null));
+                }
+            }
         }
 
         return new MediatorContractIndex(
@@ -157,6 +234,8 @@ public static class MediatorContractIndexBuilder
                 .ThenBy(item => item.Registration.RegistrationCallSiteId, StringComparer.Ordinal)
                 .ThenBy(item => item.CorrelationKind)
                 .ToArray()),
+            SortDispatchCalls(dispatchCalls),
+            SortDirectHandlerCalls(directHandlerCalls),
             !isComplete
                 ? MediatorContractIndexStatus.Incomplete
                 : messages.Count == 0
@@ -164,9 +243,124 @@ public static class MediatorContractIndexBuilder
                     && dispatchers.Count == 0
                     && pipelineStages.Count == 0
                     && ambiguous.Count == 0
+                    && dispatchCalls.Count == 0
+                    && directHandlerCalls.Count == 0
                     ? MediatorContractIndexStatus.NotApplicable
                     : MediatorContractIndexStatus.Complete);
     }
+
+    private static (
+        SemanticSymbol? ContractType,
+        MediatorContractDefinition? Definition,
+        bool IsImplementation,
+        bool Ambiguous)
+        ResolveCallContract(
+            SemanticSymbol targetMethod,
+            SemanticSymbol targetType,
+            IReadOnlyList<(SemanticRelationship relationship, int index)> resolvedRelationships,
+            IReadOnlyDictionary<string, SemanticSymbol[]> symbolsById,
+            MediatorContractRegistry registry,
+            MediatorContractRole role)
+    {
+        if (!CSharpConstructedContractIdentity.TryParse(targetType.QualifiedName, out var targetIdentity))
+            return (null, null, false, false);
+
+        var directCandidates = registry.FindExact(
+                "C#",
+                targetIdentity.DefinitionName,
+                targetIdentity.GenericArity)
+            .Where(definition => definition.Role == role)
+            .ToArray();
+
+        if (directCandidates.Length > 1)
+            return (null, null, false, true);
+
+        if (directCandidates.Length == 1)
+            return (targetType, directCandidates[0], false, false);
+
+        var implementationCandidates = new List<(SemanticSymbol ContractType, MediatorContractDefinition Definition)>();
+        foreach (var item in resolvedRelationships.Where(item =>
+                     item.relationship.Kind == SemanticRelationshipKind.ImplementsMember
+                     && StringComparer.Ordinal.Equals(item.relationship.SourceSymbolId, targetMethod.Id)))
+        {
+            if (!TryGetSingleSymbol(symbolsById, item.relationship.TargetSymbolId!, out var contractMethod)
+                || contractMethod.ContainingSymbolId is null
+                || !TryGetSingleSymbol(symbolsById, contractMethod.ContainingSymbolId, out var contractType)
+                || !CSharpConstructedContractIdentity.TryParse(contractType.QualifiedName, out var contractIdentity))
+            {
+                continue;
+            }
+
+            var definitions = registry.FindExact(
+                    "C#",
+                    contractIdentity.DefinitionName,
+                    contractIdentity.GenericArity)
+                .Where(definition => definition.Role == role)
+                .ToArray();
+
+            if (definitions.Length > 1)
+                return (null, null, true, true);
+
+            if (definitions.Length == 1)
+                implementationCandidates.Add((contractType, definitions[0]));
+        }
+
+        var distinctCandidates = implementationCandidates
+            .GroupBy(candidate => (
+                candidate.ContractType.Id,
+                candidate.Definition.FullyQualifiedName,
+                candidate.Definition.GenericArity))
+            .Select(group => group.First())
+            .ToArray();
+
+        return distinctCandidates.Length switch
+        {
+            0 => (null, null, false, false),
+            1 => (
+                distinctCandidates[0].ContractType,
+                distinctCandidates[0].Definition,
+                true,
+                false),
+            _ => (null, null, true, true)
+        };
+    }
+
+    private static bool TryResolveDefinition(
+        SemanticSymbol contractSymbol,
+        MediatorContractRegistry registry,
+        MediatorContractRole? role,
+        out IReadOnlyList<MediatorContractDefinition> candidates)
+    {
+        if (!CSharpConstructedContractIdentity.TryParse(contractSymbol.QualifiedName, out var identity))
+        {
+            candidates = Array.Empty<MediatorContractDefinition>();
+            return false;
+        }
+
+        candidates = registry.FindExact("C#", identity.DefinitionName, identity.GenericArity)
+            .Where(definition => role is null || definition.Role == role)
+            .ToArray();
+        return candidates.Count == 1;
+    }
+
+    private static bool TryGetSingleSymbol(
+        IReadOnlyDictionary<string, SemanticSymbol[]> symbolsById,
+        string symbolId,
+        out SemanticSymbol symbol)
+    {
+        if (symbolsById.TryGetValue(symbolId, out var matches) && matches.Length == 1)
+        {
+            symbol = matches[0];
+            return true;
+        }
+
+        symbol = null!;
+        return false;
+    }
+
+    private static bool IsMethod(SemanticSymbol symbol) =>
+        symbol.Kind == SemanticSymbolKind.Method
+        && symbol.DeclarationRole == SemanticDeclarationRole.Method;
 
     private static void AddRegistrationMatches(
         IReadOnlyList<SemanticRegistrationEvidence> registrations,
@@ -221,6 +415,22 @@ public static class MediatorContractIndexBuilder
             .ThenBy(item => item.Definition.FullyQualifiedName, StringComparer.Ordinal)
             .ToArray());
 
+    private static IReadOnlyList<MediatorDispatchCallMatch> SortDispatchCalls(
+        IEnumerable<MediatorDispatchCallMatch> matches) =>
+        Array.AsReadOnly(matches
+            .OrderBy(item => item.Evidence.RunIndex)
+            .ThenBy(item => item.Evidence.RelationshipIndex)
+            .ThenBy(item => item.Definition.FullyQualifiedName, StringComparer.Ordinal)
+            .ToArray());
+
+    private static IReadOnlyList<MediatorDirectHandlerCallMatch> SortDirectHandlerCalls(
+        IEnumerable<MediatorDirectHandlerCallMatch> matches) =>
+        Array.AsReadOnly(matches
+            .OrderBy(item => item.Evidence.RunIndex)
+            .ThenBy(item => item.Evidence.RelationshipIndex)
+            .ThenBy(item => item.Definition.FullyQualifiedName, StringComparer.Ordinal)
+            .ToArray());
+
     private static MediatorContractIndex Empty(MediatorContractIndexStatus status) =>
         new(
             Array.Empty<MediatorContractMatch>(),
@@ -229,5 +439,7 @@ public static class MediatorContractIndexBuilder
             Array.Empty<MediatorContractMatch>(),
             Array.Empty<MediatorAmbiguousContract>(),
             Array.Empty<MediatorRegistrationMatch>(),
+            Array.Empty<MediatorDispatchCallMatch>(),
+            Array.Empty<MediatorDirectHandlerCallMatch>(),
             status);
 }

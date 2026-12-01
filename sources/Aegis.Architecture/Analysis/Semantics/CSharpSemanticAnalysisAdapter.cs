@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Aegis.Shared.Architecture.Enums;
@@ -843,8 +844,31 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             : semanticModel.GetDeclaredSymbol(declaration, cancellationToken) as IMethodSymbol;
     }
 
-    private static string LanguageIdentity(ISymbol symbol, string identity) =>
-        $"CSharp|{symbol.Kind}|{identity}";
+    private static string LanguageIdentity(ISymbol symbol, string identity)
+    {
+        if (symbol is not IMethodSymbol method)
+            return $"CSharp|{symbol.Kind}|{identity}";
+
+        var definition = method.OriginalDefinition;
+        var containingIdentity = definition.ContainingSymbol?.ToDisplayString(
+            SymbolDisplayFormat.FullyQualifiedFormat) ?? string.Empty;
+        var parameterIdentity = string.Join(
+            ",",
+            definition.Parameters.Select(parameter =>
+                $"{parameter.RefKind}:{parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}"));
+        var returnTypeIdentity = definition.ReturnType.ToDisplayString(
+            SymbolDisplayFormat.FullyQualifiedFormat);
+
+        return string.Join(
+            "|",
+            "CSharp",
+            "Method",
+            containingIdentity,
+            definition.MetadataName,
+            definition.MethodKind,
+            definition.Arity.ToString(CultureInfo.InvariantCulture),
+            $"({parameterIdentity})->{returnTypeIdentity}");
+    }
 
     private static string CreateStableId(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

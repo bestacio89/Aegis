@@ -13,6 +13,10 @@ public static class MediatorEvidenceProjectionBuilder
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+
     public static MediatorEvidenceProjection Build(
         ProjectArchitectureContext context,
         MediatorContractIndex index)
@@ -324,9 +328,7 @@ public static class MediatorEvidenceProjectionBuilder
 
         return normalizedCandidate.StartsWith(
             parentPrefix,
-            PathComparer == StringComparer.OrdinalIgnoreCase
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal);
+            PathComparison);
     }
 
     private static string NormalizePath(string path) =>
@@ -350,8 +352,7 @@ public static class MediatorEvidenceProjectionBuilder
         catch (Exception exception) when (
             exception is ArgumentException
                 or IOException
-                or NotSupportedException
-                or PathTooLongException)
+                or NotSupportedException)
         {
             return false;
         }

@@ -594,12 +594,17 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         if (contractMember.ContainingType is { } contractType)
             AddSymbol(contractType, request, sourceTrees, symbols);
 
+        var implementationDeclaration = implementation.DeclaringSyntaxReferences
+            .Select(reference => reference.GetSyntax())
+            .FirstOrDefault(node => sourceTrees.Contains(node.SyntaxTree))
+            ?? declaration;
+
         AddRelationship(
             implementationId,
             contractMemberId,
             null,
             SemanticRelationshipKind.ImplementsMember,
-            declaration,
+            implementationDeclaration,
             request,
             relationships);
     }

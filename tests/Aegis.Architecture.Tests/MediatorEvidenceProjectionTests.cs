@@ -45,10 +45,8 @@ public sealed class MediatorEvidenceProjectionTests
         var fileFact = results.Should().ContainSingle(result =>
             result.Metadata.GetValueOrDefault(BaseArchitectureEvaluator.FilePathMetadataKey)
                 == file.FilePath).Subject;
-        fileFact.Metrics.Should().ContainKey("ObservedMediatorDispatchCallCount")
-            .WhoseValue.Should().Be(1);
-        fileFact.Metrics.Should().ContainKey("ObservedDirectHandlerCallCount")
-            .WhoseValue.Should().Be(2);
+        fileFact.Metrics["ObservedMediatorDispatchCallCount"].Should().Be(1);
+        fileFact.Metrics["ObservedDirectHandlerCallCount"].Should().Be(2);
         fileFact.Metadata["SemanticEvidenceLevel"].Should().Be("Observed");
         fileFact.Metadata["RuntimeExecutionEstablished"].Should().Be(bool.FalseString);
         fileFact.Metadata["MediatorSourceOwnership"].Should().Be("Production");

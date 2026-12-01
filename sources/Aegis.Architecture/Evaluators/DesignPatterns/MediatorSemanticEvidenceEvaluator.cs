@@ -1,4 +1,5 @@
 using Aegis.Architecture.Evaluators;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;

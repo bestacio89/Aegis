@@ -158,13 +158,12 @@ public static class MediatorContractIndexBuilder
                 }
 
                 if (!IsMethod(targetMethod))
-                {
-                    isComplete = false;
                     continue;
-                }
 
-                if (targetMethod.ContainingSymbolId is null
-                    || !TryGetSingleSymbol(symbolsById, targetMethod.ContainingSymbolId, out var targetType))
+                if (targetMethod.ContainingSymbolId is null)
+                    continue;
+
+                if (!TryGetSingleSymbol(symbolsById, targetMethod.ContainingSymbolId, out var targetType))
                 {
                     isComplete = false;
                     continue;

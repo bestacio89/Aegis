@@ -131,7 +131,7 @@ public sealed class CSharpSemanticAnalysisAdapterTests
         var implementation = run.Relationships.Should().ContainSingle(relationship =>
             relationship.Kind == SemanticRelationshipKind.ImplementsMember
             && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
-            && relationship.TargetSymbolId is not null).Which;
+            && relationship.TargetSymbolId != null).Which;
         var implementationMethod = run.Symbols.Should().ContainSingle(symbol =>
             symbol.Id == implementation.SourceSymbolId).Which;
         var contractMethod = run.Symbols.Should().ContainSingle(symbol =>

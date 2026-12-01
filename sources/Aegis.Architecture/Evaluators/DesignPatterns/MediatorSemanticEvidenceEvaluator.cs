@@ -1,0 +1,170 @@
+using Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
+using Aegis.Shared.Architecture.Models;
+using Aegis.Shared.Architecture.Models.Policies;
+using Aegis.Shared.Architecture.Models.Policies.Architecture;
+using Franz.Common.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Aegis.Architecture.Evaluators.DesignPatterns;
+
+/// <summary>
+/// Projects resolved C# mediator dispatch and direct-handler call observations
+/// into file-scoped evaluator facts. It does not infer runtime execution and
+/// does not participate in legacy mediator scoring or rule interpretation.
+/// </summary>
+public sealed class MediatorSemanticEvidenceEvaluator
+    : BaseArchitectureEvaluator, IScopedDependency
+{
+    private readonly MediatorContractRegistry _registry;
+
+    public MediatorSemanticEvidenceEvaluator(
+        ILogger<MediatorSemanticEvidenceEvaluator> logger,
+        IOptions<AegisArchitecturePolicy> options)
+        : base(logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _registry = MediatorContractRegistryLoader.Load(
+            options.Value.Architecture.DesignPatterns ?? new DesignPatternPolicy());
+    }
+
+    public override string Name => "MediatorSemanticEvidenceEvaluator";
+
+    public override string[] SupportedLanguages => ["C#"];
+
+    public override string[] SupportedFrameworks => ["LanguageAgnostic"];
+
+    protected override async Task<IEnumerable<ArchitectureEvaluatorResult>> EvaluateCoreAsync(
+        string projectPath,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        await Task.CompletedTask.ConfigureAwait(false);
+
+        if (Context is null)
+            return [];
+
+        if (Context.SemanticSymbolIndex is null)
+        {
+            return
+            [
+                CreateProjectionStatusFact(
+                    projectPath,
+                    "Incomplete",
+                    "The semantic symbol index is unavailable; no numeric measurements were produced.",
+                    indexStatus: "Unavailable")
+            ];
+        }
+
+        var index = MediatorContractIndexBuilder.Build(Context, _registry);
+        var projection = MediatorEvidenceProjectionBuilder.Build(Context, index);
+        var results = new List<ArchitectureEvaluatorResult>();
+
+        foreach (var file in projection.Files)
+        {
+            token.ThrowIfCancellationRequested();
+
+            var result = CreateResult(file.FilePath, "MediatorSemanticEvidence");
+            result.RelatedPattern = "Mediator";
+            result.Summary =
+                "Resolved mediator source call-site observations. Runtime dispatch, handler resolution, and execution are not established.";
+            result.Metadata["SemanticEvidenceLevel"] = "Observed";
+            result.Metadata["ProjectionStatus"] = projection.Status.ToString();
+            result.Metadata["SemanticIndexStatus"] = projection.IndexStatus.ToString();
+            result.Metadata["SourceOwnership"] = file.Ownership.ToString();
+            result.Metadata["RuntimeExecutionEstablished"] = bool.FalseString;
+            result.Metadata["DispatchEvidenceIds"] = string.Join(",", file.DispatchEvidenceIds);
+            result.Metadata["DirectHandlerEvidenceIds"] = string.Join(",", file.DirectHandlerEvidenceIds);
+            result.Metadata["EvidenceLines"] = string.Join(",", file.EvidenceLines);
+            result.Metadata["DuplicateObservationsCollapsed"] =
+                file.DuplicateObservationsCollapsed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            if (file.DispatchAttributionAmbiguous)
+                result.Metadata["DispatchMeasurementStatus"] = "AmbiguousAttribution";
+
+            if (file.DirectHandlerAttributionAmbiguous)
+                result.Metadata["DirectHandlerMeasurementStatus"] = "AmbiguousAttribution";
+
+            if (file.ObservedDispatchCallCount is int dispatchCount && dispatchCount > 0)
+            {
+                result.Metrics["ObservedMediatorDispatchCallCount"] = dispatchCount;
+            }
+
+            if (file.ObservedDirectHandlerCallCount is int directHandlerCount
+                && directHandlerCount > 0)
+            {
+                result.Metrics["ObservedDirectHandlerCallCount"] = directHandlerCount;
+            }
+
+            results.Add(result);
+        }
+
+        results.Add(CreateProjectionStatusFact(
+            projectPath,
+            projection.Status.ToString(),
+            CreateProjectionSummary(projection),
+            projection.IndexStatus.ToString(),
+            projection.UnattributedEvidenceCount,
+            projection.AmbiguousFileCount,
+            projection.DuplicateObservationsCollapsed));
+
+        return results;
+    }
+
+    private ArchitectureEvaluatorResult CreateProjectionStatusFact(
+        string projectPath,
+        string status,
+        string reason,
+        string indexStatus,
+        int unattributedEvidenceCount = 0,
+        int ambiguousFileCount = 0,
+        int duplicateObservationsCollapsed = 0)
+    {
+        var result = new ArchitectureEvaluatorResult(
+            Name,
+            Path.GetFullPath(projectPath))
+        {
+            Category = "MediatorSemanticEvidenceProjection",
+            RelatedPattern = "Mediator",
+            Summary = reason,
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [EvaluationScopeMetadataKey] = ProjectScope,
+                ["ProjectionStatus"] = status,
+                ["SemanticIndexStatus"] = indexStatus,
+                ["SemanticEvidenceLevel"] = "Observed",
+                ["RuntimeExecutionEstablished"] = bool.FalseString,
+                ["UnattributedEvidenceCount"] = unattributedEvidenceCount.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture),
+                ["AmbiguousFileCount"] = ambiguousFileCount.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture),
+                ["DuplicateObservationsCollapsed"] = duplicateObservationsCollapsed.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+            }
+        };
+
+        return result;
+    }
+
+    private static string CreateProjectionSummary(MediatorEvidenceProjection projection)
+    {
+        if (!projection.HasCallEvidence)
+        {
+            return projection.Status switch
+            {
+                MediatorEvidenceProjectionStatus.Incomplete =>
+                    "Semantic mediator evidence is incomplete; absence of call observations is not evidence of absence.",
+                MediatorEvidenceProjectionStatus.NotApplicable =>
+                    "The completed C# semantic index contains no registered mediator contract or call observations.",
+                _ =>
+                    "The completed semantic index contains no resolved mediator dispatch or direct-handler call observations."
+            };
+        }
+
+        return
+            $"Projected {projection.Files.Count} source files; " +
+            $"{projection.UnattributedEvidenceCount} call observations could not be attributed; " +
+            $"{projection.AmbiguousFileCount} files have ambiguous source-site attribution; " +
+            $"{projection.DuplicateObservationsCollapsed} repeated build observations were collapsed.";
+    }
+}

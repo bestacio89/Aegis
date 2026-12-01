@@ -753,7 +753,35 @@ function addModuleImportExportRelationships(sourceFile) {
     visitModuleExpressions(sourceFile);
 }
 
-function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
+function receiverTypeSymbolId(node) {
+    if (!ts.isCallExpression(node)
+        || (!ts.isPropertyAccessExpression(node.expression)
+            && !ts.isElementAccessExpression(node.expression))) return null;
+
+    const receiverExpression = node.expression.expression;
+    const receiverType = checker.getTypeAtLocation(receiverExpression);
+    const unsupportedFlags = ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never
+        | ts.TypeFlags.TypeParameter | ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike
+        | ts.TypeFlags.BooleanLike | ts.TypeFlags.ESSymbolLike | ts.TypeFlags.BigIntLike
+        | ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void
+        | ts.TypeFlags.Union | ts.TypeFlags.Intersection;
+    if ((receiverType.flags & unsupportedFlags) !== 0) return null;
+
+    const receiverSymbol = receiverType.aliasSymbol ?? receiverType.getSymbol();
+    if (!receiverSymbol) return null;
+    const declaration = receiverSymbol.valueDeclaration ?? receiverSymbol.declarations?.[0];
+    if (!declaration || ![
+        ts.SyntaxKind.ClassDeclaration,
+        ts.SyntaxKind.ClassExpression,
+        ts.SyntaxKind.InterfaceDeclaration,
+        ts.SyntaxKind.TypeAliasDeclaration,
+        ts.SyntaxKind.EnumDeclaration
+    ].includes(declaration.kind)) return null;
+
+    return getOrEmitSymbol(receiverSymbol, declaration);
+}
+
+function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile, receiverTypeId = null) {
     const sourceId = getOrEmitSymbol(sourceSymbol, node);
     if (!sourceId) return;
     const targetId = getOrEmitSymbol(targetSymbol, node);
@@ -767,6 +795,7 @@ function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile) {
         unresolvedTarget: targetId ? null : targetName,
         kind,
         resolutionStatus: targetId ? 1 : 3,
+        receiverTypeSymbolId: receiverTypeId,
         isTestCode: isTestSource(sourceFile.fileName),
         provenance: [{
             analyzerId: "typescript-compiler-api", source: 2,
@@ -818,7 +847,7 @@ function visit(sourceFile) {
             const declaration = signature?.getDeclaration();
             const target = declaration?.name ? checker.getSymbolAtLocation(declaration.name)
                 : declaration ? checker.getSymbolAtLocation(declaration) : null;
-            if (source) addRelationship(source, target, 4, node, sourceFile);
+            if (source) addRelationship(source, target, 4, node, sourceFile, receiverTypeSymbolId(node));
         }
         ts.forEachChild(node, relationshipsVisitor);
     }

@@ -117,6 +117,15 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 run(): void;
             }
 
+            interface HeroRepository {
+                findById(id: string): void;
+            }
+
+            export function loadHero(repository: HeroRepository): void {
+                repository.findById("hero");
+                repository.findById("hero-2");
+            }
+
             /** Public controller API documentation. */
             @Controller("/heroes")
             export class HeroesController implements HeroContract {
@@ -245,6 +254,25 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             var helperSymbol = run.Symbols.Should().ContainSingle(symbol =>
                 symbol.Name == "helper").Which;
             helperSymbol.DeclarationRole.Should().Be(SemanticDeclarationRole.Method);
+            var heroRepositorySymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "HeroRepository").Which;
+            var loadHeroSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "loadHero").Which;
+            var findByIdSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "findById").Which;
+            var repositoryCalls = run.Relationships
+                .Where(relationship =>
+                    relationship.Kind == SemanticRelationshipKind.Calls
+                    && relationship.SourceSymbolId == loadHeroSymbol.Id
+                    && relationship.TargetSymbolId == findByIdSymbol.Id)
+                .ToArray();
+            repositoryCalls.Should().HaveCount(2);
+            repositoryCalls.Should().OnlyContain(relationship =>
+                relationship.ReceiverTypeSymbolId == heroRepositorySymbol.Id);
+            repositoryCalls.SelectMany(relationship => relationship.Provenance)
+                .Select(provenance => (provenance.StartLine, provenance.StartColumn))
+                .Distinct()
+                .Should().HaveCount(2);
             helperSymbol.EffectiveAccessibility.Should().Be(SemanticAccessibility.Private);
             helperSymbol.Mutability.Should().Be(SemanticMutability.NotApplicable);
             var sharedHeroDeclaration = run.Symbols.Should().ContainSingle(symbol =>

@@ -71,7 +71,7 @@ public sealed class MediatorSemanticEvidenceEvaluator
             result.Metadata["SemanticEvidenceLevel"] = "Observed";
             result.Metadata["ProjectionStatus"] = projection.Status.ToString();
             result.Metadata["SemanticIndexStatus"] = projection.IndexStatus.ToString();
-            result.Metadata["SourceOwnership"] = file.Ownership.ToString();
+            result.Metadata["MediatorSourceOwnership"] = file.Ownership.ToString();
             result.Metadata["RuntimeExecutionEstablished"] = bool.FalseString;
             result.Metadata["DispatchEvidenceIds"] = string.Join(",", file.DispatchEvidenceIds);
             result.Metadata["DirectHandlerEvidenceIds"] = string.Join(",", file.DirectHandlerEvidenceIds);

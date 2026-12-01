@@ -207,6 +207,14 @@ public static class MediatorEvidenceProjectionBuilder
                 continue;
             }
 
+            if (lineGroup.Any(call => !call.ColumnNumber.HasValue)
+                && lineGroup.Any(call => call.ColumnNumber.HasValue))
+            {
+                isAmbiguous = true;
+                evidenceIds.AddRange(lineGroup.Select(call => call.EvidenceId));
+                continue;
+            }
+
             foreach (var columnGroup in lineGroup
                          .GroupBy(call => call.ColumnNumber)
                          .OrderBy(group => group.Key))

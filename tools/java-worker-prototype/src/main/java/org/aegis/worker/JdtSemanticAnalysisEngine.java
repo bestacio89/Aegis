@@ -1187,7 +1187,8 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             if (declaration == null || declaration.isRecovered()) return null;
 
             addExternalTypeIfNeeded(declaration, file, node, test);
-            return bindingId(declaration);
+            String symbolId = bindingId(declaration);
+            return symbols.containsKey(symbolId) ? symbolId : null;
         }
 
         private void addAnnotation(String sourceId, ITypeBinding target, String unresolved,

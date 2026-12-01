@@ -80,6 +80,7 @@ public sealed class JavaSemanticAnalysisEndToEndTests
 
                 public Order find(String id)
                 {
+                    repository.findById(id);
                     return repository.findById(id);
                 }
             }
@@ -140,6 +141,26 @@ public sealed class JavaSemanticAnalysisEndToEndTests
                 Assert.NotEmpty(run.Symbols);
                 Assert.NotEmpty(run.Relationships);
                 Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.AffectsCoverage);
+
+                var orderRepository = Assert.Single(run.Symbols, symbol =>
+                    symbol.Name == "OrderRepository");
+                var orderServiceFind = Assert.Single(run.Symbols, symbol =>
+                    symbol.Name == "find" && symbol.ContainingSymbolId != null);
+                var repositoryFindById = Assert.Single(run.Symbols, symbol =>
+                    symbol.Name == "findById");
+                var repositoryCalls = run.Relationships
+                    .Where(relationship =>
+                        relationship.Kind == SemanticRelationshipKind.Calls
+                        && relationship.SourceSymbolId == orderServiceFind.Id
+                        && relationship.TargetSymbolId == repositoryFindById.Id)
+                    .ToArray();
+                Assert.Equal(2, repositoryCalls.Length);
+                Assert.All(repositoryCalls, relationship =>
+                    Assert.Equal(orderRepository.Id, relationship.ReceiverTypeSymbolId));
+                Assert.Equal(2, repositoryCalls.SelectMany(relationship => relationship.Provenance)
+                    .Select(provenance => (provenance.StartLine, provenance.StartColumn))
+                    .Distinct()
+                    .Count());
 
                 Assert.Equal(3, context.ArchitectureComponents.Count);
                 Assert.Contains(context.ArchitectureComponents, component =>

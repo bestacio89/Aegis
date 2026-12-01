@@ -9,6 +9,8 @@ public sealed class MediatorContractIndex
         IReadOnlyList<MediatorContractMatch> pipelineStages,
         IReadOnlyList<MediatorAmbiguousContract> ambiguousContracts,
         IReadOnlyList<MediatorRegistrationMatch> registrationMatches,
+        IReadOnlyList<MediatorDispatchCallMatch> dispatchCalls,
+        IReadOnlyList<MediatorDirectHandlerCallMatch> directHandlerCalls,
         MediatorContractIndexStatus status)
     {
         Messages = messages;
@@ -17,6 +19,8 @@ public sealed class MediatorContractIndex
         PipelineStages = pipelineStages;
         AmbiguousContracts = ambiguousContracts;
         RegistrationMatches = registrationMatches;
+        DispatchCalls = dispatchCalls;
+        DirectHandlerCalls = directHandlerCalls;
         Status = status;
     }
 
@@ -35,6 +39,18 @@ public sealed class MediatorContractIndex
     /// Entries do not establish runtime resolution, dispatch, or execution.
     /// </summary>
     public IReadOnlyList<MediatorRegistrationMatch> RegistrationMatches { get; }
+
+    /// <summary>
+    /// Resolved source call sites whose target method belongs to a registered dispatcher
+    /// contract or a compiler-confirmed implementation of one. This is not runtime proof.
+    /// </summary>
+    public IReadOnlyList<MediatorDispatchCallMatch> DispatchCalls { get; }
+
+    /// <summary>
+    /// Resolved source call sites that directly invoke a registered handler contract member
+    /// or its compiler-confirmed concrete implementation. This is not runtime execution proof.
+    /// </summary>
+    public IReadOnlyList<MediatorDirectHandlerCallMatch> DirectHandlerCalls { get; }
 
     public MediatorContractIndexStatus Status { get; }
 }

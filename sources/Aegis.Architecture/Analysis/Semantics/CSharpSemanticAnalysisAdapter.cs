@@ -161,7 +161,31 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                     AddTypeRelationship(source, baseType, SemanticRelationshipKind.Inherits, declaration, request, sourceTreeSet, symbols, relationships);
 
                 foreach (var interfaceType in source.Interfaces)
+                {
                     AddTypeRelationship(source, interfaceType, SemanticRelationshipKind.Implements, declaration, request, sourceTreeSet, symbols, relationships);
+
+                    foreach (var interfaceMember in interfaceType.GetMembers().OfType<IMethodSymbol>())
+                    {
+                        if (source.FindImplementationForInterfaceMember(interfaceMember) is not IMethodSymbol implementation
+                            || implementation.MethodKind is MethodKind.PropertyGet
+                                or MethodKind.PropertySet
+                                or MethodKind.EventAdd
+                                or MethodKind.EventRemove
+                                or MethodKind.EventRaise)
+                        {
+                            continue;
+                        }
+
+                        AddMethodImplementationRelationship(
+                            implementation,
+                            interfaceMember,
+                            declaration,
+                            request,
+                            sourceTreeSet,
+                            symbols,
+                            relationships);
+                    }
+                }
             }
 
             foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -545,6 +569,37 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         AddRelationship(sourceId, targetId, null, kind, declaration, request, relationships);
     }
 
+    private static void AddMethodImplementationRelationship(
+        IMethodSymbol implementation,
+        IMethodSymbol contractMember,
+        SyntaxNode declaration,
+        SemanticAnalysisRequest request,
+        IReadOnlySet<SyntaxTree> sourceTrees,
+        IDictionary<string, SemanticSymbol> symbols,
+        IDictionary<string, SemanticRelationship> relationships)
+    {
+        var implementationId = CreateStableId(LanguageIdentity(
+            implementation,
+            implementation.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        var contractMemberId = CreateStableId(LanguageIdentity(
+            contractMember,
+            contractMember.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+
+        AddSymbol(implementation, request, sourceTrees, symbols);
+        AddSymbol(implementation.ContainingType, request, sourceTrees, symbols);
+        AddSymbol(contractMember, request, sourceTrees, symbols);
+        AddSymbol(contractMember.ContainingType, request, sourceTrees, symbols);
+
+        AddRelationship(
+            implementationId,
+            contractMemberId,
+            null,
+            SemanticRelationshipKind.ImplementsMember,
+            declaration,
+            request,
+            relationships);
+    }
+
     private static void AddCallRelationship(
         IMethodSymbol source,
         IMethodSymbol? target,
@@ -561,7 +616,11 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             ? null
             : CreateStableId(LanguageIdentity(target, target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
         if (target is not null)
+        {
             AddSymbol(target, request, sourceTrees, symbols);
+            if (target.ContainingType is not null)
+                AddSymbol(target.ContainingType, request, sourceTrees, symbols);
+        }
 
         AddRelationship(
             sourceId,

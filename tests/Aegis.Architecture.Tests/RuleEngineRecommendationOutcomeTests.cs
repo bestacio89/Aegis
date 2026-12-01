@@ -74,11 +74,11 @@ public sealed class RuleEngineRecommendationOutcomeTests
 
     private static ArchitectureRuleDefinition CreateRule(RuleOutcomeKind outcomeKind) => new()
     {
-        Id = "TEST-REC-001",
+        Id = "AEG-ARCH-R1",
         Name = "Test advisory recommendation",
-        Category = "DesignPatterns",
+        Category = "Architecture",
         Scope = RuleEvaluationScope.Project,
-        MetricKey = "CandidateCount",
+        MetricKey = "CircularDependencyCount",
         Threshold = 0,
         Operator = ComparisonOperator.GreaterThan,
         Severity = Aegis.Shared.Architecture.Enums.ArchitectureRuleSeverity.Info,
@@ -87,20 +87,20 @@ public sealed class RuleEngineRecommendationOutcomeTests
     };
 
     private static ArchitectureEvaluatorResult ProjectFact(string projectName, double value) =>
-        new("TestRecommendationEvaluator", projectName)
+        new("CircularDependencyEvaluator", projectName)
         {
             Category = "ArchitectureSummary",
             ProjectName = projectName,
             Metrics = new Dictionary<string, double>
             {
-                ["CandidateCount"] = value
+                ["CircularDependencyCount"] = value
             },
             Evidence = "Candidate relationship evidence is available.",
             Metadata = new Dictionary<string, string>
             {
                 ["EvaluationScope"] = "Project",
                 ["AnalysisComplete"] = "true",
-                ["Evidence.CandidateCount"] = "Candidate relationship evidence is available."
+                ["Evidence.CircularDependencyCount"] = "Candidate relationship evidence is available."
             }
         };
 }

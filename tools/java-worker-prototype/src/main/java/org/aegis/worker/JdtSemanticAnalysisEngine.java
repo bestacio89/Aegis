@@ -1,6 +1,7 @@
 package org.aegis.worker;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.compiler.IProblem;
@@ -1187,8 +1188,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             if (declaration == null || declaration.isRecovered()) return null;
 
             addExternalTypeIfNeeded(declaration, file, node, test);
-            String symbolId = bindingId(declaration);
-            return symbols.containsKey(symbolId) ? symbolId : null;
+            return bindingId(declaration);
         }
 
         private void addAnnotation(String sourceId, ITypeBinding target, String unresolved,
@@ -1457,7 +1457,15 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             JsonArray symbolArray = new JsonArray();
             symbols.values().forEach(symbolArray::add);
             JsonArray relationshipArray = new JsonArray();
-            relationships.values().forEach(relationshipArray::add);
+            relationships.values().forEach(relationship -> {
+                JsonElement receiverTypeSymbolId = relationship.get("receiverTypeSymbolId");
+                if (receiverTypeSymbolId != null
+                    && !receiverTypeSymbolId.isJsonNull()
+                    && !symbols.containsKey(receiverTypeSymbolId.getAsString())) {
+                    relationship.add("receiverTypeSymbolId", null);
+                }
+                relationshipArray.add(relationship);
+            });
             result.add("symbols", symbolArray);
             result.add("documentationEvidence", documentationEvidence);
             result.add("relationships", relationshipArray);

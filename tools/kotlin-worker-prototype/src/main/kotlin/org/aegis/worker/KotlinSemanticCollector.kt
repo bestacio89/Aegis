@@ -975,7 +975,13 @@ class KotlinSemanticCollector(
     }
 
     private fun addRelationship(sourceId: String, targetId: String, kind: Int, offset: Int, file: IrFile?) {
-        val key = "$sourceId|$kind|$targetId"
+        val occurrenceIdentity = if (kind == 4) {
+            val fileIdentity = file?.fileEntry?.name ?: "<unknown-file>"
+            "|$fileIdentity|$offset"
+        } else {
+            ""
+        }
+        val key = "$sourceId|$kind|$targetId$occurrenceIdentity"
         val relationship = relationships.getOrPut(key) {
             JsonObject().apply {
                 addProperty("id", key)

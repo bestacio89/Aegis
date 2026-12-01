@@ -28,7 +28,11 @@ public sealed class KotlinSemanticAnalysisEndToEndTests
             import sample.domain.OrderRepository
 
             class WorkerProbe(private val repository: OrderRepository) {
-                fun execute(id: String): String = repository.findById(id).id
+                fun execute(id: String): String {
+                val first = repository.findById(id)
+                val second = repository.findById(id)
+                return first.id + second.id
+            }
             }
             """);
         await File.WriteAllTextAsync(
@@ -226,6 +230,22 @@ public sealed class KotlinSemanticAnalysisEndToEndTests
             Assert.Contains(run.Relationships, relationship =>
                 (relationship.Kind is SemanticRelationshipKind.Calls or SemanticRelationshipKind.References)
                 && domainSymbolIds.Contains(relationship.TargetSymbolId ?? string.Empty));
+
+            var executeSymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.application.WorkerProbe.execute");
+            var findByIdSymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.domain.OrderRepository.findById");
+            var repeatedCalls = run.Relationships
+                .Where(relationship =>
+                    relationship.Kind == SemanticRelationshipKind.Calls
+                    && relationship.SourceSymbolId == executeSymbol.Id
+                    && relationship.TargetSymbolId == findByIdSymbol.Id)
+                .ToArray();
+            Assert.Equal(2, repeatedCalls.Length);
+            Assert.Equal(2, repeatedCalls.SelectMany(relationship => relationship.Provenance)
+                .Select(provenance => (provenance.StartLine, provenance.StartColumn))
+                .Distinct()
+                .Count());
 
             var context = new ProjectArchitectureContext
             {

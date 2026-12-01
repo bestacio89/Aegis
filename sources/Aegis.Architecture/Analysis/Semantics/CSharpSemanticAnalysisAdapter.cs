@@ -586,9 +586,12 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             contractMember.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
 
         AddSymbol(implementation, request, sourceTrees, symbols);
-        AddSymbol(implementation.ContainingType, request, sourceTrees, symbols);
+        if (implementation.ContainingType is { } implementationType)
+            AddSymbol(implementationType, request, sourceTrees, symbols);
+
         AddSymbol(contractMember, request, sourceTrees, symbols);
-        AddSymbol(contractMember.ContainingType, request, sourceTrees, symbols);
+        if (contractMember.ContainingType is { } contractType)
+            AddSymbol(contractType, request, sourceTrees, symbols);
 
         AddRelationship(
             implementationId,

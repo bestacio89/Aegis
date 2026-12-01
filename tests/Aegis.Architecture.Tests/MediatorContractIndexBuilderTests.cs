@@ -120,7 +120,7 @@ public sealed class MediatorContractIndexBuilderTests
                 "MediatR.IPublisher"
             });
         index.DispatchCalls.Should().OnlyContain(call =>
-            call.TargetMethod.Name is "Send" or "Publish");
+            call.TargetMethod.Name == "Send" || call.TargetMethod.Name == "Publish");
         index.DispatchCalls.Select(call => call.Evidence.RelationshipIndex)
             .Should().OnlyHaveUniqueItems();
 
@@ -131,10 +131,10 @@ public sealed class MediatorContractIndexBuilderTests
         index.DirectHandlerCalls.Select(call => call.Evidence.RelationshipIndex)
             .Should().OnlyHaveUniqueItems();
         index.DirectHandlerCalls.Should().ContainSingle(call =>
-            call.HandlerImplementationSymbol is not null
+            call.HandlerImplementationSymbol != null
             && call.HandlerImplementationSymbol.Name == "RequestHandler");
         index.DirectHandlerCalls.Should().Contain(call =>
-            call.HandlerImplementationSymbol is null
+            call.HandlerImplementationSymbol == null
             && call.HandlerContractSymbol.QualifiedName.Contains(
                 "MediatR.IRequestHandler",
                 StringComparison.Ordinal));

@@ -145,8 +145,19 @@ public static class MediatorContractIndexBuilder
                 }
 
                 if (!TryGetSingleSymbol(symbolsById, relationship.SourceSymbolId, out var caller)
-                    || !TryGetSingleSymbol(symbolsById, relationship.TargetSymbolId, out var targetMethod)
-                    || !IsMethod(targetMethod))
+                    || !TryGetSingleSymbol(symbolsById, relationship.TargetSymbolId, out var targetMethod))
+                {
+                    isComplete = false;
+                    continue;
+                }
+
+                if (targetMethod.Kind == SemanticSymbolKind.Constructor
+                    || targetMethod.DeclarationRole == SemanticDeclarationRole.Constructor)
+                {
+                    continue;
+                }
+
+                if (!IsMethod(targetMethod))
                 {
                     isComplete = false;
                     continue;

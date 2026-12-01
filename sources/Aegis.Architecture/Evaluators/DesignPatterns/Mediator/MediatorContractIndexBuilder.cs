@@ -160,10 +160,10 @@ public static class MediatorContractIndexBuilder
                 if (!IsMethod(targetMethod))
                     continue;
 
-                if (targetMethod.ContainingSymbolId is null)
+                if (relationship.ReceiverTypeSymbolId is null)
                     continue;
 
-                if (!TryGetSingleSymbol(symbolsById, targetMethod.ContainingSymbolId, out var targetType))
+                if (!TryGetSingleSymbol(symbolsById, relationship.ReceiverTypeSymbolId, out var targetType))
                 {
                     isComplete = false;
                     continue;

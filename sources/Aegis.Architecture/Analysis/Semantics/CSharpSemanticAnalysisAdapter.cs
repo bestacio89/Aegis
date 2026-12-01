@@ -196,7 +196,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                     continue;
 
                 var target = semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
-                AddCallRelationship(source, target, invocation, request, sourceTreeSet, symbols, relationships);
+                AddCallRelationship(source, target, invocation, semanticModel, request, sourceTreeSet, symbols, relationships);
                 if (target is not null && TryCreateRegistrationEvidence(target, source, invocation, request, out var registration))
                     registrations.Add(registration);
             }
@@ -208,7 +208,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                     continue;
 
                 var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
-                AddCallRelationship(source, target, creation, request, sourceTreeSet, symbols, relationships);
+                AddCallRelationship(source, target, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
             }
 
             foreach (var creation in root.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
@@ -218,7 +218,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                     continue;
 
                 var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
-                AddCallRelationship(source, target, creation, request, sourceTreeSet, symbols, relationships);
+                AddCallRelationship(source, target, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
             }
         }
 
@@ -567,7 +567,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         var targetId = CreateStableId(LanguageIdentity(target, target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
         AddSymbol(source, request, sourceTrees, symbols);
         AddSymbol(target, request, sourceTrees, symbols);
-        AddRelationship(sourceId, targetId, null, kind, declaration, request, relationships);
+        AddRelationship(sourceId, targetId, null, null, kind, declaration, request, relationships);
     }
 
     private static void AddMethodImplementationRelationship(
@@ -603,6 +603,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             implementationId,
             contractMemberId,
             null,
+            null,
             SemanticRelationshipKind.ImplementsMember,
             implementationDeclaration,
             request,
@@ -613,6 +614,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         IMethodSymbol source,
         IMethodSymbol? target,
         SyntaxNode declaration,
+        SemanticModel semanticModel,
         SemanticAnalysisRequest request,
         IReadOnlySet<SyntaxTree> sourceTrees,
         IDictionary<string, SemanticSymbol> symbols,
@@ -631,20 +633,53 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 AddSymbol(target.ContainingType, request, sourceTrees, symbols);
         }
 
+        var receiverType = declaration is InvocationExpressionSyntax invocation
+            ? ResolveInvocationReceiverType(invocation, semanticModel)
+            : null;
+        var receiverTypeId = receiverType is null
+            ? null
+            : CreateStableId(LanguageIdentity(
+                receiverType,
+                receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        if (receiverType is not null)
+            AddSymbol(receiverType, request, sourceTrees, symbols);
+
         AddRelationship(
             sourceId,
             targetId,
             target?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? declaration.ToString(),
+            receiverTypeId,
             SemanticRelationshipKind.Calls,
             declaration,
             request,
             relationships);
     }
 
+    private static INamedTypeSymbol? ResolveInvocationReceiverType(
+        InvocationExpressionSyntax invocation,
+        SemanticModel semanticModel)
+    {
+        ExpressionSyntax? receiverExpression = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Expression,
+            MemberBindingExpressionSyntax => invocation.Ancestors()
+                .OfType<ConditionalAccessExpressionSyntax>()
+                .FirstOrDefault()?.Expression,
+            _ => null
+        };
+
+        if (receiverExpression is null)
+            return null;
+
+        return semanticModel.GetTypeInfo(receiverExpression).Type as INamedTypeSymbol
+            ?? semanticModel.GetSymbolInfo(receiverExpression).Symbol as INamedTypeSymbol;
+    }
+
     private static void AddRelationship(
         string sourceId,
         string? targetId,
         string? unresolvedTarget,
+        string? receiverTypeSymbolId,
         SemanticRelationshipKind kind,
         SyntaxNode declaration,
         SemanticAnalysisRequest request,
@@ -652,13 +687,16 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
     {
         var location = declaration.GetLocation();
         var span = location.GetLineSpan();
-        var identity = $"{sourceId}|{targetId}|{kind}|{location.SourceTree?.FilePath}|{declaration.SpanStart}|{declaration.Span.Length}";
+        var identity = receiverTypeSymbolId is null
+            ? $"{sourceId}|{targetId}|{kind}|{location.SourceTree?.FilePath}|{declaration.SpanStart}|{declaration.Span.Length}"
+            : $"{sourceId}|{targetId}|{receiverTypeSymbolId}|{kind}|{location.SourceTree?.FilePath}|{declaration.SpanStart}|{declaration.Span.Length}";
         var id = CreateStableId(identity);
         relationships[id] = new SemanticRelationship
         {
             Id = id,
             SourceSymbolId = sourceId,
             TargetSymbolId = targetId,
+            ReceiverTypeSymbolId = receiverTypeSymbolId,
             UnresolvedTarget = targetId is null ? unresolvedTarget : null,
             Kind = kind,
             ResolutionStatus = targetId is null ? SemanticResolutionStatus.Unresolved : SemanticResolutionStatus.Resolved,

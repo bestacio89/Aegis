@@ -245,8 +245,15 @@ public static class MediatorApplicabilityOwnershipProjectionBuilder
         }
 
         var module = moduleMatches[0];
-        if (module.IsTestProject || module.IsTestSupport)
+        if (module.IsTestProject
+            || module.IsTestSupport
+            || string.Equals(module.Type, "Test", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(module.Type, "TestSupport", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(module.ProjectKind, "Test", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(module.ProjectKind, "TestSupport", StringComparison.OrdinalIgnoreCase))
+        {
             return ProjectSourceRootOwnership.Test;
+        }
 
         if (string.IsNullOrWhiteSpace(occurrence.Symbol.FilePath))
             return ProjectSourceRootOwnership.Unknown;

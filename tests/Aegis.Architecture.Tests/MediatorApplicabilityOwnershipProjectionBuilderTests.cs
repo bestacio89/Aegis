@@ -92,6 +92,19 @@ public sealed class MediatorApplicabilityOwnershipProjectionBuilderTests
     }
 
     [Fact]
+    public void Build_treats_test_project_kind_as_test_ownership_even_without_boolean_flags()
+    {
+        var context = CreateContext(ProjectSourceRootOwnership.Production);
+        context.Modules[0].ProjectKind = "Test";
+
+        var projection = MediatorApplicabilityOwnershipProjectionBuilder.Build(context);
+
+        var ownership = projection.Symbols.Should().ContainSingle().Which;
+        ownership.Status.Should().Be(MediatorApplicabilityOwnershipStatus.TestOwned);
+        ownership.IsResolvedProduction.Should().BeFalse();
+    }
+
+    [Fact]
     public void Build_does_not_assign_external_symbols_to_the_consumer_project()
     {
         var context = CreateContext(ProjectSourceRootOwnership.Production);

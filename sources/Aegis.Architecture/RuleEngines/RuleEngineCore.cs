@@ -34,17 +34,30 @@ public sealed class RuleEngineCore
     public RuleEngineCore(
         ILogger<RuleEngineCore> logger,
         AegisArchitecturePolicy policy)
+        : this(logger, policy, ArchitectureRuleRegistry.All)
+    {
+    }
+
+    private RuleEngineCore(
+        ILogger<RuleEngineCore> logger,
+        AegisArchitecturePolicy policy,
+        IEnumerable<ArchitectureRuleDefinition> rules)
     {
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(rules);
 
         _logger = logger;
         _policy = policy;
-
-        _rules = ArchitectureRuleRegistry.All
-            .Where(rule => rule.Enabled)
-            .ToList();
+        _rules = rules.Where(rule => rule.Enabled).ToList();
     }
+
+    /// <summary>Creates an engine over an explicit rule set without changing the global registry.</summary>
+    public static RuleEngineCore Create(
+        ILogger<RuleEngineCore> logger,
+        AegisArchitecturePolicy policy,
+        IEnumerable<ArchitectureRuleDefinition> rules) =>
+        new(logger, policy, rules);
 
     public void ApplyPolicy(AegisArchitecturePolicy newPolicy)
     {
@@ -369,15 +382,22 @@ public sealed class RuleEngineCore
 
                 var evaluatedAt = DateTimeOffset.UtcNow;
 
-                // Record both outcomes. Results below remain violations only.
+                var isRecommendation = rule.OutcomeKind == RuleOutcomeKind.Recommendation;
+                var evaluationStatus = isRecommendation
+                    ? isViolation
+                        ? RuleEvaluationStatus.Recommended
+                        : RuleEvaluationStatus.NoRecommendation
+                    : isViolation
+                        ? RuleEvaluationStatus.Violated
+                        : RuleEvaluationStatus.Passed;
+
+                // Recommendation outcomes are recorded separately from compliance checks.
                 evaluations.Add(new RuleEvaluationResult
                 {
                     RuleId = rule.Id,
                     RuleName = rule.Name,
                     MetricKey = metricKey,
-                    Status = isViolation
-                        ? RuleEvaluationStatus.Violated
-                        : RuleEvaluationStatus.Passed,
+                    Status = evaluationStatus,
                     Scope = rule.Scope.ToString(),
                     Target = isProjectFact
                         ? fact.ProjectName ?? fact.Target
@@ -386,17 +406,37 @@ public sealed class RuleEngineCore
                     ObservedValue = metricValue,
                     Threshold = threshold,
                     ComparisonOperator = rule.Operator.ToString(),
-                    ReasonCode = isViolation
-                        ? "RuleViolated"
-                        : "RulePassed",
-                    Reason = isViolation
-                        ? $"Metric '{metricKey}' violated the configured threshold."
-                        : $"Metric '{metricKey}' satisfied the configured threshold.",
+                    ReasonCode = evaluationStatus switch
+                    {
+                        RuleEvaluationStatus.Recommended => "RecommendationAvailable",
+                        RuleEvaluationStatus.NoRecommendation => "NoRecommendationRequired",
+                        RuleEvaluationStatus.Violated => "RuleViolated",
+                        _ => "RulePassed"
+                    },
+                    Reason = evaluationStatus switch
+                    {
+                        RuleEvaluationStatus.Recommended => "The measured condition supports an advisory recommendation; it is not a compliance violation.",
+                        RuleEvaluationStatus.NoRecommendation => "The measured condition does not require an advisory recommendation.",
+                        RuleEvaluationStatus.Violated => $"Metric '{metricKey}' violated the configured threshold.",
+                        _ => $"Metric '{metricKey}' satisfied the configured threshold."
+                    },
                     Evaluator = fact.Source,
                     EvaluatedAt = evaluatedAt
                 });
 
                 evaluatedRuleIds.Add(rule.Id);
+
+                if (isRecommendation)
+                {
+                    if (!rulesByDomain.TryGetValue(domain, out var recommendationRules))
+                    {
+                        recommendationRules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        rulesByDomain[domain] = recommendationRules;
+                    }
+
+                    recommendationRules.Add(rule.Id);
+                    continue;
+                }
 
                 if (isViolation)
                 {
@@ -599,6 +639,12 @@ public sealed class RuleEngineCore
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
 
+        var distinctRecommendedRules = evaluations
+            .Where(evaluation => evaluation.Status == RuleEvaluationStatus.Recommended)
+            .Select(evaluation => evaluation.RuleId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
         var stats = new RuleEvaluationStats
         {
             RulesRegistered = _rules.Count,
@@ -620,6 +666,11 @@ public sealed class RuleEngineCore
                 evaluation => evaluation.Status == RuleEvaluationStatus.Passed),
             EvaluationsViolated = evaluations.Count(
                 evaluation => evaluation.Status == RuleEvaluationStatus.Violated),
+            EvaluationsRecommended = evaluations.Count(
+                evaluation => evaluation.Status == RuleEvaluationStatus.Recommended),
+            EvaluationsWithoutRecommendation = evaluations.Count(
+                evaluation => evaluation.Status == RuleEvaluationStatus.NoRecommendation),
+            RulesRecommended = distinctRecommendedRules,
             EvaluationsNotEvaluated = evaluations.Count(
                 evaluation => evaluation.Status == RuleEvaluationStatus.NotEvaluated),
             EvaluationsInsufficientEvidence = evaluations.Count(

@@ -46,6 +46,15 @@ public sealed class RuleEvaluationStats
 
     public int EvaluationsViolated { get; init; }
 
+    /// <summary>Completed advisory evaluations that produced a recommendation.</summary>
+    public int EvaluationsRecommended { get; init; }
+
+    /// <summary>Completed advisory evaluations that found no recommendation necessary.</summary>
+    public int EvaluationsWithoutRecommendation { get; init; }
+
+    /// <summary>Distinct advisory rules with at least one recommendation.</summary>
+    public int RulesRecommended { get; init; }
+
     public int EvaluationsNotEvaluated { get; init; }
 
     public int EvaluationsInsufficientEvidence { get; init; }

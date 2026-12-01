@@ -8,6 +8,8 @@ public enum RuleEvaluationStatus
 {
     Passed,
     Violated,
+    Recommended,
+    NoRecommendation,
     NotApplicable,
     NotEvaluated,
     InsufficientEvidence,

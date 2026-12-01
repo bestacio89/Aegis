@@ -4,8 +4,9 @@ namespace Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 
 /// <summary>
 /// File-scoped projection of resolved mediator call-site observations.
-/// Null counts mean that attribution was not reliable enough to publish a
-/// numeric observation count; zero is never synthesized for absent evidence.
+/// Null counts mean that the category has no observed call sites or that
+/// attribution was not reliable enough to publish a numeric observation count;
+/// zero is never synthesized for absent evidence.
 /// </summary>
 public sealed record MediatorFileEvidenceProjection(
     string FilePath,

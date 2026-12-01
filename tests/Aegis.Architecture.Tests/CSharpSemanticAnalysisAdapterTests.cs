@@ -152,6 +152,72 @@ public sealed class CSharpSemanticAnalysisAdapterTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_Preserves_method_identity_across_types_overloads_and_interface_contracts()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("MethodIdentity.cs", """
+            namespace Sample;
+
+            public sealed class Request { }
+
+            public interface IHandlerA
+            {
+                void Handle(Request request);
+            }
+
+            public interface IHandlerB
+            {
+                void Handle(Request request);
+            }
+
+            public sealed class RequestHandler : IHandlerA, IHandlerB
+            {
+                public void Handle(Request request) { }
+            }
+
+            public sealed class Other
+            {
+                public void Handle() { }
+                public void Handle(int value) { }
+            }
+
+            public sealed class Caller
+            {
+                public void Run(RequestHandler handler, Other other, Request request)
+                {
+                    handler.Handle(request);
+                    other.Handle();
+                }
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        var handleMethods = run.Symbols
+            .Where(symbol => symbol.Name == "Handle")
+            .ToArray();
+        handleMethods.Should().HaveCount(5);
+        handleMethods.Select(symbol => symbol.Id).Should().OnlyHaveUniqueItems();
+
+        var implementationRelationships = run.Relationships
+            .Where(relationship => relationship.Kind == SemanticRelationshipKind.ImplementsMember)
+            .ToArray();
+        implementationRelationships.Should().HaveCount(2);
+        implementationRelationships.Select(relationship => relationship.TargetSymbolId)
+            .Should().OnlyHaveUniqueItems();
+        implementationRelationships.Select(relationship => relationship.SourceSymbolId)
+            .Distinct(StringComparer.Ordinal)
+            .Should().ContainSingle();
+
+        var calls = run.Relationships
+            .Where(relationship => relationship.Kind == SemanticRelationshipKind.Calls)
+            .ToArray();
+        calls.Should().HaveCount(2);
+        calls.Select(relationship => relationship.TargetSymbolId)
+            .Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public async Task AnalyzeAsync_Extracts_compiler_resolved_generic_service_type_mappings()
     {
         using var workspace = new TemporaryCSharpWorkspace();

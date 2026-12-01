@@ -115,6 +115,117 @@ public sealed class MediatorContractIndexBuilderTests
                 StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Build_recognizes_franz_and_team_defined_dispatcher_contracts_and_preserves_test_scope()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Dispatchers.cs", """
+            namespace Franz.Common.Mediator.Dispatchers
+            {
+                public interface IDispatcher
+                {
+                    void Dispatch(object message);
+                }
+            }
+
+            namespace Sample
+            {
+                public interface ICustomDispatcher
+                {
+                    void Route(object message);
+                }
+
+                public sealed class Caller
+                {
+                    public void Run(
+                        Franz.Common.Mediator.Dispatchers.IDispatcher franz,
+                        ICustomDispatcher custom,
+                        object message)
+                    {
+                        franz.Dispatch(message);
+                        custom.Route(message);
+                    }
+                }
+            }
+            """);
+
+        var request = CreateRequest(workspace);
+        request.IncludeTestCode = true;
+        var run = await new CSharpSemanticAnalysisAdapter().AnalyzeAsync(request);
+        var policy = new DesignPatternPolicy();
+        policy.MediatorContractEntries.Add(new MediatorContractPolicyEntry
+        {
+            Language = "C#",
+            Library = "Sample.CustomMediator",
+            Role = "Dispatcher",
+            FullyQualifiedName = "Sample.ICustomDispatcher",
+            GenericArity = 0
+        });
+        var context = new ProjectArchitectureContext
+        {
+            SemanticAnalysisRuns = [run],
+            SemanticSymbolIndex = SemanticSymbolIndex.Create([run])
+        };
+
+        var index = MediatorContractIndexBuilder.Build(
+            context,
+            MediatorContractRegistryLoader.Load(policy));
+
+        index.Status.Should().Be(MediatorContractIndexStatus.Complete);
+        index.DispatchCalls.Should().HaveCount(2);
+        index.DispatchCalls.Select(call => call.Definition.FullyQualifiedName)
+            .Should().BeEquivalentTo(new[]
+            {
+                "Franz.Common.Mediator.Dispatchers.IDispatcher",
+                "Sample.ICustomDispatcher"
+            });
+        index.DispatchCalls.Should().OnlyContain(call => call.Evidence.Relationship.IsTestCode);
+    }
+
+    [Fact]
+    public async Task Build_does_not_classify_unresolved_dispatch_calls()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Unresolved.cs", """
+            namespace MediatR
+            {
+                public interface IMediator
+                {
+                    void Send(object message);
+                }
+            }
+
+            namespace Sample
+            {
+                public sealed class Caller
+                {
+                    public void Dispatch(MediatR.IMediator mediator, object message)
+                    {
+                        mediator.SendUnknown(message);
+                    }
+                }
+            }
+            """);
+
+        var run = await new CSharpSemanticAnalysisAdapter().AnalyzeAsync(CreateRequest(workspace));
+        var context = new ProjectArchitectureContext
+        {
+            SemanticAnalysisRuns = [run],
+            SemanticSymbolIndex = SemanticSymbolIndex.Create([run])
+        };
+
+        var index = MediatorContractIndexBuilder.Build(
+            context,
+            MediatorContractRegistryLoader.Load(new DesignPatternPolicy()));
+
+        run.Status.Should().Be(Aegis.Shared.Architecture.Enums.SemanticAnalysisStatus.PartiallyCompleted);
+        run.Relationships.Should().Contain(relationship =>
+            relationship.Kind == Aegis.Shared.Architecture.Enums.SemanticRelationshipKind.Calls
+            && relationship.ResolutionStatus == Aegis.Shared.Architecture.Enums.SemanticResolutionStatus.Unresolved);
+        index.DispatchCalls.Should().BeEmpty();
+        index.Status.Should().Be(MediatorContractIndexStatus.Incomplete);
+    }
+
     private static SemanticAnalysisRequest CreateRequest(TemporaryCSharpWorkspace workspace) =>
         new()
         {

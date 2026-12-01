@@ -407,7 +407,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
 
                 @Override
                 public boolean visit(CreationReference node) {
-                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, true);
+                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, true, null);
                     return true;
                 }
 

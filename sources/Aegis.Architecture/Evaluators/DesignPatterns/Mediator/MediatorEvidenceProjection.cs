@@ -13,7 +13,8 @@ public sealed record MediatorEvidenceProjection(
     int DuplicateObservationsCollapsed)
 {
     public bool HasCallEvidence =>
-        Files.Any(file =>
+        UnattributedEvidenceCount > 0
+        || Files.Any(file =>
             file.DispatchEvidenceIds.Count > 0
             || file.DirectHandlerEvidenceIds.Count > 0);
 }

@@ -98,6 +98,60 @@ public sealed class CSharpSemanticAnalysisAdapterTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_Emits_method_implementation_relationships_and_call_target_owners()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Mediator.cs", """
+            namespace Sample;
+
+            public sealed class Request { }
+
+            public interface IRequestHandler<TRequest>
+            {
+                void Handle(TRequest request);
+            }
+
+            public sealed class RequestHandler : IRequestHandler<Request>
+            {
+                public void Handle(Request request) { }
+            }
+
+            public sealed class Caller
+            {
+                private readonly IRequestHandler<Request> _handler;
+
+                public Caller(IRequestHandler<Request> handler) => _handler = handler;
+
+                public void Dispatch(Request request) => _handler.Handle(request);
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        var implementation = run.Relationships.Should().ContainSingle(relationship =>
+            relationship.Kind == SemanticRelationshipKind.ImplementsMember
+            && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
+            && relationship.TargetSymbolId is not null).Which;
+        var implementationMethod = run.Symbols.Should().ContainSingle(symbol =>
+            symbol.Id == implementation.SourceSymbolId).Which;
+        var contractMethod = run.Symbols.Should().ContainSingle(symbol =>
+            symbol.Id == implementation.TargetSymbolId).Which;
+
+        implementationMethod.Name.Should().Be("Handle");
+        contractMethod.Name.Should().Be("Handle");
+        implementationMethod.ContainingSymbolId.Should().NotBeNull();
+        contractMethod.ContainingSymbolId.Should().NotBeNull();
+        run.Symbols.Should().Contain(symbol => symbol.Id == implementationMethod.ContainingSymbolId);
+        run.Symbols.Should().Contain(symbol => symbol.Id == contractMethod.ContainingSymbolId);
+
+        var call = run.Relationships.Should().ContainSingle(relationship =>
+            relationship.Kind == SemanticRelationshipKind.Calls
+            && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
+            && relationship.TargetSymbolId == contractMethod.Id).Which;
+        call.TargetSymbolId.Should().Be(contractMethod.Id);
+    }
+
+    [Fact]
     public async Task AnalyzeAsync_Extracts_compiler_resolved_generic_service_type_mappings()
     {
         using var workspace = new TemporaryCSharpWorkspace();

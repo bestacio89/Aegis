@@ -127,7 +127,7 @@ The previous dependency JSON documents contained settings without authoritative 
 | AEG-DES-FACR002 | `FactoryDirectInstantiationCount` | File | Detect direct instantiation relevant to factory boundaries, not every `new` expression. |
 | AEG-DES-GOD001 | `GodClassDensity` | File | Emit file-level density with explicit numerator/denominator; reconcile semantics with AEG-ARCH-R8. |
 | AEG-DES-MEDI001 | `MediatorCouplingIndex` | File | Define coupling evidence for mediator usage and emit file-level measurements. |
-| AEG-DES-MEDI002 | `MediatorDirectCallCount` | File | Detect direct handler calls in the intended mediator context. |
+| AEG-DES-MEDI002 | `MediatorDirectCallCount` | File | Supported for complete, unambiguous, production-owned compiler-resolved source call sites; runtime execution is not inferred. |
 | AEG-DES-OBS001 | `ObserverUnsubscribeMissingCount` | File | Assess observable/subscriber lifetimes and supported unsubscribe patterns. |
 | AEG-DES-OBS002 | `ObserverCouplingIndex` | File | Define observer coupling inputs and denominator. |
 | AEG-DES-OVER001 | `PatternOveruseIndex` | File | Define overuse criteria by pattern and avoid equating repeated use with misuse. |
@@ -217,7 +217,7 @@ The previous dependency JSON documents contained settings without authoritative 
 
 - [ ] Create one explicit contract per pattern rule, with candidate detection separated from compliance assessment.
 - [ ] Emit pattern-specific metrics only for relevant candidates/files, while representing unassessed files as such.
-- [ ] Implement the missing builder, command, decorator, facade, factory, mediator, observer, repository, singleton, strategy, anemic-model, circular-reference, and pattern-overuse metrics.
+- [ ] Implement the missing builder, command, decorator, facade, factory, mediator-coupling, observer, repository, singleton, strategy, anemic-model, circular-reference, and pattern-overuse metrics. MEDI002 direct-handler call-site evidence is supported; MEDI001 remains unsupported pending a validated coupling index.
 - [ ] Investigate why `StrategyPatternEvaluator` is disabled by policy; reflect that state in rule applicability/reporting.
 - [ ] Test positive candidate, compliant candidate, violating candidate, no candidate, false-positive near miss, and unsupported syntax.
 
@@ -284,20 +284,20 @@ Keep each PR reviewable and based on `develop`. Do not merge a stage until tests
 
 The correctness overhaul binds every registered rule to an explicit producer contract or an explicit unsupported disposition. A metric key by itself is not evidence that a rule's semantic requirement was measured.
 
-The current contract inventory has 53 producer-backed rules and 23 explicitly unsupported rules. Unsupported rules remain visible as unevaluated with a reason; they must not be satisfied by a similarly named metric from another evaluator.
+The current contract inventory has 54 producer-backed rules and 22 explicitly unsupported rules. Unsupported rules remain visible as unevaluated with a reason; they must not be satisfied by a similarly named metric from another evaluator.
 
 Explicitly unsupported until a semantically valid producer is implemented:
 
 - Architecture: `AEG-ARCH-R4`, `AEG-ARCH-R6`, `AEG-ARCH-R9`, `AEG-ARCH-R10`, `AEG-ARCH-R12`
 - Backend: `AEG-BACK-R1`
 - Dependencies: `AEG-DEPS-R1` through `AEG-DEPS-R4`
-- Design patterns: `AEG-DES-DEC002`, `AEG-DES-REPO002`, `AEG-DES-FACR002`, `AEG-DES-CMD002`, `AEG-DES-MEDI002`, `AEG-DES-OBS002`, `AEG-DES-SING002`, `AEG-DES-CIRC001`, `AEG-DES-OVER001`
+- Design patterns: `AEG-DES-DEC002`, `AEG-DES-REPO002`, `AEG-DES-FACR002`, `AEG-DES-CMD002`, `AEG-DES-OBS002`, `AEG-DES-SING002`, `AEG-DES-CIRC001`, `AEG-DES-OVER001`
 - Performance: `AEG-PERF-R3`
 - Transactions: `AEG-TXN-R2` through `AEG-TXN-R4`
 
 These are not waived findings. Each disposition documents the missing evidence or semantic mismatch that must be resolved before the rule can become enforceable. In particular, package declarations do not prove freshness or usage, instantiation inside a factory is not itself a violation, and a heterogeneous set of security signals is not a calibrated compliance score.
 
-Implemented metric alignments include candidate-only builder scores and mutability signals, decorator/factory/command/mediator/strategy/observer/singleton metrics that match their actual evaluator output, a file-level god-class severity plus project-level god-class density, an anemic-domain index limited to state-bearing domain candidates, infrastructure/logging rule keys aligned with produced scores, and error-handling coverage emitted only when catch/except evidence exists.
+Implemented metric alignments include candidate-only builder scores and mutability signals, decorator/factory/command/mediator-direct-call/strategy/observer/singleton metrics that match their actual evaluator output, a file-level god-class severity plus project-level god-class density, an anemic-domain index limited to state-bearing domain candidates, infrastructure/logging rule keys aligned with produced scores, and error-handling coverage emitted only when catch/except evidence exists.
 
 ### HeroService regression snapshot
 

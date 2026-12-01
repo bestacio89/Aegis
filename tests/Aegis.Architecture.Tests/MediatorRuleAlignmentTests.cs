@@ -50,8 +50,7 @@ public sealed class MediatorRuleAlignmentTests
     public void Mediator002_rejects_legacy_heuristic_producer_even_when_metric_key_matches()
     {
         var engine = CreateEngine(CreatePolicy());
-        var legacyFact = CreateSemanticFact("Production", "Complete", 3);
-        legacyFact.Source = "MediatorPatternEvaluator";
+        var legacyFact = CreateSemanticFact("Production", "Complete", 3, "MediatorPatternEvaluator");
 
         var outcome = engine.EvaluateDetailed(
             new ProjectArchitectureContext(),
@@ -111,10 +110,11 @@ public sealed class MediatorRuleAlignmentTests
     private static ArchitectureEvaluatorResult CreateSemanticFact(
         string ownership,
         string projectionStatus,
-        int directCallCount)
+        int directCallCount,
+        string source = "MediatorSemanticEvidenceEvaluator")
     {
         return new ArchitectureEvaluatorResult(
-            "MediatorSemanticEvidenceEvaluator",
+            source,
             "src/Handlers/OrderHandler.cs")
         {
             Category = "MediatorSemanticEvidence",

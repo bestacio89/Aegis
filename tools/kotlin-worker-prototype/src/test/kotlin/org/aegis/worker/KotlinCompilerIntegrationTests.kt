@@ -318,25 +318,33 @@ class KotlinCompilerIntegrationTests {
                     it.get("sourceSymbolId").asString == "kotlin:type:sample.AuditedService" &&
                     it.get("targetSymbolId").asString == "kotlin:type:sample.Audited"
             }, "Annotation use must remain distinct from ordinary constructor calls.")
-            val repeatedCall = relationships.single {
+            val repeatedCalls = relationships.filter {
                 it.get("kind").asInt == 4
                     && it.get("sourceSymbolId").asString == "kotlin:function:sample.exercise(sample.User,sample.Service)"
                     && it.get("targetSymbolId").asString == "kotlin:function:sample.Service.execute()"
             }
+            assertEquals(2, repeatedCalls.size, "Each resolved call site must remain a distinct relationship.")
+            assertTrue(
+                repeatedCalls.all { it.getAsJsonArray("provenance").size() == 1 },
+                "Each call-site relationship must retain only its own source provenance."
+            )
             assertEquals(
                 2,
-                repeatedCall.getAsJsonArray("provenance").size(),
-                "Repeated calls should aggregate into one stable relationship with both source locations."
+                repeatedCalls.map { it.getAsJsonArray("provenance").single().toString() }.distinct().size,
+                "Repeated calls must retain distinct source locations."
             )
+            val repeatedCallIdPrefix =
+                "kotlin:function:sample.exercise(sample.User,sample.Service)|4|kotlin:function:sample.Service.execute()|"
+            assertTrue(
+                repeatedCalls.all { it.get("id").asString.startsWith(repeatedCallIdPrefix) },
+                "Call relationship identity must retain the source, relationship kind, and target prefix."
+            )
+            assertEquals(2, repeatedCalls.map { it.get("id").asString }.distinct().size)
             assertTrue(relationships.any {
                 it.get("kind").asInt == 4 &&
                     it.get("sourceSymbolId").asString == "kotlin:function:sample.invokeWithLambda(sample.Service)" &&
                     it.get("targetSymbolId").asString == "kotlin:function:sample.Service.execute()"
             }, "Calls inside Kotlin lambdas must be attributed to their enclosing source declaration.")
-            assertEquals(
-                "${repeatedCall.get("sourceSymbolId").asString}|4|${repeatedCall.get("targetSymbolId").asString}",
-                repeatedCall.get("id").asString
-            )
             assertTrue(relationships.any {
                 it.get("kind").asInt == 5 &&
                     it.get("targetSymbolId").asString == "kotlin:property:sample.User.id"

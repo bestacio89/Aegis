@@ -14,6 +14,9 @@ public sealed class SemanticRelationship
 
     public string? TargetSymbolId { get; init; }
 
+    /// <summary>Static receiver type of an invocation, when the syntax exposes one.</summary>
+    public string? ReceiverTypeSymbolId { get; init; }
+
     public string? UnresolvedTarget { get; init; }
 
     public SemanticRelationshipKind Kind { get; init; }

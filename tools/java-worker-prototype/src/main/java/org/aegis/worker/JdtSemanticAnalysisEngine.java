@@ -1,6 +1,7 @@
 package org.aegis.worker;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.compiler.IProblem;
@@ -373,7 +374,8 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 @Override
                 public boolean visit(MethodInvocation node) {
                     IMethodBinding binding = node.resolveMethodBinding();
-                    addCall(enclosingSymbol(node), binding, node.toString(), node, file, test, false);
+                    addCall(enclosingSymbol(node), binding, node.toString(), node, file, test, false,
+                        node.getExpression() == null ? null : node.getExpression().resolveTypeBinding());
                     discoverApiClientRequest(node, file);
                     discoverSpringKafkaSend(node, file);
                     discoverSpringJmsSend(node, file);
@@ -382,49 +384,49 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
 
                 @Override
                 public boolean visit(SuperMethodInvocation node) {
-                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false);
+                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(ClassInstanceCreation node) {
-                    addCall(enclosingSymbol(node), node.resolveConstructorBinding(), node.toString(), node, file, test, true);
+                    addCall(enclosingSymbol(node), node.resolveConstructorBinding(), node.toString(), node, file, test, true, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(ConstructorInvocation node) {
-                    addCall(enclosingSymbol(node), node.resolveConstructorBinding(), node.toString(), node, file, test, true);
+                    addCall(enclosingSymbol(node), node.resolveConstructorBinding(), node.toString(), node, file, test, true, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(SuperConstructorInvocation node) {
-                    addCall(enclosingSymbol(node), node.resolveConstructorBinding(), node.toString(), node, file, test, true);
+                    addCall(enclosingSymbol(node), node.resolveConstructorBinding(), node.toString(), node, file, test, true, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(CreationReference node) {
-                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, true);
+                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, true, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(ExpressionMethodReference node) {
-                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false);
+                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(TypeMethodReference node) {
-                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false);
+                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false, null);
                     return true;
                 }
 
                 @Override
                 public boolean visit(SuperMethodReference node) {
-                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false);
+                    addCall(enclosingSymbol(node), node.resolveMethodBinding(), node.toString(), node, file, test, false, null);
                     return true;
                 }
 
@@ -1123,8 +1125,10 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
         }
 
         private void addCall(String sourceId, IMethodBinding target, String unresolved,
-                             ASTNode node, Path file, boolean test, boolean constructor) {
+                             ASTNode node, Path file, boolean test, boolean constructor,
+                             ITypeBinding receiverType) {
             if (sourceId == null) return;
+            String receiverTypeSymbolId = receiverTypeSymbolId(receiverType, node, file, test);
             IMethodBinding declaration = target == null ? null : target.getMethodDeclaration();
             ITypeBinding declaringClass = declaration == null ? null : declaration.getDeclaringClass();
             boolean resolved = target != null
@@ -1141,7 +1145,8 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                     PROTOCOL_UNRESOLVED,
                     node,
                     file,
-                    test);
+                    test,
+                    receiverTypeSymbolId);
                 return;
             }
 
@@ -1164,7 +1169,26 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                         declarationModifiers(modifiers));
                 }
             }
-            addRelationship(sourceId, targetId, null, PROTOCOL_REL_CALLS, PROTOCOL_RESOLVED, node, file, test);
+            addRelationship(sourceId, targetId, null, PROTOCOL_REL_CALLS, PROTOCOL_RESOLVED,
+                node, file, test, receiverTypeSymbolId);
+        }
+
+        private String receiverTypeSymbolId(ITypeBinding receiverType, ASTNode node, Path file, boolean test) {
+            if (receiverType == null
+                || receiverType.isRecovered()
+                || receiverType.isPrimitive()
+                || receiverType.isArray()
+                || receiverType.isTypeVariable()
+                || receiverType.isWildcardType()
+                || receiverType.isCapture()) {
+                return null;
+            }
+
+            ITypeBinding declaration = receiverType.getTypeDeclaration();
+            if (declaration == null || declaration.isRecovered()) return null;
+
+            addExternalTypeIfNeeded(declaration, file, node, test);
+            return bindingId(declaration);
         }
 
         private void addAnnotation(String sourceId, ITypeBinding target, String unresolved,
@@ -1379,6 +1403,12 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
 
         private void addRelationship(String sourceId, String targetId, String unresolved, int kind,
                                      int status, ASTNode node, Path file, boolean test) {
+            addRelationship(sourceId, targetId, unresolved, kind, status, node, file, test, null);
+        }
+
+        private void addRelationship(String sourceId, String targetId, String unresolved, int kind,
+                                     int status, ASTNode node, Path file, boolean test,
+                                     String receiverTypeSymbolId) {
             String id = sourceId + "|" + kind + "|" + (targetId == null ? unresolved : targetId)
                 + "|" + file + "|" + node.getStartPosition();
             if (relationships.containsKey(id)) return;
@@ -1387,6 +1417,7 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             relationship.addProperty("sourceSymbolId", sourceId);
             relationship.addProperty("targetSymbolId", targetId);
             relationship.addProperty("unresolvedTarget", targetId == null ? unresolved : null);
+            relationship.addProperty("receiverTypeSymbolId", receiverTypeSymbolId);
             relationship.addProperty("kind", kind);
             relationship.addProperty("resolutionStatus", status);
             relationship.addProperty("isTestCode", test);
@@ -1426,7 +1457,15 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             JsonArray symbolArray = new JsonArray();
             symbols.values().forEach(symbolArray::add);
             JsonArray relationshipArray = new JsonArray();
-            relationships.values().forEach(relationshipArray::add);
+            relationships.values().forEach(relationship -> {
+                JsonElement receiverTypeSymbolId = relationship.get("receiverTypeSymbolId");
+                if (receiverTypeSymbolId != null
+                    && !receiverTypeSymbolId.isJsonNull()
+                    && !symbols.containsKey(receiverTypeSymbolId.getAsString())) {
+                    relationship.add("receiverTypeSymbolId", null);
+                }
+                relationshipArray.add(relationship);
+            });
             result.add("symbols", symbolArray);
             result.add("documentationEvidence", documentationEvidence);
             result.add("relationships", relationshipArray);

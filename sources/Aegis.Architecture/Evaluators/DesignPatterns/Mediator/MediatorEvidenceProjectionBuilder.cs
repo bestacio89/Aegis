@@ -177,7 +177,7 @@ public static class MediatorEvidenceProjectionBuilder
         if (calls.Length == 0)
         {
             return new MeasurementResolution(
-                0,
+                null,
                 Array.Empty<string>(),
                 0,
                 false);

@@ -51,7 +51,7 @@ public sealed class MediatorEvidenceProjectionTests
             .WhoseValue.Should().Be(2);
         fileFact.Metadata["SemanticEvidenceLevel"].Should().Be("Observed");
         fileFact.Metadata["RuntimeExecutionEstablished"].Should().Be(bool.FalseString);
-        fileFact.Metadata["SourceOwnership"].Should().Be("Production");
+        fileFact.Metadata["MediatorSourceOwnership"].Should().Be("Production");
 
         var statusFact = results.Should().ContainSingle(result =>
             result.Metadata.GetValueOrDefault(BaseArchitectureEvaluator.EvaluationScopeMetadataKey)
@@ -166,6 +166,29 @@ public sealed class MediatorEvidenceProjectionTests
         var unknownProjection = BuildProjection(unknownContext);
         unknownProjection.Files.Should().ContainSingle().Which.Ownership
             .Should().Be(ProjectSourceRootOwnership.Unknown);
+    }
+
+    [Fact]
+    public async Task Evaluator_reports_missing_symbol_index_without_fabricating_numeric_measurements()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "MissingSemanticIndexFixture",
+            RootPath = workspace.Root,
+            Language = "C#",
+            SemanticAnalysisRuns = []
+        };
+        var evaluator = new MediatorSemanticEvidenceEvaluator(
+            NullLogger<MediatorSemanticEvidenceEvaluator>.Instance,
+            Options.Create(new AegisArchitecturePolicy()));
+
+        var results = (await evaluator.EvaluateAsync(workspace.Root, context)).ToArray();
+
+        var statusFact = results.Should().ContainSingle().Subject;
+        statusFact.Metadata["ProjectionStatus"].Should().Be("Incomplete");
+        statusFact.Metadata["SemanticIndexStatus"].Should().Be("Unavailable");
+        statusFact.Metrics.Should().BeEmpty();
     }
 
     [Fact]

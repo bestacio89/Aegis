@@ -70,6 +70,8 @@ public sealed class MediatorContractIndexBuilderTests
                         handler.Helper();
                     }
 
+                    public RequestHandler CreateHandler() => new RequestHandler();
+
                     public void Unrelated(Other other)
                     {
                         other.Send();

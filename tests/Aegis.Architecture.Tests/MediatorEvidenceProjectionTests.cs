@@ -48,6 +48,8 @@ public sealed class MediatorEvidenceProjectionTests
                 == file.FilePath).Subject;
         fileFact.Metrics["ObservedMediatorDispatchCallCount"].Should().Be(1);
         fileFact.Metrics["ObservedDirectHandlerCallCount"].Should().Be(2);
+        fileFact.Metrics["MediatorDirectCallCount"].Should().Be(2);
+        fileFact.Metadata["MetricUnit.MediatorDirectCallCount"].Should().Be("ResolvedProductionSourceCallSiteCount");
         fileFact.Metadata["SemanticEvidenceLevel"].Should().Be("Observed");
         fileFact.Metadata["RuntimeExecutionEstablished"].Should().Be(bool.FalseString);
         fileFact.Metadata["MediatorSourceOwnership"].Should().Be("Production");

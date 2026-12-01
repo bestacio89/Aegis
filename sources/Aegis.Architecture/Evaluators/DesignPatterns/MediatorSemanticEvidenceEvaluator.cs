@@ -1,4 +1,5 @@
 using Aegis.Architecture.Evaluators;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
@@ -95,6 +96,17 @@ public sealed class MediatorSemanticEvidenceEvaluator
                 && directHandlerCount > 0)
             {
                 result.Metrics["ObservedDirectHandlerCallCount"] = directHandlerCount;
+            }
+
+            if (projection.Status == MediatorEvidenceProjectionStatus.Complete
+                && file.Ownership == ProjectSourceRootOwnership.Production
+                && !file.DirectHandlerAttributionAmbiguous
+                && file.ObservedDirectHandlerCallCount is int productionDirectHandlerCount
+                && productionDirectHandlerCount > 0)
+            {
+                result.Metrics["MediatorDirectCallCount"] = productionDirectHandlerCount;
+                result.Metadata["MetricUnit.MediatorDirectCallCount"] =
+                    "ResolvedProductionSourceCallSiteCount";
             }
 
             results.Add(result);

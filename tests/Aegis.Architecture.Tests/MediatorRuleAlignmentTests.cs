@@ -122,8 +122,12 @@ public sealed class MediatorRuleAlignmentTests
             {
                 ["MediatorDirectCallCount"] = directCallCount
             },
+            Evidence = "Compiler-resolved direct-handler invocation at source line 42.",
+            LineNumber = 42,
             Metadata = new Dictionary<string, string>
             {
+                ["Evidence.MediatorDirectCallCount"] = "Compiler-resolved direct-handler call-site evidence.",
+                ["EvidenceScope.MediatorDirectCallCount"] = "FileMetrics",
                 ["EvaluationScope"] = "File",
                 ["FilePath"] = "src/Handlers/OrderHandler.cs",
                 ["ProjectionStatus"] = projectionStatus,

@@ -695,9 +695,15 @@ public sealed class RuleEngineCoreBehaviorTests
         Assert.DoesNotContain(outcome.Results, result =>
             result.RuleId is "AEG-DES-ADM001" or "AEG-DES-MEDI001");
         Assert.Contains("AEG-DES-ADM001", outcome.Stats.UnsupportedRuleReasons.Keys);
-        Assert.Contains("AEG-DES-MEDI001", outcome.Stats.UnsupportedRuleReasons.Keys);
+        Assert.DoesNotContain("AEG-DES-MEDI001", outcome.Stats.UnsupportedRuleReasons.Keys);
         Assert.Contains("compiler-backed", outcome.Stats.UnsupportedRuleReasons["AEG-DES-ADM001"]);
-        Assert.Contains("validated mediator-coupling", outcome.Stats.UnsupportedRuleReasons["AEG-DES-MEDI001"]);
+
+        // The legacy heuristic producer cannot satisfy the new project-scoped
+        // semantic candidate contract. MEDI001 remains applicable but unevaluated.
+        Assert.Contains("AEG-DES-MEDI001", outcome.Stats.RulesNotEvaluated);
+        Assert.DoesNotContain("AEG-DES-MEDI001", outcome.Stats.RulesNotApplicable);
+        Assert.DoesNotContain(outcome.Evaluations, evaluation =>
+            evaluation.RuleId == "AEG-DES-MEDI001");
     }
 
     [Fact]

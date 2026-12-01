@@ -174,8 +174,18 @@ public sealed class MediatorContractIndexBuilderTests
             }
             """);
 
-        var request = CreateRequest(workspace);
-        request.IncludeTestCode = true;
+        var request = new SemanticAnalysisRequest
+        {
+            Language = "C#",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            ModuleName = "Fixture",
+            BuildSystem = "DotNet",
+            SourceRoots = [workspace.Root],
+            SourceFiles = workspace.SourceFiles,
+            ClasspathResolutionComplete = true,
+            IncludeTestCode = true
+        };
         var run = await new CSharpSemanticAnalysisAdapter().AnalyzeAsync(request);
         var policy = new DesignPatternPolicy();
         policy.MediatorContractEntries.Add(new MediatorContractPolicyEntry

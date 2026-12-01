@@ -21,6 +21,16 @@ public sealed class MediatorContractIndexBuilderTests
                     void Send(object message);
                 }
 
+                public interface ISender
+                {
+                    void Send(object message);
+                }
+
+                public interface IPublisher
+                {
+                    void Publish(object message);
+                }
+
                 public interface IRequestHandler<TRequest>
                 {
                     void Handle(TRequest request);
@@ -46,13 +56,19 @@ public sealed class MediatorContractIndexBuilderTests
                 public sealed class Caller
                 {
                     private readonly MediatR.IMediator _mediator;
+                    private readonly MediatR.ISender _sender;
+                    private readonly MediatR.IPublisher _publisher;
                     private readonly MediatR.IRequestHandler<Request> _handler;
 
                     public Caller(
                         MediatR.IMediator mediator,
+                        MediatR.ISender sender,
+                        MediatR.IPublisher publisher,
                         MediatR.IRequestHandler<Request> handler)
                     {
                         _mediator = mediator;
+                        _sender = sender;
+                        _publisher = publisher;
                         _handler = handler;
                     }
 
@@ -60,6 +76,8 @@ public sealed class MediatorContractIndexBuilderTests
                     {
                         _mediator.Send(request);
                         _mediator.Send(request);
+                        _sender.Send(request);
+                        _publisher.Publish(request);
                         _handler.Handle(request);
                         _handler.Handle(request);
                     }
@@ -92,10 +110,17 @@ public sealed class MediatorContractIndexBuilderTests
         var index = MediatorContractIndexBuilder.Build(context, registry);
 
         index.Status.Should().Be(MediatorContractIndexStatus.Complete);
-        index.DispatchCalls.Should().HaveCount(2);
+        index.DispatchCalls.Should().HaveCount(4);
+        index.DispatchCalls.Select(call => call.Definition.FullyQualifiedName)
+            .Should().BeEquivalentTo(new[]
+            {
+                "MediatR.IMediator",
+                "MediatR.IMediator",
+                "MediatR.ISender",
+                "MediatR.IPublisher"
+            });
         index.DispatchCalls.Should().OnlyContain(call =>
-            call.Definition.FullyQualifiedName == "MediatR.IMediator"
-            && call.TargetMethod.Name == "Send");
+            call.TargetMethod.Name is "Send" or "Publish");
         index.DispatchCalls.Select(call => call.Evidence.RelationshipIndex)
             .Should().OnlyHaveUniqueItems();
 

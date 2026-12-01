@@ -167,6 +167,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                     foreach (var interfaceMember in interfaceType.GetMembers().OfType<IMethodSymbol>())
                     {
                         if (source.FindImplementationForInterfaceMember(interfaceMember) is not IMethodSymbol implementation
+                            || SymbolEqualityComparer.Default.Equals(implementation, interfaceMember)
                             || implementation.MethodKind is MethodKind.PropertyGet
                                 or MethodKind.PropertySet
                                 or MethodKind.EventAdd

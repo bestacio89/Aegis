@@ -14,11 +14,13 @@ public sealed class MediatorSemanticCallCorrelatorTests
         var run = CreateRun(
             [
                 Method("caller", "Caller", "caller-type"),
-                Method("dispatcher-call", "Send", "dispatcher-type")
+                Method("dispatcher-call", "Send", "dispatcher-type"),
+                Type("dispatcher-type", "Franz.Common.Mediator.Dispatchers.IDispatcher",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface)
             ],
             [
                 Call("call-1", "caller", "dispatcher-call",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"))
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
             ]);
 
         var results = Correlate(run);

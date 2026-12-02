@@ -67,13 +67,18 @@ public static class MediatorSemanticCallCorrelator
 
         var directMatch = MediatorContractMatcher.Match(
             evidence.Language, relationship.ReceiverTypeIdentity, contractRegistry);
-        if (IsSupportedRole(directMatch))
+        var isDirectContractMember =
+            !string.IsNullOrWhiteSpace(relationship.ReceiverTypeSymbolId)
+            && TryGetSingle(symbols, relationship.ReceiverTypeSymbolId, out var receiverType)
+            && StringComparer.Ordinal.Equals(targetMethod.ContainingSymbolId, receiverType.Id);
+
+        if (isDirectContractMember && IsSupportedRole(directMatch))
         {
             return Result(MediatorSemanticCallCorrelationStatus.Matched, evidence,
                 caller, targetMethod, directMatch, null, false);
         }
 
-        if (directMatch.Status == MediatorContractMatchStatus.Ambiguous)
+        if (isDirectContractMember && directMatch.Status == MediatorContractMatchStatus.Ambiguous)
         {
             return Result(MediatorSemanticCallCorrelationStatus.Ambiguous, evidence,
                 caller, targetMethod, directMatch, null, false);

@@ -66,12 +66,14 @@ public sealed class JavaSemanticAnalysisEndToEndTests
             """
             package sample.application;
 
+            import java.util.Map;
             import sample.domain.Order;
             import sample.domain.OrderRepository;
 
             public final class OrderService
             {
                 private final OrderRepository<Order> repository;
+                private Map<?, Order> unresolvedMap;
 
                 public OrderService(OrderRepository<Order> repository)
                 {
@@ -169,6 +171,18 @@ public sealed class JavaSemanticAnalysisEndToEndTests
                     Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, argument.ResolutionStatus);
                     Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, relationship.ReceiverTypeIdentity.ResolutionStatus);
                 });
+
+                var mapIdentity = Assert.Single(run.Relationships, relationship =>
+                    relationship.TargetTypeIdentity?.DefinitionName == "java.util.Map").TargetTypeIdentity!;
+                Assert.Equal(SemanticEvidenceResolutionStatus.Unavailable, mapIdentity.ResolutionStatus);
+                var mapArguments = mapIdentity.TypeArguments.ToArray();
+                Assert.Equal(2, mapArguments.Length);
+                Assert.Equal(SemanticTypeIdentityKind.Unknown, mapArguments[0].Kind);
+                Assert.Equal(SemanticEvidenceResolutionStatus.Unavailable, mapArguments[0].ResolutionStatus);
+                Assert.Equal(SemanticTypeIdentityKind.NamedType, mapArguments[1].Kind);
+                Assert.Equal("sample.domain.Order", mapArguments[1].DefinitionName);
+                Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, mapArguments[1].ResolutionStatus);
+
                 Assert.Equal(2, repositoryCalls.SelectMany(relationship => relationship.Provenance)
                     .Select(provenance => (provenance.StartLine, provenance.StartColumn))
                     .Distinct()

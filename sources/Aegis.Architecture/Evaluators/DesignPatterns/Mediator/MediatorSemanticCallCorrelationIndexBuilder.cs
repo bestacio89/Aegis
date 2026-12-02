@@ -105,11 +105,13 @@ public static class MediatorSemanticCallCorrelationIndexBuilder
                                 symbolIndex,
                                 correlation.Evidence.RunIndex,
                                 correlation.Evidence.Relationship.ReceiverTypeSymbolId,
-                                out implementation))
+                                out var resolvedImplementation))
                         {
                             unavailableCount++;
                             continue;
                         }
+
+                        implementation = resolvedImplementation;
                     }
 
                     directHandlerCalls.Add(new MediatorDirectHandlerCallMatch(

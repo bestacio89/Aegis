@@ -27,12 +27,21 @@ public sealed class KotlinSemanticAnalysisEndToEndTests
 
             import sample.domain.OrderRepository
 
-            class WorkerProbe(private val repository: OrderRepository) {
+            class WorkerProbe(
+                private val repository: OrderRepository<Order>,
+                private val stringRepository: OrderRepository<String>
+            ) {
                 fun execute(id: String): String {
-                val first = repository.findById(id)
-                val second = repository.findById(id)
-                return first.id + second.id
+                    val first = repository.findById(id)
+                    val second = repository.findById(id)
+                    return first.id + second.id
+                }
+
+                fun executeString(id: String): String = stringRepository.findById(id)
             }
+
+            class GenericWorker<T>(private val repository: OrderRepository<T>) {
+                fun execute(id: String): T = repository.findById(id)
             }
             """);
         await File.WriteAllTextAsync(
@@ -42,8 +51,12 @@ public sealed class KotlinSemanticAnalysisEndToEndTests
 
             data class Order(val id: String)
 
-            interface OrderRepository {
-                fun findById(id: String): Order
+            interface OrderRepository<T> {
+                fun findById(id: String): T
+            }
+
+            class ListOrderRepository : OrderRepository<List<Order>> {
+                override fun findById(id: String): List<Order> = emptyList()
             }
             """);
 
@@ -246,6 +259,62 @@ public sealed class KotlinSemanticAnalysisEndToEndTests
                 .Select(provenance => (provenance.StartLine, provenance.StartColumn))
                 .Distinct()
                 .Count());
+
+            foreach (var relationship in repeatedCalls)
+            {
+                var receiverIdentity = Assert.IsType<SemanticTypeIdentity>(relationship.ReceiverTypeIdentity);
+                Assert.Equal(SemanticTypeIdentityKind.NamedType, receiverIdentity.Kind);
+                Assert.Equal("sample.domain.OrderRepository", receiverIdentity.DefinitionName);
+                Assert.Equal(1, receiverIdentity.GenericArity);
+                var receiverArgument = Assert.Single(receiverIdentity.TypeArguments);
+                Assert.Equal(SemanticTypeIdentityKind.NamedType, receiverArgument.Kind);
+                Assert.Equal("sample.domain.Order", receiverArgument.DefinitionName);
+                Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, receiverArgument.ResolutionStatus);
+                Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, receiverIdentity.ResolutionStatus);
+            }
+
+            var executeStringSymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.application.WorkerProbe.executeString");
+            var stringRepositorySymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.domain.OrderRepository.findById"
+                && symbol.Id == findByIdSymbol.Id);
+            var stringCall = Assert.Single(run.Relationships, relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.SourceSymbolId == executeStringSymbol.Id
+                && relationship.TargetSymbolId == stringRepositorySymbol.Id);
+            var stringReceiverIdentity = Assert.IsType<SemanticTypeIdentity>(stringCall.ReceiverTypeIdentity);
+            Assert.Equal("sample.domain.OrderRepository", stringReceiverIdentity.DefinitionName);
+            Assert.Equal("kotlin.String", Assert.Single(stringReceiverIdentity.TypeArguments).DefinitionName);
+            Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, stringReceiverIdentity.ResolutionStatus);
+
+            var genericExecuteSymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.application.GenericWorker.execute");
+            var genericCall = Assert.Single(run.Relationships, relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.SourceSymbolId == genericExecuteSymbol.Id
+                && relationship.TargetSymbolId == findByIdSymbol.Id);
+            var genericReceiverIdentity = Assert.IsType<SemanticTypeIdentity>(genericCall.ReceiverTypeIdentity);
+            var typeParameterIdentity = Assert.Single(genericReceiverIdentity.TypeArguments);
+            Assert.Equal(SemanticTypeIdentityKind.TypeParameter, typeParameterIdentity.Kind);
+            Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, typeParameterIdentity.ResolutionStatus);
+            Assert.False(string.IsNullOrWhiteSpace(typeParameterIdentity.SymbolIdentity));
+
+            var listRepositorySymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.domain.ListOrderRepository");
+            var orderRepositoryTypeSymbol = Assert.Single(run.Symbols, symbol =>
+                symbol.QualifiedName == "sample.domain.OrderRepository");
+            var implementationRelationship = Assert.Single(run.Relationships, relationship =>
+                relationship.SourceSymbolId == listRepositorySymbol.Id
+                && relationship.TargetSymbolId == orderRepositoryTypeSymbol.Id
+                && relationship.TargetTypeIdentity is not null);
+            var constructedTarget = Assert.IsType<SemanticTypeIdentity>(implementationRelationship.TargetTypeIdentity);
+            Assert.Equal("sample.domain.OrderRepository", constructedTarget.DefinitionName);
+            var nestedArgument = Assert.Single(constructedTarget.TypeArguments);
+            Assert.Equal("kotlin.collections.List", nestedArgument.DefinitionName);
+            Assert.Equal("sample.domain.Order",
+                Assert.Single(nestedArgument.TypeArguments).DefinitionName);
+            Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, nestedArgument.ResolutionStatus);
+            Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, constructedTarget.ResolutionStatus);
 
             var context = new ProjectArchitectureContext
             {

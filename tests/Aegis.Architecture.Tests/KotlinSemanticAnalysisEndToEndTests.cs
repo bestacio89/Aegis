@@ -25,6 +25,7 @@ public sealed class KotlinSemanticAnalysisEndToEndTests
             """
             package sample.application
 
+            import sample.domain.Order
             import sample.domain.OrderRepository
 
             class WorkerProbe(

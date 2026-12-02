@@ -1121,7 +1121,10 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 resolved ? PROTOCOL_RESOLVED : PROTOCOL_UNRESOLVED,
                 node,
                 file,
-                test);
+                test,
+                null,
+                resolved ? createTypeIdentity(target) : null,
+                null);
         }
 
         private void addCall(String sourceId, IMethodBinding target, String unresolved,
@@ -1170,7 +1173,83 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 }
             }
             addRelationship(sourceId, targetId, null, PROTOCOL_REL_CALLS, PROTOCOL_RESOLVED,
-                node, file, test, receiverTypeSymbolId);
+                node, file, test, receiverTypeSymbolId, null, createTypeIdentity(receiverType));
+        }
+
+        private JsonObject createTypeIdentity(ITypeBinding binding) {
+            if (binding == null || binding.isRecovered()) return null;
+
+            JsonObject identity = new JsonObject();
+            if (binding.isArray()) {
+                identity.addProperty("kind", 3);
+                identity.addProperty("genericArity", 0);
+                identity.addProperty("arrayRank", binding.getDimensions());
+                JsonArray arguments = new JsonArray();
+                JsonObject elementIdentity = createTypeIdentity(binding.getElementType());
+                if (elementIdentity == null) {
+                    identity.addProperty("resolutionStatus", 0);
+                } else {
+                    arguments.add(elementIdentity);
+                    identity.addProperty("resolutionStatus",
+                        elementIdentity.get("resolutionStatus").getAsInt() == 3 ? 3 : 0);
+                }
+                identity.add("typeArguments", arguments);
+                return identity;
+            }
+
+            if (binding.isTypeVariable()) {
+                identity.addProperty("kind", 2);
+                identity.addProperty("definitionName", binding.getName());
+                identity.addProperty("genericArity", 0);
+                identity.addProperty("symbolIdentity", bindingId(binding));
+                identity.addProperty("arrayRank", 0);
+                identity.add("typeArguments", new JsonArray());
+                identity.addProperty("resolutionStatus", 3);
+                return identity;
+            }
+
+            if (binding.isPrimitive() || binding.isWildcardType() || binding.isCapture()
+                || binding.isNullType() || binding.isIntersectionType()) {
+                return null;
+            }
+
+            ITypeBinding declaration = binding.getTypeDeclaration();
+            if (declaration == null || declaration.isRecovered()) return null;
+
+            identity.addProperty("kind", 1);
+            identity.addProperty("definitionName", declaration.getQualifiedName());
+            identity.addProperty("genericArity", declaration.getTypeParameters().length);
+            identity.addProperty("arrayRank", 0);
+
+            JsonArray arguments = new JsonArray();
+            boolean complete = true;
+            for (ITypeBinding argument : binding.getTypeArguments()) {
+                JsonObject argumentIdentity = createTypeIdentity(argument);
+                if (argumentIdentity == null) {
+                    argumentIdentity = unavailableTypeIdentity();
+                }
+                if (argumentIdentity.get("resolutionStatus").getAsInt() != 3) {
+                    complete = false;
+                }
+                arguments.add(argumentIdentity);
+            }
+
+            identity.add("typeArguments", arguments);
+            if (binding.getTypeArguments().length == 0 && identity.get("genericArity").getAsInt() > 0) {
+                complete = false;
+            }
+            identity.addProperty("resolutionStatus", complete ? 3 : 0);
+            return identity;
+        }
+
+        private static JsonObject unavailableTypeIdentity() {
+            JsonObject identity = new JsonObject();
+            identity.addProperty("kind", 0);
+            identity.addProperty("genericArity", 0);
+            identity.add("typeArguments", new JsonArray());
+            identity.addProperty("arrayRank", 0);
+            identity.addProperty("resolutionStatus", 0);
+            return identity;
         }
 
         private String receiverTypeSymbolId(ITypeBinding receiverType, ASTNode node, Path file, boolean test) {
@@ -1409,6 +1488,14 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
         private void addRelationship(String sourceId, String targetId, String unresolved, int kind,
                                      int status, ASTNode node, Path file, boolean test,
                                      String receiverTypeSymbolId) {
+            addRelationship(sourceId, targetId, unresolved, kind, status, node, file, test,
+                receiverTypeSymbolId, null, null);
+        }
+
+        private void addRelationship(String sourceId, String targetId, String unresolved, int kind,
+                                     int status, ASTNode node, Path file, boolean test,
+                                     String receiverTypeSymbolId, JsonObject targetTypeIdentity,
+                                     JsonObject receiverTypeIdentity) {
             String id = sourceId + "|" + kind + "|" + (targetId == null ? unresolved : targetId)
                 + "|" + file + "|" + node.getStartPosition();
             if (relationships.containsKey(id)) return;
@@ -1418,6 +1505,8 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             relationship.addProperty("targetSymbolId", targetId);
             relationship.addProperty("unresolvedTarget", targetId == null ? unresolved : null);
             relationship.addProperty("receiverTypeSymbolId", receiverTypeSymbolId);
+            relationship.add("targetTypeIdentity", targetTypeIdentity);
+            relationship.add("receiverTypeIdentity", receiverTypeIdentity);
             relationship.addProperty("kind", kind);
             relationship.addProperty("resolutionStatus", status);
             relationship.addProperty("isTestCode", test);

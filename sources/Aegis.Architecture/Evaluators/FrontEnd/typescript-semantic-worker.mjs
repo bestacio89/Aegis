@@ -781,7 +781,125 @@ function receiverTypeSymbolId(node) {
     return getOrEmitSymbol(receiverSymbol, declaration);
 }
 
-function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile, receiverTypeId = null) {
+function unavailableTypeIdentity() {
+    return {
+        kind: 0,
+        genericArity: 0,
+        typeArguments: [],
+        arrayRank: 0,
+        resolutionStatus: 0
+    };
+}
+function semanticTypeIdentity(type, activeTypes = new Set()) {
+    if (!type || activeTypes.has(type)) return unavailableTypeIdentity();
+    const active = new Set(activeTypes);
+    active.add(type);
+
+    if ((type.flags & ts.TypeFlags.TypeParameter) !== 0) {
+        const parameterSymbol = type.symbol;
+        const declaration = parameterSymbol?.declarations?.find(ts.isTypeParameterDeclaration);
+        if (!declaration) return unavailableTypeIdentity();
+        const owner = declaration.parent;
+        const ownerName = "name" in owner ? owner.name : undefined;
+        const ownerSymbol = ownerName ? checker.getSymbolAtLocation(ownerName) : null;
+        const ownerIdentity = ownerSymbol
+            ? qualifiedName(ownerSymbol)
+            : normalizeFile(declaration.getSourceFile().fileName) + ":" + owner.pos;
+        const parameters = "typeParameters" in owner ? owner.typeParameters ?? [] : [];
+        const parameterIndex = parameters.indexOf(declaration);
+        if (parameterIndex < 0) return unavailableTypeIdentity();
+        return {
+            kind: 2,
+            definitionName: parameterSymbol.getName(),
+            genericArity: 0,
+            typeArguments: [],
+            symbolIdentity: ownerIdentity + "#type-parameter:" + parameterIndex,
+            arrayRank: 0,
+            resolutionStatus: 3
+        };
+    }
+
+    const baseType = checker.getBaseTypeOfLiteralType(type);
+    if ((baseType.flags & ts.TypeFlags.StringLike) !== 0
+        || (baseType.flags & ts.TypeFlags.NumberLike) !== 0
+        || (baseType.flags & ts.TypeFlags.BooleanLike) !== 0
+        || (baseType.flags & ts.TypeFlags.BigIntLike) !== 0
+        || (baseType.flags & ts.TypeFlags.ESSymbolLike) !== 0) {
+        const intrinsicName = (baseType.flags & ts.TypeFlags.StringLike) !== 0 ? "string"
+            : (baseType.flags & ts.TypeFlags.NumberLike) !== 0 ? "number"
+            : (baseType.flags & ts.TypeFlags.BooleanLike) !== 0 ? "boolean"
+            : (baseType.flags & ts.TypeFlags.BigIntLike) !== 0 ? "bigint" : "symbol";
+        return {
+            kind: 1,
+            definitionName: "typescript." + intrinsicName,
+            genericArity: 0,
+            typeArguments: [],
+            arrayRank: 0,
+            resolutionStatus: 3
+        };
+    }
+
+    const unsupportedFlags = ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never
+        | ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void
+        | ts.TypeFlags.Union | ts.TypeFlags.Intersection | ts.TypeFlags.ESSymbol
+        | ts.TypeFlags.NonPrimitive;
+    if ((type.flags & unsupportedFlags) !== 0) return unavailableTypeIdentity();
+
+    const isArray = checker.isArrayType(type);
+    const isReference = (type.objectFlags & ts.ObjectFlags.Reference) !== 0;
+    const referenceType = isReference ? type : null;
+    const aliasSymbol = type.aliasSymbol ?? null;
+    const referenceSymbol = referenceType?.target?.symbol ?? null;
+    const definitionSymbol = aliasSymbol ?? referenceSymbol ?? type.getSymbol();
+    if (!definitionSymbol) return unavailableTypeIdentity();
+
+    const declarations = definitionSymbol.declarations ?? [];
+    const definitionDeclaration = declarations.find(declaration =>
+        ts.isClassDeclaration(declaration)
+        || ts.isClassExpression(declaration)
+        || ts.isInterfaceDeclaration(declaration)
+        || ts.isTypeAliasDeclaration(declaration)
+        || ts.isEnumDeclaration(declaration));
+    if (!definitionDeclaration) return unavailableTypeIdentity();
+
+    const genericArity = declarations.reduce((maximum, declaration) => {
+        if (ts.isClassDeclaration(declaration) || ts.isClassExpression(declaration)
+            || ts.isInterfaceDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration)) {
+            return Math.max(maximum, declaration.typeParameters?.length ?? 0);
+        }
+        return maximum;
+    }, 0);
+    let typeArguments = [];
+    if (isReference) {
+        // The compiler may expose trailing internal slots on a constructed reference.
+        // Only arguments corresponding to declared generic parameters are part of the
+        // source-level constructed type identity; preserve missing arguments as incomplete.
+        typeArguments = checker.getTypeArguments(referenceType).slice(0, genericArity);
+    } else if (aliasSymbol && type.aliasTypeArguments) {
+        typeArguments = [...type.aliasTypeArguments];
+    }
+
+    const projectedArguments = typeArguments.map(argument => semanticTypeIdentity(argument, active));
+    const argumentsResolved = projectedArguments.every(argument => argument.resolutionStatus === 3);
+    const arityMatches = projectedArguments.length === genericArity;
+    const resolved = argumentsResolved && arityMatches;
+
+    return {
+        kind: isArray ? 3 : 1,
+        definitionName: qualifiedName(definitionSymbol),
+        genericArity,
+        typeArguments: projectedArguments,
+        arrayRank: isArray ? 1 : 0,
+        resolutionStatus: resolved ? 3 : 0
+    };
+}
+function receiverTypeIdentity(node) {
+    if (!ts.isCallExpression(node)
+        || (!ts.isPropertyAccessExpression(node.expression)
+            && !ts.isElementAccessExpression(node.expression))) return null;
+    return semanticTypeIdentity(checker.getTypeAtLocation(node.expression.expression));
+}
+function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile, receiverTypeId = null, targetTypeIdentity = null, receiverIdentity = null) {
     const sourceId = getOrEmitSymbol(sourceSymbol, node);
     if (!sourceId) return;
     const targetId = getOrEmitSymbol(targetSymbol, node);
@@ -796,6 +914,8 @@ function addRelationship(sourceSymbol, targetSymbol, kind, node, sourceFile, rec
         kind,
         resolutionStatus: targetId ? 1 : 3,
         receiverTypeSymbolId: receiverTypeId,
+        targetTypeIdentity,
+        receiverTypeIdentity: receiverIdentity,
         isTestCode: isTestSource(sourceFile.fileName),
         provenance: [{
             analyzerId: "typescript-compiler-api", source: 2,
@@ -836,7 +956,8 @@ function visit(sourceFile) {
                     const kind = clause.token === ts.SyntaxKind.ImplementsKeyword ? 3 : 2;
                     for (const type of clause.types) {
                         const target = checker.getSymbolAtLocation(type.expression);
-                        addRelationship(source, target, kind, type, sourceFile);
+                        addRelationship(source, target, kind, type, sourceFile, null,
+                            semanticTypeIdentity(checker.getTypeAtLocation(type)));
                     }
                 }
             }
@@ -847,7 +968,8 @@ function visit(sourceFile) {
             const declaration = signature?.getDeclaration();
             const target = declaration?.name ? checker.getSymbolAtLocation(declaration.name)
                 : declaration ? checker.getSymbolAtLocation(declaration) : null;
-            if (source) addRelationship(source, target, 4, node, sourceFile, receiverTypeSymbolId(node));
+            if (source) addRelationship(source, target, 4, node, sourceFile,
+                receiverTypeSymbolId(node), null, receiverTypeIdentity(node));
         }
         ts.forEachChild(node, relationshipsVisitor);
     }

@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrTypeAlias
+import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
@@ -462,7 +463,14 @@ class KotlinSemanticCollector(
                     targetClass?.origin == IrDeclarationOrigin.IR_EXTERNAL_JAVA_DECLARATION_STUB,
                     targetClass
                 )
-                addRelationship(sourceId, targetId, relationshipKind, declaration.startOffset, currentFile)
+                addRelationship(
+                    sourceId,
+                    targetId,
+                    relationshipKind,
+                    declaration.startOffset,
+                    currentFile,
+                    targetTypeIdentity = semanticTypeIdentity(superType)
+                )
             }
             declaration.acceptChildrenVoid(this)
             owners.removeLast()
@@ -526,7 +534,15 @@ class KotlinSemanticCollector(
                     targetId,
                     if (propertyId == null) 4 else 5,
                     expression.startOffset,
-                    currentFile
+                    currentFile,
+                    receiverTypeIdentity = expression.symbol.owner.parameters
+                        .zip(expression.arguments)
+                        .firstOrNull { (parameter, _) -> parameter.kind == IrParameterKind.ExtensionReceiver }
+                        ?.second?.type?.let(::semanticTypeIdentity)
+                        ?: expression.symbol.owner.parameters
+                            .zip(expression.arguments)
+                            .firstOrNull { (parameter, _) -> parameter.kind == IrParameterKind.DispatchReceiver }
+                            ?.second?.type?.let(::semanticTypeIdentity)
                 )
             }
             expression.acceptChildrenVoid(this)
@@ -974,7 +990,15 @@ class KotlinSemanticCollector(
         symbols[id] = symbol
     }
 
-    private fun addRelationship(sourceId: String, targetId: String, kind: Int, offset: Int, file: IrFile?) {
+    private fun addRelationship(
+        sourceId: String,
+        targetId: String,
+        kind: Int,
+        offset: Int,
+        file: IrFile?,
+        targetTypeIdentity: JsonObject? = null,
+        receiverTypeIdentity: JsonObject? = null
+    ) {
         val occurrenceIdentity = if (kind == 4) {
             val fileIdentity = file?.fileEntry?.name ?: "<unknown-file>"
             "|$fileIdentity|$offset"
@@ -989,6 +1013,8 @@ class KotlinSemanticCollector(
                 addProperty("targetSymbolId", targetId)
                 add("unresolvedTarget", com.google.gson.JsonNull.INSTANCE)
                 addProperty("kind", kind)
+                add("targetTypeIdentity", targetTypeIdentity)
+                add("receiverTypeIdentity", receiverTypeIdentity)
                 addProperty("resolutionStatus", 1)
                 addProperty("isTestCode", isTestCode)
                 add("provenance", JsonArray())
@@ -1292,6 +1318,86 @@ class KotlinSemanticCollector(
             "$classifierName<$arguments>$nullability"
         }
     }
+
+    private fun semanticTypeIdentity(type: IrType): JsonObject {
+        val simpleType = type as? IrSimpleType ?: return unavailableTypeIdentity()
+        val classifierOwner = simpleType.classifier.owner
+
+        if (classifierOwner is IrTypeParameter) {
+            val containingDeclaration = classifierOwner.parent as? IrDeclarationWithName
+            val containingIdentity = containingDeclaration?.fqNameWhenAvailable?.asString()
+            if (containingIdentity.isNullOrBlank()) return unavailableTypeIdentity()
+
+            return JsonObject().apply {
+                addProperty("kind", 2)
+                addProperty("definitionName", classifierOwner.name.asString())
+                addProperty("genericArity", 0)
+                addProperty(
+                    "symbolIdentity",
+                    "$containingIdentity#type-parameter:${classifierOwner.index}"
+                )
+                add("typeArguments", JsonArray())
+                addProperty("arrayRank", 0)
+                addProperty("resolutionStatus", 3)
+            }
+        }
+
+        val definitionName: String
+        val genericArity: Int
+        when (classifierOwner) {
+            is IrClass -> {
+                definitionName = classifierOwner.fqNameWhenAvailable?.asString()
+                    ?: return unavailableTypeIdentity()
+                genericArity = classifierOwner.typeParameters.size
+            }
+            is IrTypeAlias -> {
+                definitionName = classifierOwner.fqNameWhenAvailable?.asString()
+                    ?: return unavailableTypeIdentity()
+                genericArity = classifierOwner.typeParameters.size
+            }
+            else -> return unavailableTypeIdentity()
+        }
+
+        val arguments = JsonArray()
+        var argumentsResolved = true
+        for (argument in simpleType.arguments) {
+            val argumentIdentity = when (argument) {
+                is IrTypeProjection -> {
+                    if (argument.variance != Variance.INVARIANT) {
+                        unavailableTypeIdentity()
+                    } else {
+                        semanticTypeIdentity(argument.type)
+                    }
+                }
+                is IrStarProjection -> unavailableTypeIdentity()
+                else -> unavailableTypeIdentity()
+            }
+            if (argumentIdentity.get("resolutionStatus").asInt != 3) {
+                argumentsResolved = false
+            }
+            arguments.add(argumentIdentity)
+        }
+
+        val arityMatches = arguments.size() == genericArity
+        val resolved = argumentsResolved && arityMatches
+        return JsonObject().apply {
+            addProperty("kind", 1)
+            addProperty("definitionName", definitionName)
+            addProperty("genericArity", genericArity)
+            add("typeArguments", arguments)
+            addProperty("arrayRank", 0)
+            addProperty("resolutionStatus", if (resolved) 3 else 0)
+        }
+    }
+
+    private fun unavailableTypeIdentity(): JsonObject =
+        JsonObject().apply {
+            addProperty("kind", 0)
+            addProperty("genericArity", 0)
+            add("typeArguments", JsonArray())
+            addProperty("arrayRank", 0)
+            addProperty("resolutionStatus", 0)
+        }
 
     private fun isPublic(declaration: IrDeclaration): Boolean =
         (declaration as? IrDeclarationWithVisibility)?.visibility?.name == "public"

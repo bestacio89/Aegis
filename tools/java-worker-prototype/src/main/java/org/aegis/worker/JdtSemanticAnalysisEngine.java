@@ -1234,6 +1234,9 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             }
 
             identity.add("typeArguments", arguments);
+            if (binding.getTypeArguments().length == 0 && identity.get("genericArity").getAsInt() > 0) {
+                complete = false;
+            }
             identity.addProperty("resolutionStatus", complete ? 3 : 0);
             return identity;
         }

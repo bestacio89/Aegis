@@ -1225,10 +1225,11 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
             boolean complete = true;
             for (ITypeBinding argument : binding.getTypeArguments()) {
                 JsonObject argumentIdentity = createTypeIdentity(argument);
-                if (argumentIdentity == null
-                    || argumentIdentity.get("resolutionStatus").getAsInt() != 3) {
+                if (argumentIdentity == null) {
+                    argumentIdentity = unavailableTypeIdentity();
+                }
+                if (argumentIdentity.get("resolutionStatus").getAsInt() != 3) {
                     complete = false;
-                    break;
                 }
                 arguments.add(argumentIdentity);
             }
@@ -1238,6 +1239,16 @@ public final class JdtSemanticAnalysisEngine implements WorkerOperationHandler {
                 complete = false;
             }
             identity.addProperty("resolutionStatus", complete ? 3 : 0);
+            return identity;
+        }
+
+        private static JsonObject unavailableTypeIdentity() {
+            JsonObject identity = new JsonObject();
+            identity.addProperty("kind", 0);
+            identity.addProperty("genericArity", 0);
+            identity.add("typeArguments", new JsonArray());
+            identity.addProperty("arrayRank", 0);
+            identity.addProperty("resolutionStatus", 0);
             return identity;
         }
 

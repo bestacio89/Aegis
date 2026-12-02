@@ -11,7 +11,9 @@ public sealed class MediatorContractIndex
         IReadOnlyList<MediatorRegistrationMatch> registrationMatches,
         IReadOnlyList<MediatorDispatchCallMatch> dispatchCalls,
         IReadOnlyList<MediatorDirectHandlerCallMatch> directHandlerCalls,
-        MediatorContractIndexStatus status)
+        MediatorContractIndexStatus status,
+        int semanticCallCorrelationUnavailableCount = 0,
+        int semanticCallCorrelationAmbiguousCount = 0)
     {
         Messages = messages;
         Handlers = handlers;
@@ -22,6 +24,8 @@ public sealed class MediatorContractIndex
         DispatchCalls = dispatchCalls;
         DirectHandlerCalls = directHandlerCalls;
         Status = status;
+        SemanticCallCorrelationUnavailableCount = semanticCallCorrelationUnavailableCount;
+        SemanticCallCorrelationAmbiguousCount = semanticCallCorrelationAmbiguousCount;
     }
 
     public IReadOnlyList<MediatorContractMatch> Messages { get; }
@@ -51,6 +55,12 @@ public sealed class MediatorContractIndex
     /// or its compiler-confirmed concrete implementation. This is not runtime execution proof.
     /// </summary>
     public IReadOnlyList<MediatorDirectHandlerCallMatch> DirectHandlerCalls { get; }
+
+    /// <summary>Call occurrences whose mediator relationship could not be established.</summary>
+    public int SemanticCallCorrelationUnavailableCount { get; }
+
+    /// <summary>Call occurrences with multiple viable mediator contract correlations.</summary>
+    public int SemanticCallCorrelationAmbiguousCount { get; }
 
     public MediatorContractIndexStatus Status { get; }
 }

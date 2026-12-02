@@ -870,10 +870,10 @@ function semanticTypeIdentity(type, activeTypes = new Set()) {
         return maximum;
     }, 0);
     let typeArguments = [];
-    if (aliasSymbol && type.aliasTypeArguments) {
-        typeArguments = [...type.aliasTypeArguments];
-    } else if (isReference) {
+    if (isReference) {
         typeArguments = checker.getTypeArguments(referenceType);
+    } else if (aliasSymbol && type.aliasTypeArguments) {
+        typeArguments = [...type.aliasTypeArguments];
     }
 
     const projectedArguments = typeArguments.map(argument => semanticTypeIdentity(argument, active));

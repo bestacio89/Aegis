@@ -1198,6 +1198,7 @@ public sealed class TypeScriptWorkerClientIntegrationTests
             nestedTarget!.DefinitionName.Should().EndWith(".Repository");
             var boxArgument = nestedTarget.TypeArguments.Should().ContainSingle().Which;
             boxArgument.DefinitionName.Should().EndWith(".Box");
+            boxArgument.GenericArity.Should().Be(1);
             boxArgument.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
             boxArgument.TypeArguments.Should().ContainSingle().Which.DefinitionName.Should().EndWith(".Order");
             nestedTarget.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);

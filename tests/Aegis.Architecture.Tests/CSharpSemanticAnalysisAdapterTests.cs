@@ -106,23 +106,25 @@ public sealed class CSharpSemanticAnalysisAdapterTests
 
             public sealed class Request { }
 
+            public sealed class Envelope<TMessage> { }
+
             public interface IRequestHandler<TRequest>
             {
                 void Handle(TRequest request);
             }
 
-            public sealed class RequestHandler : IRequestHandler<Request>
+            public sealed class RequestHandler : IRequestHandler<Envelope<Request>>
             {
-                public void Handle(Request request) { }
+                public void Handle(Envelope<Request> request) { }
             }
 
             public sealed class Caller
             {
-                private readonly IRequestHandler<Request> _handler;
+                private readonly IRequestHandler<Envelope<Request>> _handler;
 
-                public Caller(IRequestHandler<Request> handler) => _handler = handler;
+                public Caller(IRequestHandler<Envelope<Request>> handler) => _handler = handler;
 
-                public void Dispatch(Request request) => _handler.Handle(request);
+                public void Dispatch(Envelope<Request> request) => _handler.Handle(request);
             }
             """);
 
@@ -149,6 +151,27 @@ public sealed class CSharpSemanticAnalysisAdapterTests
             && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
             && relationship.TargetSymbolId == contractMethod.Id).Which;
         call.TargetSymbolId.Should().Be(contractMethod.Id);
+
+        var implementsContract = run.Relationships.Should().ContainSingle(relationship =>
+            relationship.Kind == SemanticRelationshipKind.Implements
+            && relationship.SourceSymbolId == implementationMethod.ContainingSymbolId
+            && relationship.TargetSymbolId == contractMethod.ContainingSymbolId).Which;
+        implementsContract.TargetTypeIdentity.Should().NotBeNull();
+        implementsContract.TargetTypeIdentity!.Kind.Should().Be(SemanticTypeIdentityKind.NamedType);
+        implementsContract.TargetTypeIdentity.DefinitionName.Should().Be("Sample.IRequestHandler");
+        implementsContract.TargetTypeIdentity.GenericArity.Should().Be(1);
+        implementsContract.TargetTypeIdentity.TypeArguments.Should().ContainSingle();
+        var contractArgument = implementsContract.TargetTypeIdentity.TypeArguments.Single();
+        contractArgument.DefinitionName.Should().Be("Sample.Envelope");
+        contractArgument.GenericArity.Should().Be(1);
+        contractArgument.TypeArguments.Should().ContainSingle();
+        contractArgument.TypeArguments.Single().DefinitionName.Should().Be("Sample.Request");
+
+        call.ReceiverTypeIdentity.Should().NotBeNull();
+        call.ReceiverTypeIdentity!.DefinitionName.Should().Be("Sample.IRequestHandler");
+        call.ReceiverTypeIdentity.GenericArity.Should().Be(1);
+        call.ReceiverTypeIdentity.TypeArguments.Should().ContainSingle();
+        call.ReceiverTypeIdentity.TypeArguments.Single().DefinitionName.Should().Be("Sample.Envelope");
     }
 
     [Fact]

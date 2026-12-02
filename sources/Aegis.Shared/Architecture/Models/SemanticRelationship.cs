@@ -14,8 +14,19 @@ public sealed class SemanticRelationship
 
     public string? TargetSymbolId { get; init; }
 
-    /// <summary>Static receiver type of an invocation, when the syntax exposes one.</summary>
+    /// <summary>Static receiver declaration identity of an invocation, when resolved.</summary>
     public string? ReceiverTypeSymbolId { get; init; }
+
+    /// <summary>
+    /// Structural type identity of a type target, when the provider resolves it.
+    /// This preserves generic construction independently of provider display syntax.
+    /// </summary>
+    public SemanticTypeIdentity? TargetTypeIdentity { get; init; }
+
+    /// <summary>
+    /// Structural static receiver type identity of an invocation, when resolved.
+    /// </summary>
+    public SemanticTypeIdentity? ReceiverTypeIdentity { get; init; }
 
     public string? UnresolvedTarget { get; init; }
 

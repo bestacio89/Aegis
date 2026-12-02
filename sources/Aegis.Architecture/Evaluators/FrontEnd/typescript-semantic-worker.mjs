@@ -871,7 +871,10 @@ function semanticTypeIdentity(type, activeTypes = new Set()) {
     }, 0);
     let typeArguments = [];
     if (isReference) {
-        typeArguments = checker.getTypeArguments(referenceType);
+        // The compiler may expose trailing internal slots on a constructed reference.
+        // Only arguments corresponding to declared generic parameters are part of the
+        // source-level constructed type identity; preserve missing arguments as incomplete.
+        typeArguments = checker.getTypeArguments(referenceType).slice(0, genericArity);
     } else if (aliasSymbol && type.aliasTypeArguments) {
         typeArguments = [...type.aliasTypeArguments];
     }

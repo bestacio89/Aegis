@@ -32,6 +32,28 @@ public sealed class MediatorSemanticCallCorrelatorTests
     }
 
     [Fact]
+    public void Correlate_does_not_match_unrelated_method_on_mediator_typed_receiver()
+    {
+        var run = CreateRun(
+            [
+                Method("caller", "Caller", "caller-type"),
+                Method("unrelated-method", "RefreshCache", "other-type"),
+                Type("dispatcher-type", "Franz.Common.Mediator.Dispatchers.IDispatcher",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface),
+                Type("other-type", "Sample.CacheService", SemanticSymbolKind.Class, SemanticDeclarationRole.Class)
+            ],
+            [
+                Call("call-1", "caller", "unrelated-method",
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
+            ]);
+
+        var results = Correlate(run);
+
+        results.Should().ContainSingle();
+        results[0].Status.Should().Be(MediatorSemanticCallCorrelationStatus.Unavailable);
+    }
+
+    [Fact]
     public void Correlate_matches_concrete_handler_method_only_with_exact_member_and_type_implementation_evidence()
     {
         var message = Named("Sample.Order");
@@ -91,13 +113,15 @@ public sealed class MediatorSemanticCallCorrelatorTests
         var run = CreateRun(
             [
                 Method("caller", "Caller", "caller-type"),
-                Method("dispatcher-call", "Send", "dispatcher-type")
+                Method("dispatcher-call", "Send", "dispatcher-type"),
+                Type("dispatcher-type", "Franz.Common.Mediator.Dispatchers.IDispatcher",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface)
             ],
             [
                 Call("call-1", "caller", "dispatcher-call",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher")),
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type"),
                 Call("call-2", "caller", "dispatcher-call",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"))
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
             ]);
 
         var results = Correlate(run);

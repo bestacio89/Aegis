@@ -535,8 +535,14 @@ class KotlinSemanticCollector(
                     if (propertyId == null) 4 else 5,
                     expression.startOffset,
                     currentFile,
-                    receiverTypeIdentity = expression.extensionReceiver?.type?.let(::semanticTypeIdentity)
-                        ?: expression.dispatchReceiver?.type?.let(::semanticTypeIdentity)
+                    receiverTypeIdentity = expression.symbol.owner.parameters
+                        .zip(expression.arguments)
+                        .firstOrNull { (parameter, _) -> parameter.kind == IrParameterKind.ExtensionReceiver }
+                        ?.second?.type?.let(::semanticTypeIdentity)
+                        ?: expression.symbol.owner.parameters
+                            .zip(expression.arguments)
+                            .firstOrNull { (parameter, _) -> parameter.kind == IrParameterKind.DispatchReceiver }
+                            ?.second?.type?.let(::semanticTypeIdentity)
                 )
             }
             expression.acceptChildrenVoid(this)
@@ -1283,6 +1289,34 @@ class KotlinSemanticCollector(
             || name.startsWith("\$changed")
             || name.startsWith("\$default")
             || typeIdentity(parameter.type) == "androidx.compose.runtime.Composer"
+    }
+
+    private fun typeIdentity(type: IrType): String {
+        val simpleType = type as? IrSimpleType ?: return type.toString()
+        val classifierOwner = simpleType.classifier.owner as? IrDeclarationWithName
+        val classifierName = classifierOwner?.fqNameWhenAvailable?.asString()
+            ?: classifierOwner?.name?.asString()
+            ?: simpleType.classifier.toString()
+        val arguments = simpleType.arguments.joinToString(",") { argument ->
+            when (argument) {
+                is IrStarProjection -> "*"
+                is IrTypeProjection -> {
+                    val variance = when (argument.variance) {
+                        Variance.IN_VARIANCE -> "in "
+                        Variance.OUT_VARIANCE -> "out "
+                        Variance.INVARIANT -> ""
+                    }
+                    variance + typeIdentity(argument.type)
+                }
+                else -> argument.toString()
+            }
+        }
+        val nullability = if (simpleType.isMarkedNullable()) "?" else ""
+        return if (arguments.isEmpty()) {
+            classifierName + nullability
+        } else {
+            "$classifierName<$arguments>$nullability"
+        }
     }
 
     private fun semanticTypeIdentity(type: IrType): JsonObject {

@@ -1152,7 +1152,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Calls
                 && relationship.SourceSymbolId == orderMethod.Id
                 && relationship.TargetSymbolId == getSymbol.Id).Which;
-            var orderReceiver = orderCall.ReceiverTypeIdentity.Should().NotBeNull().And.Subject;
+            orderCall.ReceiverTypeIdentity.Should().NotBeNull();
+            var orderReceiver = orderCall.ReceiverTypeIdentity!;
             orderReceiver!.Kind.Should().Be(SemanticTypeIdentityKind.NamedType);
             orderReceiver.DefinitionName.Should().EndWith(".Repository");
             orderReceiver.GenericArity.Should().Be(1);
@@ -1165,7 +1166,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Calls
                 && relationship.SourceSymbolId == stringMethod.Id
                 && relationship.TargetSymbolId == getSymbol.Id).Which;
-            var stringReceiver = stringCall.ReceiverTypeIdentity.Should().NotBeNull().And.Subject;
+            stringCall.ReceiverTypeIdentity.Should().NotBeNull();
+            var stringReceiver = stringCall.ReceiverTypeIdentity!;
             stringReceiver!.DefinitionName.Should().EndWith(".Repository");
             stringReceiver.GenericArity.Should().Be(1);
             stringReceiver.TypeArguments.Should().ContainSingle().Which.DefinitionName.Should().Be("typescript.string");
@@ -1175,7 +1177,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Calls
                 && relationship.SourceSymbolId == genericMethod.Id
                 && relationship.TargetSymbolId == getSymbol.Id).Which;
-            var genericReceiver = genericCall.ReceiverTypeIdentity.Should().NotBeNull().And.Subject;
+            genericCall.ReceiverTypeIdentity.Should().NotBeNull();
+            var genericReceiver = genericCall.ReceiverTypeIdentity!;
             var typeParameter = genericReceiver!.TypeArguments.Should().ContainSingle().Which;
             typeParameter.Kind.Should().Be(SemanticTypeIdentityKind.TypeParameter);
             typeParameter.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
@@ -1190,7 +1193,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Implements
                 && relationship.SourceSymbolId == nestedRepository.Id
                 && relationship.TargetSymbolId == repositoryType.Id).Which;
-            var nestedTarget = nestedImplementation.TargetTypeIdentity.Should().NotBeNull().And.Subject;
+            nestedImplementation.TargetTypeIdentity.Should().NotBeNull();
+            var nestedTarget = nestedImplementation.TargetTypeIdentity!;
             nestedTarget!.DefinitionName.Should().EndWith(".Repository");
             var boxArgument = nestedTarget.TypeArguments.Should().ContainSingle().Which;
             boxArgument.DefinitionName.Should().EndWith(".Box");
@@ -1204,7 +1208,8 @@ public sealed class TypeScriptWorkerClientIntegrationTests
                 relationship.Kind == SemanticRelationshipKind.Implements
                 && relationship.SourceSymbolId == anyRepository.Id
                 && relationship.TargetSymbolId == repositoryType.Id).Which;
-            var incompleteTarget = incompleteImplementation.TargetTypeIdentity.Should().NotBeNull().And.Subject;
+            incompleteImplementation.TargetTypeIdentity.Should().NotBeNull();
+            var incompleteTarget = incompleteImplementation.TargetTypeIdentity!;
             incompleteTarget!.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
             incompleteTarget.TypeArguments.Should().ContainSingle().Which.Kind.Should().Be(SemanticTypeIdentityKind.Unknown);
         }

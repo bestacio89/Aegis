@@ -800,11 +800,12 @@ function semanticTypeIdentity(type, activeTypes = new Set()) {
         const declaration = parameterSymbol?.declarations?.find(ts.isTypeParameterDeclaration);
         if (!declaration) return unavailableTypeIdentity();
         const owner = declaration.parent;
-        const ownerSymbol = owner.name ? checker.getSymbolAtLocation(owner.name) : null;
+        const ownerName = "name" in owner ? owner.name : undefined;
+        const ownerSymbol = ownerName ? checker.getSymbolAtLocation(ownerName) : null;
         const ownerIdentity = ownerSymbol
             ? qualifiedName(ownerSymbol)
             : normalizeFile(declaration.getSourceFile().fileName) + ":" + owner.pos;
-        const parameters = owner.typeParameters ?? [];
+        const parameters = "typeParameters" in owner ? owner.typeParameters ?? [] : [];
         const parameterIndex = parameters.indexOf(declaration);
         if (parameterIndex < 0) return unavailableTypeIdentity();
         return {
@@ -846,8 +847,9 @@ function semanticTypeIdentity(type, activeTypes = new Set()) {
 
     const isArray = checker.isArrayType(type);
     const isReference = (type.objectFlags & ts.ObjectFlags.Reference) !== 0;
+    const referenceType = isReference ? type : null;
     const aliasSymbol = type.aliasSymbol ?? null;
-    const referenceSymbol = isReference ? type.target?.symbol : null;
+    const referenceSymbol = referenceType?.target?.symbol ?? null;
     const definitionSymbol = aliasSymbol ?? referenceSymbol ?? type.getSymbol();
     if (!definitionSymbol) return unavailableTypeIdentity();
 
@@ -860,12 +862,18 @@ function semanticTypeIdentity(type, activeTypes = new Set()) {
         || ts.isEnumDeclaration(declaration));
     if (!definitionDeclaration) return unavailableTypeIdentity();
 
-    const genericArity = definitionDeclaration.typeParameters?.length ?? 0;
+    const genericArity = declarations.reduce((maximum, declaration) => {
+        if (ts.isClassDeclaration(declaration) || ts.isClassExpression(declaration)
+            || ts.isInterfaceDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration)) {
+            return Math.max(maximum, declaration.typeParameters?.length ?? 0);
+        }
+        return maximum;
+    }, 0);
     let typeArguments = [];
     if (aliasSymbol && type.aliasTypeArguments) {
         typeArguments = [...type.aliasTypeArguments];
     } else if (isReference) {
-        typeArguments = checker.getTypeArguments(type);
+        typeArguments = checker.getTypeArguments(referenceType);
     }
 
     const projectedArguments = typeArguments.map(argument => semanticTypeIdentity(argument, active));

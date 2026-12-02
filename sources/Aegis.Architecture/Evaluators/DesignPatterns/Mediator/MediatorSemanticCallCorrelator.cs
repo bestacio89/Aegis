@@ -7,6 +7,9 @@ namespace Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 /// Correlates resolved call occurrences with mediator contracts using provider-neutral
 /// semantic identities. Method implementation correlation requires explicit
 /// ImplementsMember evidence and a matching type-level Implements relationship.
+/// Direct contract calls also require the target method's containing declaration
+/// to equal the uniquely resolved receiver type declaration. Results are static
+/// source evidence and never assert runtime dispatch or method execution.
 /// </summary>
 public static class MediatorSemanticCallCorrelator
 {

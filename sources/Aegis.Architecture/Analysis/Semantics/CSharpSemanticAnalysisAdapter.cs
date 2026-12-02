@@ -20,6 +20,12 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
     private static readonly IReadOnlyCollection<string> Capabilities =
         Array.AsReadOnly(new[] { "symbols", "relationships", "compiler-diagnostics", "documentation-evidence", "registrations" });
 
+    private static readonly SymbolDisplayFormat TypeDefinitionDisplayFormat = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.None,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
     public string AdapterId => "roslyn-csharp";
 
     public string Language => "C#";
@@ -568,7 +574,16 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         var targetId = CreateStableId(LanguageIdentity(target, target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
         AddSymbol(source, request, sourceTrees, symbols);
         AddSymbol(target, request, sourceTrees, symbols);
-        AddRelationship(sourceId, targetId, null, null, kind, declaration, request, relationships);
+        AddRelationship(
+            sourceId,
+            targetId,
+            null,
+            null,
+            kind,
+            declaration,
+            request,
+            relationships,
+            targetTypeIdentity: CreateTypeIdentity(target));
     }
 
     private static void AddMethodImplementationRelationship(
@@ -653,7 +668,90 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             SemanticRelationshipKind.Calls,
             declaration,
             request,
-            relationships);
+            relationships,
+            receiverTypeIdentity: receiverType is null ? null : CreateTypeIdentity(receiverType));
+    }
+
+    private static SemanticTypeIdentity CreateTypeIdentity(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Error)
+        {
+            return new SemanticTypeIdentity
+            {
+                Kind = SemanticTypeIdentityKind.Unknown,
+                ResolutionStatus = SemanticEvidenceResolutionStatus.Unavailable
+            };
+        }
+
+        return type switch
+        {
+            ITypeParameterSymbol parameter => new SemanticTypeIdentity
+            {
+                Kind = SemanticTypeIdentityKind.TypeParameter,
+                DefinitionName = parameter.Name,
+                SymbolIdentity = CreateStableId(LanguageIdentity(
+                    parameter,
+                    parameter.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))),
+                ResolutionStatus = SemanticEvidenceResolutionStatus.Resolved
+            },
+            IArrayTypeSymbol array => CreateArrayTypeIdentity(array),
+            IPointerTypeSymbol pointer => CreatePointerTypeIdentity(pointer),
+            IDynamicTypeSymbol => new SemanticTypeIdentity
+            {
+                Kind = SemanticTypeIdentityKind.Dynamic,
+                ResolutionStatus = SemanticEvidenceResolutionStatus.Resolved
+            },
+            INamedTypeSymbol named => CreateNamedTypeIdentity(named),
+            _ => new SemanticTypeIdentity
+            {
+                Kind = SemanticTypeIdentityKind.Unknown,
+                ResolutionStatus = SemanticEvidenceResolutionStatus.Unavailable
+            }
+        };
+    }
+
+    private static SemanticTypeIdentity CreateArrayTypeIdentity(IArrayTypeSymbol array)
+    {
+        var elementIdentity = CreateTypeIdentity(array.ElementType);
+        return new SemanticTypeIdentity
+        {
+            Kind = SemanticTypeIdentityKind.Array,
+            ArrayRank = array.Rank,
+            TypeArguments = [elementIdentity],
+            ResolutionStatus = elementIdentity.ResolutionStatus
+        };
+    }
+
+    private static SemanticTypeIdentity CreatePointerTypeIdentity(IPointerTypeSymbol pointer)
+    {
+        var pointedAtIdentity = CreateTypeIdentity(pointer.PointedAtType);
+        return new SemanticTypeIdentity
+        {
+            Kind = SemanticTypeIdentityKind.Pointer,
+            TypeArguments = [pointedAtIdentity],
+            ResolutionStatus = pointedAtIdentity.ResolutionStatus
+        };
+    }
+
+    private static SemanticTypeIdentity CreateNamedTypeIdentity(INamedTypeSymbol named)
+    {
+        var originalDefinition = named.OriginalDefinition;
+        var arguments = named.TypeArguments
+            .Select(CreateTypeIdentity)
+            .ToArray();
+        var resolutionStatus = arguments.Any(argument =>
+                argument.ResolutionStatus != SemanticEvidenceResolutionStatus.Resolved)
+            ? SemanticEvidenceResolutionStatus.Unavailable
+            : SemanticEvidenceResolutionStatus.Resolved;
+
+        return new SemanticTypeIdentity
+        {
+            Kind = SemanticTypeIdentityKind.NamedType,
+            DefinitionName = originalDefinition.ToDisplayString(TypeDefinitionDisplayFormat),
+            GenericArity = originalDefinition.Arity,
+            TypeArguments = Array.AsReadOnly(arguments),
+            ResolutionStatus = resolutionStatus
+        };
     }
 
     private static INamedTypeSymbol? ResolveInvocationReceiverType(
@@ -684,7 +782,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         SemanticRelationshipKind kind,
         SyntaxNode declaration,
         SemanticAnalysisRequest request,
-        IDictionary<string, SemanticRelationship> relationships)
+        IDictionary<string, SemanticRelationship> relationships,
+        SemanticTypeIdentity? targetTypeIdentity = null,
+        SemanticTypeIdentity? receiverTypeIdentity = null)
     {
         var location = declaration.GetLocation();
         var span = location.GetLineSpan();
@@ -698,6 +798,8 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             SourceSymbolId = sourceId,
             TargetSymbolId = targetId,
             ReceiverTypeSymbolId = receiverTypeSymbolId,
+            TargetTypeIdentity = targetTypeIdentity,
+            ReceiverTypeIdentity = receiverTypeIdentity,
             UnresolvedTarget = targetId is null ? unresolvedTarget : null,
             Kind = kind,
             ResolutionStatus = targetId is null ? SemanticResolutionStatus.Unresolved : SemanticResolutionStatus.Resolved,

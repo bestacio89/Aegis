@@ -217,7 +217,6 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
                 AddCallRelationship(source, target, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
             }
-
             foreach (var creation in root.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
             {
                 var source = ResolveContainingMethod(creation, semanticModel, cancellationToken);
@@ -437,8 +436,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         if (symbols.TryGetValue(id, out var existing))
         {
             if (sourceLocation is not null && !existing.Provenance.Any(item =>
-                    PathEquals(item.FilePath, provenance.FilePath) && item.StartLine == provenance.StartLine))
-            {
+                    PathEquals(item.FilePath, provenance.FilePath) && item.StartLine == provenance.StartLine))            {
                 symbols[id] = new SemanticSymbol
                 {
                     Id = existing.Id,
@@ -570,10 +568,16 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         IDictionary<string, SemanticSymbol> symbols,
         IDictionary<string, SemanticRelationship> relationships)
     {
-        var sourceId = CreateStableId(LanguageIdentity(source, source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-        var targetId = CreateStableId(LanguageIdentity(target, target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-        AddSymbol(source, request, sourceTrees, symbols);
-        AddSymbol(target, request, sourceTrees, symbols);
+        var sourceDefinition = source.OriginalDefinition;
+        var targetDefinition = target.OriginalDefinition;
+        var sourceId = CreateStableId(LanguageIdentity(
+            sourceDefinition,
+            sourceDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        var targetId = CreateStableId(LanguageIdentity(
+            targetDefinition,
+            targetDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        AddSymbol(sourceDefinition, request, sourceTrees, symbols);
+        AddSymbol(targetDefinition, request, sourceTrees, symbols);
         AddRelationship(
             sourceId,
             targetId,
@@ -657,8 +661,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             : CreateStableId(LanguageIdentity(
                 receiverType,
                 receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-        if (receiverType is not null)
-            AddSymbol(receiverType, request, sourceTrees, symbols);
+        if (receiverType is not null)            AddSymbol(receiverType, request, sourceTrees, symbols);
 
         AddRelationship(
             sourceId,
@@ -877,8 +880,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             RegistrationCallSiteId = callSiteId,
             RegistrationOwnerSymbolId = ownerId,
             RegisteredServiceTypeIdentity = serviceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            ImplementationTypeIdentity = implementationType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            Mechanism = mechanism,
+            ImplementationTypeIdentity = implementationType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),            Mechanism = mechanism,
             ResolutionStatus = SemanticResolutionStatus.Resolved,
             IsTestCode = isTestCode,
             Provenance =

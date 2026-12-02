@@ -1032,6 +1032,188 @@ public sealed class TypeScriptWorkerClientIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task Compiler_worker_projects_constructed_generic_type_identity_from_checker_evidence()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceRoot);
+        var configPath = Path.Combine(root, "tsconfig.json");
+        var contractsPath = Path.Combine(sourceRoot, "contracts.ts");
+        var sourcePath = Path.Combine(sourceRoot, "fixture.ts");
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "compilerOptions": {
+                "strict": true,
+                "noEmit": true,
+                "target": "ES2022",
+                "module": "commonjs",
+                "moduleResolution": "node",
+                "skipLibCheck": true
+              },
+              "include": ["src/**/*.ts"]
+            }
+            """);
+        await File.WriteAllTextAsync(contractsPath, """
+            export interface Repository<T> {
+                get(): T;
+            }
+
+            export interface Box<T> {
+                value: T;
+            }
+
+            export class Order {
+                id = "order";
+            }
+            """);
+        await File.WriteAllTextAsync(sourcePath, """
+            import { Box, Order, Repository } from "./contracts";
+
+            export class OrderRepositoryService<T> {
+                constructor(
+                    private readonly orderRepository: Repository<Order>,
+                    private readonly stringRepository: Repository<string>,
+                    private readonly genericRepository: Repository<T>
+                ) {}
+
+                readOrder(): Order {
+                    return this.orderRepository.get();
+                }
+
+                readString(): string {
+                    return this.stringRepository.get();
+                }
+
+                readGeneric(): T {
+                    return this.genericRepository.get();
+                }
+            }
+
+            export class NestedRepository implements Repository<Box<Order>> {
+                get(): Box<Order> {
+                    return { value: new Order() };
+                }
+            }
+
+            export class AnyRepository implements Repository<any> {
+                get(): any {
+                    return {};
+                }
+            }
+            """);
+
+        try
+        {
+            var workerPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory,
+                "..", "..", "..", "..", "..",
+                "sources", "Aegis.Architecture", "Evaluators", "FrontEnd",
+                "typescript-semantic-worker.mjs"));
+            var options = new TypeScriptWorkerOptions
+            {
+                NodeExecutablePath = Environment.GetEnvironmentVariable("AEGIS_NODE_EXECUTABLE") ?? "node",
+                WorkerPath = workerPath,
+                RequestTimeout = TimeSpan.FromSeconds(60),
+                MaxRequestBytes = 1_048_576,
+                MaxResponseBytes = 16_777_216
+            };
+            var client = new TypeScriptWorkerClient(
+                new StaticOptionsMonitor<TypeScriptWorkerOptions>(options),
+                NullLogger<TypeScriptWorkerClient>.Instance);
+            var request = new SemanticAnalysisRequest
+            {
+                Language = "TypeScript",
+                ProjectPath = root,
+                WorkspaceRoot = root,
+                ModuleName = "constructed-type-fixture",
+                SourceFiles = [sourcePath, contractsPath],
+                SourceRoots = [root],
+                TargetName = "tsconfig.json",
+                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["typescript.configPath"] = configPath
+                }
+            };
+
+            var run = await client.AnalyzeAsync(request);
+
+            run.Status.Should().Be(SemanticAnalysisStatus.Completed,
+                because: string.Join(Environment.NewLine, run.Diagnostics.Select(item => item.Message)));
+
+            var getSymbol = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "get" && symbol.QualifiedName.EndsWith(".Repository.get", StringComparison.Ordinal))
+                .Which;
+            var orderMethod = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "readOrder").Which;
+            var stringMethod = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "readString").Which;
+            var genericMethod = run.Symbols.Should().ContainSingle(symbol => symbol.Name == "readGeneric").Which;
+
+            var orderCall = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.SourceSymbolId == orderMethod.Id
+                && relationship.TargetSymbolId == getSymbol.Id).Which;
+            var orderReceiver = orderCall.ReceiverTypeIdentity.Should().NotBeNull().And.Subject;
+            orderReceiver!.Kind.Should().Be(SemanticTypeIdentityKind.NamedType);
+            orderReceiver.DefinitionName.Should().EndWith(".Repository");
+            orderReceiver.GenericArity.Should().Be(1);
+            var orderArgument = orderReceiver.TypeArguments.Should().ContainSingle().Which;
+            orderArgument.DefinitionName.Should().EndWith(".Order");
+            orderArgument.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            orderReceiver.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+
+            var stringCall = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.SourceSymbolId == stringMethod.Id
+                && relationship.TargetSymbolId == getSymbol.Id).Which;
+            var stringReceiver = stringCall.ReceiverTypeIdentity.Should().NotBeNull().And.Subject;
+            stringReceiver!.DefinitionName.Should().EndWith(".Repository");
+            stringReceiver.GenericArity.Should().Be(1);
+            stringReceiver.TypeArguments.Should().ContainSingle().Which.DefinitionName.Should().Be("typescript.string");
+            stringReceiver.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+
+            var genericCall = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Calls
+                && relationship.SourceSymbolId == genericMethod.Id
+                && relationship.TargetSymbolId == getSymbol.Id).Which;
+            var genericReceiver = genericCall.ReceiverTypeIdentity.Should().NotBeNull().And.Subject;
+            var typeParameter = genericReceiver!.TypeArguments.Should().ContainSingle().Which;
+            typeParameter.Kind.Should().Be(SemanticTypeIdentityKind.TypeParameter);
+            typeParameter.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            typeParameter.SymbolIdentity.Should().NotBeNullOrWhiteSpace();
+            genericReceiver.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+
+            var nestedRepository = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "NestedRepository").Which;
+            var repositoryType = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "Repository" && symbol.Kind == SemanticSymbolKind.Interface).Which;
+            var nestedImplementation = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Implements
+                && relationship.SourceSymbolId == nestedRepository.Id
+                && relationship.TargetSymbolId == repositoryType.Id).Which;
+            var nestedTarget = nestedImplementation.TargetTypeIdentity.Should().NotBeNull().And.Subject;
+            nestedTarget!.DefinitionName.Should().EndWith(".Repository");
+            var boxArgument = nestedTarget.TypeArguments.Should().ContainSingle().Which;
+            boxArgument.DefinitionName.Should().EndWith(".Box");
+            boxArgument.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+            boxArgument.TypeArguments.Should().ContainSingle().Which.DefinitionName.Should().EndWith(".Order");
+            nestedTarget.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Resolved);
+
+            var anyRepository = run.Symbols.Should().ContainSingle(symbol =>
+                symbol.Name == "AnyRepository").Which;
+            var incompleteImplementation = run.Relationships.Should().ContainSingle(relationship =>
+                relationship.Kind == SemanticRelationshipKind.Implements
+                && relationship.SourceSymbolId == anyRepository.Id
+                && relationship.TargetSymbolId == repositoryType.Id).Which;
+            var incompleteTarget = incompleteImplementation.TargetTypeIdentity.Should().NotBeNull().And.Subject;
+            incompleteTarget!.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+            incompleteTarget.TypeArguments.Should().ContainSingle().Which.Kind.Should().Be(SemanticTypeIdentityKind.Unknown);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static void WritePackage(string root, string packageName, string declaration)
     {
         var packageDirectory = Path.Combine(root, "node_modules",

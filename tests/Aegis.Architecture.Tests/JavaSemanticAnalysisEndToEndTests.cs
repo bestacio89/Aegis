@@ -52,7 +52,7 @@ public sealed class JavaSemanticAnalysisEndToEndTests
             """
             package sample.domain;
 
-            public interface OrderRepository
+            public interface OrderRepository<T>
             {
                 Order findById(String id);
             }
@@ -71,9 +71,9 @@ public sealed class JavaSemanticAnalysisEndToEndTests
 
             public final class OrderService
             {
-                private final OrderRepository repository;
+                private final OrderRepository<Order> repository;
 
-                public OrderService(OrderRepository repository)
+                public OrderService(OrderRepository<Order> repository)
                 {
                     this.repository = repository;
                 }
@@ -157,6 +157,18 @@ public sealed class JavaSemanticAnalysisEndToEndTests
                 Assert.Equal(2, repositoryCalls.Length);
                 Assert.All(repositoryCalls, relationship =>
                     Assert.Equal(orderRepository.Id, relationship.ReceiverTypeSymbolId));
+                Assert.All(repositoryCalls, relationship =>
+                {
+                    Assert.NotNull(relationship.ReceiverTypeIdentity);
+                    Assert.Equal(SemanticTypeIdentityKind.NamedType, relationship.ReceiverTypeIdentity!.Kind);
+                    Assert.Equal("sample.domain.OrderRepository", relationship.ReceiverTypeIdentity.DefinitionName);
+                    Assert.Equal(1, relationship.ReceiverTypeIdentity.GenericArity);
+                    var argument = Assert.Single(relationship.ReceiverTypeIdentity.TypeArguments);
+                    Assert.Equal(SemanticTypeIdentityKind.NamedType, argument.Kind);
+                    Assert.Equal("sample.domain.Order", argument.DefinitionName);
+                    Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, argument.ResolutionStatus);
+                    Assert.Equal(SemanticEvidenceResolutionStatus.Resolved, relationship.ReceiverTypeIdentity.ResolutionStatus);
+                });
                 Assert.Equal(2, repositoryCalls.SelectMany(relationship => relationship.Provenance)
                     .Select(provenance => (provenance.StartLine, provenance.StartColumn))
                     .Distinct()

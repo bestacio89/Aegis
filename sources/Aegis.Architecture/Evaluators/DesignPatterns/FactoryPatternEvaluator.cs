@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Aegis.Architecture.Diagnostics;
 using Aegis.Architecture.Evaluators;
 using Aegis.Architecture.Evaluators.Analysis;
+using Aegis.Architecture.Evaluators.DesignPatterns.Abstractions;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
 using Aegis.Shared.Architecture.Models.Policies.Architecture;
@@ -47,18 +48,10 @@ public sealed class FactoryPatternEvaluator
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex PythonFactoryClassRegex = new(
-        @"^[ \t]*class[ \t]+(?<name>[A-Za-z_][A-Za-z0-9_]*Factory)\b",
+        @"^[ \t]*class[ \t]+(?<name>(?!I[A-Za-z_][A-Za-z0-9_]*Factory\b)[A-Za-z_][A-Za-z0-9_]*Factory)\b",
         RegexOptions.Compiled |
         RegexOptions.CultureInvariant |
         RegexOptions.Multiline);
-
-    private static readonly Regex InterfaceRegex = new(
-        @"\binterface\s+(?<name>I[A-Za-z_$][A-Za-z0-9_$]*Factory)\b",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex PythonProtocolRegex = new(
-        @"^[ \t]*class[ \t]+(?<name>I[A-Za-z_][A-Za-z0-9_]*Factory)\b[^:]*\bProtocol\b[^:]*:",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     private static readonly Regex NewObjectRegex = new(
         @"\bnew\s+[A-Za-z_$][A-Za-z0-9_$.<>?,\[\]]*\s*\(",
@@ -127,8 +120,10 @@ public sealed class FactoryPatternEvaluator
         }
 
         var files = ResolveSourceFiles(projectPath, Extensions);
-        var readableFiles = new Dictionary<string, SourceFile>(
-            StringComparer.OrdinalIgnoreCase);
+        var pathComparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+        var readableFiles = new Dictionary<string, SourceFile>(pathComparer);
         var unreadableFiles = 0;
 
         foreach (var file in files)
@@ -168,7 +163,21 @@ public sealed class FactoryPatternEvaluator
             }
         }
 
-        var interfaceIndex = BuildInterfaceIndex(readableFiles);
+        var resolverDocuments = readableFiles.ToDictionary(
+            entry => entry.Key,
+            entry => (
+                entry.Value.Source,
+                entry.Value.Sanitized,
+                entry.Value.Language,
+                ProjectPath: entry.Value.ProjectScopePath),
+            pathComparer);
+        var abstractionResolver = new ProjectFactoryAbstractionResolver(
+            Context!,
+            resolverDocuments,
+            unreadableFiles == 0
+                && readableFiles.Count == files.Count
+                && !Context.DiscoveryDiagnostics.Any(diagnostic => diagnostic.AffectsCoverage),
+            token);
         var candidateMetrics = new List<Dictionary<string, double>>();
 
         foreach (var entry in readableFiles)
@@ -206,13 +215,16 @@ public sealed class FactoryPatternEvaluator
                     match.Index,
                     Math.Max(0, classBodyStart - match.Index));
                 var expectedInterface = $"I{factoryName}";
-                var interfaceEvidence = interfaceIndex.GetValueOrDefault(
-                    BuildInterfaceKey(sourceFile.ProjectScopePath, expectedInterface));
-                var hasInterface = HasMatchingAbstraction(
+                var hasImplementationRelationship = HasMatchingAbstraction(
                     expectedInterface,
                     classHeader,
+                    sourceFile.Language);
+                var abstractionResolution = abstractionResolver.Resolve(
+                    sourceFile.ProjectScopePath,
+                    expectedInterface,
                     sourceFile.Language,
-                    interfaceEvidence is not null);
+                    hasImplementationRelationship,
+                    token);
 
                 var instantiationMatches = sourceFile.Language == "Python"
                     ? PythonConstructionRegex.Matches(classBody).Cast<Match>().ToArray()
@@ -237,21 +249,28 @@ public sealed class FactoryPatternEvaluator
                         1,
                         _policy.MaxFactoryInstantiations);
 
-                var compliance = ComputeCompliance(
-                    hasInterface ? 1 : 0,
-                    instantiationRatio,
-                    infrastructureLeaks > 0 ? 1 : 0,
-                    returnsConcrete ? 1 : 0);
-
                 var metrics = new Dictionary<string, double>
                 {
-                    ["AbstractionScore"] = hasInterface ? 1 : 0,
                     ["InstantiationCount"] = instantiations,
                     ["InstantiationRatio"] = instantiationRatio,
                     ["InfrastructureLeakCount"] = infrastructureLeaks,
-                    ["ReturnsConcrete"] = returnsConcrete ? 1 : 0,
-                    ["FactoryComplianceScore"] = compliance
+                    ["ReturnsConcrete"] = returnsConcrete ? 1 : 0
                 };
+
+                if (abstractionResolution.IsComplete)
+                {
+                    var hasInterface =
+                        abstractionResolution.Status
+                        == ProjectFactoryAbstractionResolver.ResolutionStatus.Resolved;
+                    var compliance = ComputeCompliance(
+                        hasInterface ? 1 : 0,
+                        instantiationRatio,
+                        infrastructureLeaks > 0 ? 1 : 0,
+                        returnsConcrete ? 1 : 0);
+
+                    metrics["AbstractionScore"] = hasInterface ? 1 : 0;
+                    metrics["FactoryComplianceScore"] = compliance;
+                }
 
                 candidateMetrics.Add(metrics);
 
@@ -264,8 +283,7 @@ public sealed class FactoryPatternEvaluator
                     match,
                     classBody,
                     classBodyStart,
-                    interfaceEvidence,
-                    hasInterface,
+                    abstractionResolution,
                     instantiationMatches,
                     concreteReturnMatches,
                     infrastructureMatches,
@@ -299,8 +317,7 @@ public sealed class FactoryPatternEvaluator
         Match classMatch,
         string classBody,
         int classBodyStart,
-        InterfaceEvidence? interfaceEvidence,
-        bool hasInterface,
+        ProjectFactoryAbstractionResolver.Resolution abstractionResolution,
         IReadOnlyCollection<Match> instantiationMatches,
         IReadOnlyCollection<Match> concreteReturnMatches,
         IReadOnlyCollection<Match> infrastructureMatches,
@@ -322,29 +339,68 @@ public sealed class FactoryPatternEvaluator
         result.Metadata[EvaluationScopeMetadataKey] = FileScope;
         result.Metadata["FactoryName"] = factoryName;
         result.Metadata["ExpectedInterface"] = expectedInterface;
-        result.Metadata["ExpectedInterfaceFound"] = hasInterface.ToString().ToLowerInvariant();
+        var hasInterface = abstractionResolution.Status
+            == ProjectFactoryAbstractionResolver.ResolutionStatus.Resolved;
+        result.Metadata["ExpectedInterfaceFound"] =
+            hasInterface.ToString().ToLowerInvariant();
+        result.Metadata["ExpectedInterfaceDeclarationStatus"] =
+            abstractionResolution.Status switch
+            {
+                ProjectFactoryAbstractionResolver.ResolutionStatus.Resolved
+                    or ProjectFactoryAbstractionResolver.ResolutionStatus.NoImplementationRelationship
+                    or ProjectFactoryAbstractionResolver.ResolutionStatus.Ambiguous
+                    or ProjectFactoryAbstractionResolver.ResolutionStatus.DeclaredInUnreachableProject
+                    => "Found",
+                ProjectFactoryAbstractionResolver.ResolutionStatus.NoDeclaration
+                    => "NotFound",
+                _ when abstractionResolution.Declaration is not null
+                    => "Found",
+                _ => "Unknown"
+            };
+        result.Metadata["AbstractionResolutionStatus"] =
+            abstractionResolution.Status.ToString();
+        result.Metadata["AbstractionResolutionReason"] = abstractionResolution.Reason;
+        result.Metadata["AbstractionEvidenceComplete"] =
+            abstractionResolution.IsComplete.ToString().ToLowerInvariant();
         result.Metadata["Language"] = sourceFile.Language;
         result.Metadata["Framework"] = framework ?? "Unknown";
         result.Metadata["ProjectPath"] = sourceFile.ProjectScopePath;
         result.Metadata["SemanticAnalysisPerformed"] = "false";
         result.Metadata["StructuralAnalysisHeuristic"] = "true";
-        result.Metadata["AnalysisComplete"] = "true";
+        result.Metadata["AnalysisComplete"] =
+            abstractionResolution.IsComplete.ToString().ToLowerInvariant();
+        result.Metadata["AnalysisStatus"] = abstractionResolution.IsComplete
+            ? "Completed"
+            : "InsufficientEvidence";
         result.Metadata["FactoryScoreInterpretation"] =
             "Diagnostic heuristic only. Object construction and concrete return expressions are expected inside factory implementations and are not proof of a pattern violation.";
 
-        var interfaceEvidenceText = hasInterface && interfaceEvidence is not null
-            ? $"Matching abstraction '{expectedInterface}' found at " +
-              $"{Path.GetRelativePath(sourceFile.ProjectScopePath, interfaceEvidence.FilePath)}:{interfaceEvidence.LineNumber} — {interfaceEvidence.SourceLine}. " +
-              $"Factory declaration: {Path.GetRelativePath(sourceFile.ProjectScopePath, file)}:{classLine} — {classSnippet}"
-            : $"No matching abstraction '{expectedInterface}' was found in project scope '{sourceFile.ProjectScopePath}'. " +
-              $"Factory declaration: {Path.GetRelativePath(sourceFile.ProjectScopePath, file)}:{classLine} — {classSnippet}";
+        var interfaceEvidenceText = abstractionResolution.Declaration is { } declaration
+            ? $"Matching abstraction '{expectedInterface}' declared at " +
+              $"{Path.GetRelativePath(sourceFile.ProjectScopePath, declaration.FilePath)}:{declaration.LineNumber} — {declaration.SourceLine}. " +
+              $"Factory declaration: {Path.GetRelativePath(sourceFile.ProjectScopePath, file)}:{classLine} — {classSnippet}. " +
+              abstractionResolution.Reason
+            : $"{abstractionResolution.Reason} Factory declaration: " +
+              $"{Path.GetRelativePath(sourceFile.ProjectScopePath, file)}:{classLine} — {classSnippet}.";
 
-        AddMetricEvidence(
-            result,
-            "AbstractionScore",
-            interfaceEvidenceText,
-            classLine,
-            classSnippet);
+        if (metrics.ContainsKey("AbstractionScore"))
+        {
+            AddMetricEvidence(
+                result,
+                "AbstractionScore",
+                interfaceEvidenceText,
+                classLine,
+                classSnippet);
+        }
+        else
+        {
+            result.Metadata["Evidence.AbstractionScore"] = interfaceEvidenceText;
+            result.Metadata["EvidenceSummary.AbstractionScore"] = interfaceEvidenceText;
+            result.Metadata["EvidenceScope.AbstractionScore"] = "InsufficientEvidence";
+            result.Metadata["EvidenceLine.AbstractionScore"] =
+                classLine.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            result.Metadata["CodeSnippet.AbstractionScore"] = classSnippet;
+        }
 
         AddMatchEvidence(
             result,
@@ -383,27 +439,30 @@ public sealed class FactoryPatternEvaluator
             classSnippet,
             "No concrete construction return expressions were detected inside this factory.");
 
-        var compositeEvidence =
-            $"Factory '{factoryName}' diagnostic score {metrics["FactoryComplianceScore"]:0.##}; " +
-            $"abstraction found: {hasInterface}; instantiations: {instantiationMatches.Count}; " +
-            $"infrastructure indicators: {infrastructureMatches.Count}; concrete return expressions: {concreteReturnMatches.Count}.";
-        AddMetricEvidence(
-            result,
-            "FactoryComplianceScore",
-            $"{compositeEvidence}{Environment.NewLine}{interfaceEvidenceText}",
-            classLine,
-            classSnippet);
+        if (metrics.TryGetValue("FactoryComplianceScore", out var complianceScore))
+        {
+            var compositeEvidence =
+                $"Factory '{factoryName}' diagnostic score {complianceScore:0.##}; " +
+                $"abstraction resolved: {hasInterface}; instantiations: {instantiationMatches.Count}; " +
+                $"infrastructure indicators: {infrastructureMatches.Count}; concrete return expressions: {concreteReturnMatches.Count}.";
+            AddMetricEvidence(
+                result,
+                "FactoryComplianceScore",
+                $"{compositeEvidence}{Environment.NewLine}{interfaceEvidenceText}",
+                classLine,
+                classSnippet);
+        }
 
-        result.Evidence = string.Join(
-            Environment.NewLine,
-            new[]
-            {
-                interfaceEvidenceText,
-                compositeEvidence,
-                result.Metadata["Evidence.InstantiationCount"],
-                result.Metadata["Evidence.InfrastructureLeakCount"],
-                result.Metadata["Evidence.ReturnsConcrete"]
-            });
+        var evidenceItems = new List<string>
+        {
+            interfaceEvidenceText
+        };
+        if (result.Metadata.TryGetValue("Evidence.FactoryComplianceScore", out var complianceEvidence))
+            evidenceItems.Add(complianceEvidence);
+        evidenceItems.Add(result.Metadata["Evidence.InstantiationCount"]);
+        evidenceItems.Add(result.Metadata["Evidence.InfrastructureLeakCount"]);
+        evidenceItems.Add(result.Metadata["Evidence.ReturnsConcrete"]);
+        result.Evidence = string.Join(Environment.NewLine, evidenceItems);
         result.LineNumber = classLine;
 
         return result;
@@ -457,78 +516,275 @@ public sealed class FactoryPatternEvaluator
         result.Metadata[$"CodeSnippet.{metricKey}"] = codeSnippet;
     }
 
-    private static Dictionary<string, InterfaceEvidence> BuildInterfaceIndex(
-        IReadOnlyDictionary<string, SourceFile> readableFiles)
-    {
-        var index = new Dictionary<string, InterfaceEvidence>(
-            StringComparer.OrdinalIgnoreCase);
-
-        foreach (var entry in readableFiles)
-        {
-            var sourceFile = entry.Value;
-            var regex = sourceFile.Language == "Python"
-                ? PythonProtocolRegex
-                : InterfaceRegex;
-
-            foreach (Match match in regex.Matches(sourceFile.Sanitized))
-            {
-                var interfaceName = match.Groups["name"].Value;
-                var line = GetLineNumber(sourceFile.Sanitized, match.Index);
-                var key = BuildInterfaceKey(sourceFile.ProjectScopePath, interfaceName);
-
-                index.TryAdd(
-                    key,
-                    new InterfaceEvidence(entry.Key, line, GetSourceLine(sourceFile.Source, line)));
-            }
-        }
-
-        return index;
-    }
-
-    private static string BuildInterfaceKey(string projectPath, string interfaceName)
-    {
-        var normalizedProject = Path.GetFullPath(projectPath)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            .ToUpperInvariant();
-
-        return $"{normalizedProject}|{interfaceName.ToUpperInvariant()}";
-    }
-
     private string ResolveProjectScopePath(string file, string projectPath)
     {
+        var normalizedFile = Path.GetFullPath(file);
         var owningModule = Context?.Modules
             .Where(module => !string.IsNullOrWhiteSpace(module.Path))
             .OrderByDescending(module => module.Path.Length)
-            .FirstOrDefault(module => IsSameOrDescendantPath(file, module.Path));
+            .FirstOrDefault(module =>
+                IsSameOrDescendantPathForFactory(normalizedFile, module.Path));
 
         return owningModule?.Path ?? Path.GetFullPath(projectPath);
+    }
+    private static bool IsSameOrDescendantPathForFactory(
+        string candidate,
+        string parent)
+    {
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var normalizedCandidate = Path.GetFullPath(candidate)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedParent = Path.GetFullPath(parent)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return string.Equals(normalizedCandidate, normalizedParent, comparison)
+            || normalizedCandidate.StartsWith(
+                normalizedParent + Path.DirectorySeparatorChar,
+                comparison);
     }
 
     private static bool HasMatchingAbstraction(
         string expectedInterface,
         string classHeader,
-        string language,
-        bool interfaceDeclarationExists)
+        string language)
     {
-        if (!interfaceDeclarationExists)
-            return false;
+        var openingBrace = classHeader.IndexOf('{');
+        if (openingBrace >= 0)
+            classHeader = classHeader[..openingBrace];
 
         if (language == "Python")
+            return ContainsPythonBaseType(classHeader, expectedInterface);
+
+        if (language == "C#")
         {
-            return Regex.IsMatch(
+            var whereConstraint = Regex.Match(
                 classHeader,
-                $@"\b{Regex.Escape(expectedInterface)}\b",
+                @"\bwhere\b",
                 RegexOptions.CultureInvariant);
+            var whereIndex = whereConstraint.Success
+                ? whereConstraint.Index
+                : -1;
+            var inheritanceSeparator = classHeader.IndexOf(':');
+
+            if (inheritanceSeparator < 0
+                || (whereIndex >= 0 && inheritanceSeparator > whereIndex))
+            {
+                return false;
+            }
+
+            var baseListEnd = whereIndex >= 0
+                ? whereIndex
+                : classHeader.Length;
+            var baseList = classHeader[
+                (inheritanceSeparator + 1)..baseListEnd];
+
+            return ContainsTopLevelType(baseList, expectedInterface);
         }
 
-        var relationshipKeyword = language is "Java" or "TypeScript"
-            ? @"\bimplements\b"
-            : @":";
+        if (language is not ("Java" or "TypeScript"))
+            return false;
 
-        return Regex.IsMatch(
+        var implementsClause = Regex.Match(
             classHeader,
-            $@"{relationshipKeyword}\s*[^{{]*\b{Regex.Escape(expectedInterface)}\b",
+            @"\bimplements\b",
             RegexOptions.CultureInvariant);
+        if (!implementsClause.Success)
+            return false;
+
+        var implementedTypes = classHeader[
+            (implementsClause.Index + implementsClause.Length)..];
+        return ContainsTopLevelType(implementedTypes, expectedInterface);
+    }
+
+    private static bool ContainsPythonBaseType(
+        string classHeader,
+        string expectedInterface)
+    {
+        var classDeclaration = Regex.Match(
+            classHeader,
+            @"\bclass\s+[A-Za-z_][A-Za-z0-9_]*",
+            RegexOptions.CultureInvariant);
+        if (!classDeclaration.Success)
+            return false;
+
+        var cursor = classDeclaration.Index + classDeclaration.Length;
+        while (cursor < classHeader.Length
+            && char.IsWhiteSpace(classHeader[cursor]))
+        {
+            cursor++;
+        }
+
+        if (cursor < classHeader.Length && classHeader[cursor] == '[')
+        {
+            var genericParameterEnd = FindMatchingDelimiter(
+                classHeader,
+                cursor,
+                '[',
+                ']');
+            if (genericParameterEnd < 0)
+                return false;
+
+            cursor = genericParameterEnd + 1;
+            while (cursor < classHeader.Length
+                && char.IsWhiteSpace(classHeader[cursor]))
+            {
+                cursor++;
+            }
+        }
+
+        if (cursor >= classHeader.Length || classHeader[cursor] != '(')
+            return false;
+
+        var baseListEnd = FindMatchingDelimiter(
+            classHeader,
+            cursor,
+            '(',
+            ')');
+        if (baseListEnd < 0)
+            return false;
+
+        var baseList = classHeader[(cursor + 1)..baseListEnd];
+        var roundDepth = 0;
+        var squareDepth = 0;
+        var curlyDepth = 0;
+        var angleDepth = 0;
+        var segmentStart = 0;
+
+        for (var index = 0; index <= baseList.Length; index++)
+        {
+            if (index < baseList.Length)
+            {
+                switch (baseList[index])
+                {
+                    case '(':
+                        roundDepth++;
+                        break;
+                    case ')':
+                        roundDepth = Math.Max(0, roundDepth - 1);
+                        break;
+                    case '[':
+                        squareDepth++;
+                        break;
+                    case ']':
+                        squareDepth = Math.Max(0, squareDepth - 1);
+                        break;
+                    case '{':
+                        curlyDepth++;
+                        break;
+                    case '}':
+                        curlyDepth = Math.Max(0, curlyDepth - 1);
+                        break;
+                    case '<':
+                        angleDepth++;
+                        break;
+                    case '>':
+                        angleDepth = Math.Max(0, angleDepth - 1);
+                        break;
+                }
+            }
+
+            var atEnd = index == baseList.Length;
+            var atTopLevelComma = !atEnd
+                && baseList[index] == ','
+                && roundDepth == 0
+                && squareDepth == 0
+                && curlyDepth == 0
+                && angleDepth == 0;
+
+            if (!atEnd && !atTopLevelComma)
+                continue;
+
+            var baseType = baseList[segmentStart..index].Trim();
+            var genericArgumentStart = baseType.IndexOf('[');
+            var outerType = genericArgumentStart >= 0
+                ? baseType[..genericArgumentStart].Trim()
+                : baseType;
+            var lastQualifier = outerType.LastIndexOf('.');
+            var simpleName = lastQualifier >= 0
+                ? outerType[(lastQualifier + 1)..]
+                : outerType;
+
+            if (string.Equals(
+                    simpleName,
+                    expectedInterface,
+                    StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            segmentStart = index + 1;
+        }
+
+        return false;
+    }
+
+    private static int FindMatchingDelimiter(
+        string source,
+        int openingIndex,
+        char opening,
+        char closing)
+    {
+        var depth = 0;
+
+        for (var index = openingIndex; index < source.Length; index++)
+        {
+            if (source[index] == opening)
+            {
+                depth++;
+            }
+            else if (source[index] == closing)
+            {
+                depth--;
+                if (depth == 0)
+                    return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool ContainsTopLevelType(
+        string baseList,
+        string expectedInterface)
+    {
+        var genericDepth = 0;
+        var segmentStart = 0;
+
+        for (var index = 0; index <= baseList.Length; index++)
+        {
+            if (index < baseList.Length)
+            {
+                if (baseList[index] == '<')
+                    genericDepth++;
+                else if (baseList[index] == '>')
+                    genericDepth = Math.Max(0, genericDepth - 1);
+            }
+
+            if (index != baseList.Length
+                && (baseList[index] != ',' || genericDepth != 0))
+            {
+                continue;
+            }
+
+            var baseType = baseList[segmentStart..index].Trim();
+            var genericArgumentStart = baseType.IndexOf('<');
+            var outerType = genericArgumentStart >= 0
+                ? baseType[..genericArgumentStart].Trim()
+                : baseType;
+            if (Regex.IsMatch(
+                    outerType,
+                    $@"(?:^|[.:]){Regex.Escape(expectedInterface)}$",
+                    RegexOptions.CultureInvariant))
+            {
+                return true;
+            }
+
+            segmentStart = index + 1;
+        }
+
+        return false;
     }
 
     private static int GetLineNumber(string content, int position)
@@ -561,10 +817,13 @@ public sealed class FactoryPatternEvaluator
         int unreadableFiles,
         IReadOnlyCollection<Dictionary<string, double>> candidates)
     {
-        var averageCompliance = candidates.Count == 0
+        var assessedCandidates = candidates
+            .Where(candidate => candidate.ContainsKey("FactoryComplianceScore"))
+            .ToArray();
+        var averageCompliance = assessedCandidates.Length == 0
             ? 0
-            : candidates.Average(candidate =>
-                candidate.GetValueOrDefault("FactoryComplianceScore"));
+            : assessedCandidates.Average(candidate =>
+                candidate["FactoryComplianceScore"]);
 
         var summary = new ArchitectureEvaluatorResult(
             Name,
@@ -586,7 +845,10 @@ public sealed class FactoryPatternEvaluator
         summary.Metadata["Evaluator"] = Name;
         summary.Metadata["SemanticAnalysisPerformed"] = "false";
         summary.Metadata["StructuralAnalysisHeuristic"] = "true";
-        var analysisComplete = unreadableFiles == 0 && analyzedFiles == discoveredFiles;
+        var analysisComplete = unreadableFiles == 0
+            && analyzedFiles == discoveredFiles
+            && candidates.All(candidate =>
+                candidate.ContainsKey("FactoryComplianceScore"));
         summary.Metadata["AnalysisComplete"] = analysisComplete.ToString().ToLowerInvariant();
         summary.Metadata["AnalysisStatus"] = analysisComplete
             ? "Completed"
@@ -698,64 +960,3 @@ public sealed class FactoryPatternEvaluator
                 depth++;
             else if (source[index] == '}' && --depth == 0)
                 return index;
-        }
-
-        return -1;
-    }
-
-    private static int CountIndentation(
-        string source,
-        int position)
-    {
-        var lineStart = source.LastIndexOf('\n', Math.Max(0, position - 1));
-
-        lineStart = lineStart < 0 ? 0 : lineStart + 1;
-
-        var indentation = 0;
-
-        for (var i = lineStart; i < source.Length && i < position; i++)
-        {
-            if (source[i] == ' ')
-            {
-                indentation++;
-            }
-            else if (source[i] == '\t')
-            {
-                indentation += 4;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        return indentation;
-    }
-
-    private static double ComputeCompliance(
-        double abstraction,
-        double instantiationRatio,
-        double leakRatio,
-        double concretePenalty)
-    {
-        var score =
-            abstraction * 0.4 +
-            (1 - Math.Min(instantiationRatio, 1)) * 0.25 +
-            (1 - leakRatio) * 0.15 +
-            (1 - concretePenalty) * 0.2;
-
-        return Math.Round(score * 100, 2);
-    }
-
-    private sealed record SourceFile(
-        string Source,
-        string Sanitized,
-        string Language,
-        string ProjectScopePath);
-
-    private sealed record InterfaceEvidence(
-        string FilePath,
-        int LineNumber,
-        string SourceLine);
-
-}

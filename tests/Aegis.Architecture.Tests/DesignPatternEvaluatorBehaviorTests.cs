@@ -258,6 +258,307 @@ public sealed class DesignPatternEvaluatorBehaviorTests
     }
 
     [Fact]
+    public async Task RepositoryEvaluator_resolves_interface_declared_in_referenced_contracts_project()
+    {
+        using var project = new TemporaryProject();
+        var contractsProject = project.Write(
+            "Contracts/Contracts.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        var applicationProject = project.Write(
+            "Application/Application.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        var persistenceProject = project.Write(
+            "Persistence/Persistence.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        project.Write("Contracts/IHeroStore.cs", """
+            namespace Sample.Contracts;
+
+            public interface IHeroStore
+            {
+                void Save();
+            }
+            """);
+        project.Write("Persistence/HeroRepository.cs", """
+            namespace Sample.Persistence;
+
+            public sealed class HeroRepository : Sample.Contracts.IHeroStore
+            {
+                public void Save() { }
+            }
+            """);
+
+        var contractsPath = Path.GetDirectoryName(contractsProject)!;
+        var applicationPath = Path.GetDirectoryName(applicationProject)!;
+        var persistencePath = Path.GetDirectoryName(persistenceProject)!;
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "DesignPatternFixture",
+            RootPath = project.Root,
+            Language = "C#",
+            Framework = "ASP.NET Core",
+            Confidence = 0.95,
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "Contracts",
+                    Path = contractsPath,
+                    ProjectFile = contractsProject,
+                    Languages = ["C#"]
+                },
+                new ProjectModuleContext
+                {
+                    Name = "Application",
+                    Path = applicationPath,
+                    ProjectFile = applicationProject,
+                    Languages = ["C#"]
+                },
+                new ProjectModuleContext
+                {
+                    Name = "Persistence",
+                    Path = persistencePath,
+                    ProjectFile = persistenceProject,
+                    Languages = ["C#"]
+                }
+            ],
+            Dependencies =
+            [
+                new ArchitectureDependencyContext
+                {
+                    Source = "Persistence",
+                    SourceProjectPath = persistencePath,
+                    Target = "Application",
+                    TargetProjectPath = applicationPath,
+                    DependencyType = "ProjectReference",
+                    Scope = "Production"
+                },
+                new ArchitectureDependencyContext
+                {
+                    Source = "Application",
+                    SourceProjectPath = applicationPath,
+                    Target = "Contracts",
+                    TargetProjectPath = contractsPath,
+                    DependencyType = "ProjectReference",
+                    Scope = "Production"
+                }
+            ]
+        };
+
+        var results = await Evaluate(project, "RepositoryPatternEvaluator", context);
+        var result = Assert.Single(
+            results,
+            item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
+
+        Assert.Equal(1, result.Metrics["InterfaceAdherence"]);
+        Assert.Equal(bool.TrueString, result.Metadata["HasMatchingAbstraction"]);
+        Assert.Contains("IHeroStore.cs", result.Metadata["Evidence.InterfaceAdherence"]);
+    }
+
+    [Fact]
+    public async Task RepositoryEvaluator_withholds_adherence_when_interface_is_declared_in_unreachable_project()
+    {
+        using var project = new TemporaryProject();
+        var contractsProject = project.Write(
+            "Contracts/Contracts.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        var persistenceProject = project.Write(
+            "Persistence/Persistence.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        project.Write("Contracts/IHeroStore.cs", """
+            namespace Sample.Contracts;
+            public interface IHeroStore { void Save(); }
+            """);
+        project.Write("Persistence/HeroRepository.cs", """
+            namespace Sample.Persistence;
+            public sealed class HeroRepository : Sample.Contracts.IHeroStore
+            {
+                public void Save() { }
+            }
+            """);
+
+        var contractsPath = Path.GetDirectoryName(contractsProject)!;
+        var persistencePath = Path.GetDirectoryName(persistenceProject)!;
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "DesignPatternFixture",
+            RootPath = project.Root,
+            Language = "C#",
+            Framework = "ASP.NET Core",
+            Confidence = 0.95,
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "Contracts",
+                    Path = contractsPath,
+                    ProjectFile = contractsProject,
+                    Languages = ["C#"],
+                    IsTestSupport = true
+                },
+                new ProjectModuleContext
+                {
+                    Name = "Persistence",
+                    Path = persistencePath,
+                    ProjectFile = persistenceProject,
+                    Languages = ["C#"]
+                }
+            ],
+            Dependencies =
+            [
+                new ArchitectureDependencyContext
+                {
+                    Source = "Persistence",
+                    SourceProjectPath = persistencePath,
+                    Target = "Contracts",
+                    TargetProjectPath = contractsPath,
+                    DependencyType = "ProjectReference",
+                    Scope = "Test"
+                }
+            ]
+        };
+
+        var results = await Evaluate(project, "RepositoryPatternEvaluator", context);
+        var result = Assert.Single(results, item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
+
+        Assert.False(result.Metrics.ContainsKey("InterfaceAdherence"));
+        Assert.False(result.Metrics.ContainsKey("RepositoryComplianceScore"));
+        Assert.Equal("DeclaredInUnreachableProject", result.Metadata["InterfaceResolutionStatus"]);
+        Assert.Equal("InsufficientEvidence", result.Metadata["MetricStatus.InterfaceAdherence"]);
+    }
+
+    [Fact]
+    public async Task RepositoryEvaluator_deduplicates_partial_interface_declarations()
+    {
+        using var project = new TemporaryProject();
+        project.Write("Contracts/IHeroStore.Part1.cs", """
+            namespace Sample.Contracts;
+            public partial interface IHeroStore { void Save(); }
+            """);
+        project.Write("Contracts/IHeroStore.Part2.cs", """
+            namespace Sample.Contracts;
+            public partial interface IHeroStore { void Delete(); }
+            """);
+        project.Write("Persistence/HeroRepository.cs", """
+            using Sample.Contracts;
+            namespace Sample.Persistence;
+            public sealed class HeroRepository : IHeroStore
+            {
+                public void Save() { }
+                public void Delete() { }
+            }
+            """);
+
+        var results = await Evaluate(project, "RepositoryPatternEvaluator");
+        var result = Assert.Single(results, item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
+
+        Assert.Equal(1, result.Metrics["InterfaceAdherence"]);
+        Assert.Equal("Resolved", result.Metadata["InterfaceResolutionStatus"]);
+        Assert.Contains("IHeroStore.Part1.cs", result.Metadata["Evidence.InterfaceAdherence"]);
+    }
+
+    [Fact]
+    public async Task RepositoryEvaluator_withholds_adherence_for_ambiguous_reachable_interfaces()
+    {
+        using var project = new TemporaryProject();
+        var contractsAProject = project.Write(
+            "ContractsA/ContractsA.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        var contractsBProject = project.Write(
+            "ContractsB/ContractsB.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        var persistenceProject = project.Write(
+            "Persistence/Persistence.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        project.Write("ContractsA/IHeroStore.cs", """
+            namespace Sample.ContractsA;
+            public interface IHeroStore { void Save(); }
+            """);
+        project.Write("ContractsB/IHeroStore.cs", """
+            namespace Sample.ContractsB;
+            public interface IHeroStore { void Save(); }
+            """);
+        project.Write("Persistence/HeroRepository.cs", """
+            using Sample.ContractsA;
+            using Sample.ContractsB;
+            namespace Sample.Persistence;
+            public sealed class HeroRepository : IHeroStore
+            {
+                public void Save() { }
+            }
+            """);
+
+        var contractsAPath = Path.GetDirectoryName(contractsAProject)!;
+        var contractsBPath = Path.GetDirectoryName(contractsBProject)!;
+        var persistencePath = Path.GetDirectoryName(persistenceProject)!;
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "DesignPatternFixture",
+            RootPath = project.Root,
+            Language = "C#",
+            Modules =
+            [
+                new ProjectModuleContext { Name = "ContractsA", Path = contractsAPath, ProjectFile = contractsAProject, Languages = ["C#"] },
+                new ProjectModuleContext { Name = "ContractsB", Path = contractsBPath, ProjectFile = contractsBProject, Languages = ["C#"] },
+                new ProjectModuleContext { Name = "Persistence", Path = persistencePath, ProjectFile = persistenceProject, Languages = ["C#"] }
+            ],
+            Dependencies =
+            [
+                new ArchitectureDependencyContext { Source = "Persistence", SourceProjectPath = persistencePath, Target = "ContractsA", TargetProjectPath = contractsAPath, DependencyType = "ProjectReference", Scope = "Production" },
+                new ArchitectureDependencyContext { Source = "Persistence", SourceProjectPath = persistencePath, Target = "ContractsB", TargetProjectPath = contractsBPath, DependencyType = "ProjectReference", Scope = "Production" }
+            ]
+        };
+
+        var results = await Evaluate(project, "RepositoryPatternEvaluator", context);
+        var result = Assert.Single(results, item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
+
+        Assert.False(result.Metrics.ContainsKey("InterfaceAdherence"));
+        Assert.Equal("Ambiguous", result.Metadata["InterfaceResolutionStatus"]);
+        Assert.Equal("InsufficientEvidence", result.Metadata["MetricStatus.InterfaceAdherence"]);
+    }
+
+    [Fact]
+    public async Task RepositoryEvaluator_does_not_treat_a_declared_base_class_as_an_interface()
+    {
+        using var project = new TemporaryProject();
+        project.Write("Persistence/HeroRepository.cs", """
+            namespace Sample.Persistence;
+            public abstract class RepositoryBase { }
+            public sealed class HeroRepository : RepositoryBase
+            {
+                public void Save() { }
+            }
+            """);
+
+        var results = await Evaluate(project, "RepositoryPatternEvaluator");
+        var result = Assert.Single(results, item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
+
+        Assert.False(result.Metrics.ContainsKey("InterfaceAdherence"));
+        Assert.Equal("BaseClass", result.Metadata["InterfaceResolutionStatus"]);
+        Assert.Equal("InsufficientEvidence", result.Metadata["MetricStatus.InterfaceAdherence"]);
+    }
+
+    [Fact]
+    public async Task RepositoryEvaluator_does_not_count_external_disposal_interface_as_repository_abstraction()
+    {
+        using var project = new TemporaryProject();
+        project.Write("Persistence/HeroRepository.cs", """
+            public sealed class HeroRepository : IDisposable
+            {
+                public void Save() { }
+                public void Dispose() { }
+            }
+            """);
+
+        var results = await Evaluate(project, "RepositoryPatternEvaluator");
+        var result = Assert.Single(results, item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
+
+        Assert.False(result.Metrics.ContainsKey("InterfaceAdherence"));
+        Assert.False(result.Metrics.ContainsKey("RepositoryComplianceScore"));
+        Assert.Equal("Unresolved", result.Metadata["InterfaceResolutionStatus"]);
+        Assert.Equal("InsufficientEvidence", result.Metadata["MetricStatus.InterfaceAdherence"]);
+    }
+
+    [Fact]
     public async Task RepositoryEvaluator_measures_repository_abstraction_and_async_signals()
     {
         using var project = new TemporaryProject();
@@ -881,7 +1182,8 @@ public sealed record SeedEntry(int Id);");
 
     private static Task<ArchitectureEvaluatorResult[]> Evaluate(
         TemporaryProject project,
-        string evaluatorName)
+        string evaluatorName,
+        ProjectArchitectureContext? context = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -895,14 +1197,15 @@ public sealed record SeedEntry(int Id);");
             scope.ServiceProvider.GetServices<IEvaluator>(),
             item => item.Name == evaluatorName);
 
-        return Evaluate(project, evaluator);
+        return Evaluate(project, evaluator, context);
     }
 
     private static async Task<ArchitectureEvaluatorResult[]> Evaluate(
         TemporaryProject project,
-        IEvaluator evaluator)
+        IEvaluator evaluator,
+        ProjectArchitectureContext? context = null)
     {
-        var context = new ProjectArchitectureContext
+        context ??= new ProjectArchitectureContext
         {
             ProjectName = "DesignPatternFixture",
             RootPath = project.Root,

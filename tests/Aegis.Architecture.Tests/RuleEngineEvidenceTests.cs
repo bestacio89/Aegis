@@ -144,6 +144,64 @@ public sealed class RuleEngineEvidenceTests
     }
 
     [Fact]
+    public void EvaluateDetailed_reports_insufficient_evidence_when_repository_interface_metric_is_withheld()
+    {
+        var fact = new ArchitectureEvaluatorResult(
+            "RepositoryPatternEvaluator",
+            "HeroRepository")
+        {
+            Metadata = new Dictionary<string, string>
+            {
+                ["EvaluationScope"] = "File",
+                ["AnalysisComplete"] = bool.FalseString,
+                ["MetricStatus.InterfaceAdherence"] = "InsufficientEvidence",
+                ["MetricStatus.RepositoryComplianceScore"] = "InsufficientEvidence",
+                ["InterfaceResolutionStatus"] = "Ambiguous",
+                ["InterfaceResolutionReason"] =
+                    "Multiple reachable interface declarations match the base type."
+            }
+        };
+
+        var outcome = CreateEngine().EvaluateDetailed(
+            new ProjectArchitectureContext { Language = "C#" },
+            [fact]);
+
+        Assert.DoesNotContain(
+            outcome.Results,
+            result => result.RuleId == "AEG-DES-REPO001");
+        Assert.Contains(outcome.Evaluations, evaluation =>
+            evaluation.RuleId == "AEG-DES-REPO001"
+            && evaluation.Status == RuleEvaluationStatus.InsufficientEvidence);
+        Assert.Contains("AEG-DES-REPO001", outcome.Stats.RulesNotEvaluated);
+        Assert.Equal(1, outcome.Stats.EvaluationsInsufficientEvidence);
+    }
+
+    [Fact]
+    public void EvaluateDetailed_does_not_infer_repository_insufficient_evidence_from_arbitrary_missing_metric()
+    {
+        var fact = new ArchitectureEvaluatorResult(
+            "RepositoryPatternEvaluator",
+            "HeroRepository")
+        {
+            Metadata = new Dictionary<string, string>
+            {
+                ["EvaluationScope"] = "File",
+                ["AnalysisComplete"] = bool.TrueString
+            }
+        };
+
+        var outcome = CreateEngine().EvaluateDetailed(
+            new ProjectArchitectureContext { Language = "C#" },
+            [fact]);
+
+        Assert.DoesNotContain(
+            outcome.Evaluations,
+            evaluation => evaluation.RuleId == "AEG-DES-REPO001"
+            && evaluation.Status == RuleEvaluationStatus.InsufficientEvidence);
+        Assert.Equal(0, outcome.Stats.EvaluationsInsufficientEvidence);
+    }
+
+    [Fact]
     public void EvaluateDetailed_applies_field_and_property_naming_rules_across_languages()
     {
         var javaFieldFact = new ArchitectureEvaluatorResult("NamingEvaluator", "Service.java")

@@ -20,7 +20,8 @@ public sealed class MediatorSemanticCallCorrelatorTests
             ],
             [
                 Call("call-1", "caller", "dispatcher-call",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type",
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"))
             ]);
 
         var results = Correlate(run);
@@ -98,7 +99,8 @@ public sealed class MediatorSemanticCallCorrelatorTests
             ],
             [
                 Call("call-1", "caller", "unrelated-method",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type",
+                    Named("Sample.CacheService"))
             ]);
 
         var results = Correlate(run);
@@ -123,7 +125,7 @@ public sealed class MediatorSemanticCallCorrelatorTests
             ],
             [
                 Call("call-1", "caller", "handler-method",
-                    Named("Sample.OrderHandler"), "handler-type"),
+                    Named("Sample.OrderHandler"), "handler-type", Named("Sample.OrderHandler")),
                 Relationship("implements-member", "handler-method", "contract-method",
                     SemanticRelationshipKind.ImplementsMember,
                     Named("MediatR.IRequestHandler", 1, Named("Sample.Order"))),
@@ -154,7 +156,7 @@ public sealed class MediatorSemanticCallCorrelatorTests
             ],
             [
                 Call("call-1", "caller", "target",
-                    Named("Sample.OrderHandler"), "handler-type")
+                    Named("Sample.OrderHandler"), "handler-type", Named("Sample.OrderHandler"))
             ]);
 
         var results = Correlate(run);
@@ -175,7 +177,8 @@ public sealed class MediatorSemanticCallCorrelatorTests
             ],
             [
                 Call("call-1", "caller", "dispatcher-call",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type"),
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type",
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher")),
                 Call("call-2", "caller", "dispatcher-call",
                     Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
             ]);
@@ -245,8 +248,8 @@ public sealed class MediatorSemanticCallCorrelatorTests
         string caller,
         string target,
         SemanticTypeIdentity receiver,
-        string? receiverTypeId = null,
-        SemanticTypeIdentity? targetTypeIdentity = null) => new()
+        string receiverTypeId,
+        SemanticTypeIdentity targetTypeIdentity) => new()
     {
         Id = id,
         SourceSymbolId = caller,

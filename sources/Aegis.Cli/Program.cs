@@ -32,9 +32,7 @@ var host = Host.CreateDefaultBuilder(args)
     })
     .ConfigureServices((context, services) =>
     {
-        services.AddAegisInfrastructure(
-            context.HostingEnvironment,
-            context.Configuration);
+        services.AddAegisInfrastructure(context.Configuration);
 
         services.AddAegisPolicies(context.Configuration);
 

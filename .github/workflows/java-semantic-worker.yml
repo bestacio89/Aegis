@@ -5,6 +5,7 @@ on:
     branches:
       - develop
     paths:
+      - 'docs/architecture/**'
       - 'tools/java-worker-prototype/**'
       - 'sources/Aegis.Architecture/Aegis.Architecture.csproj'
       - 'sources/Aegis.Architecture/Analysis/Detectors/**'

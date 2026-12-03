@@ -62,8 +62,8 @@ public sealed class MediatorApplicabilityRuleActivationTests
         evaluation.ObservedValue.Should().BeNull();
         evaluation.MetricKey.Should().Be(MetricKey);
         outcome.Stats.EvaluationsInsufficientEvidence.Should().Be(1);
-        outcome.Stats.RulesEvaluated.Should().Be(1);
-        outcome.Stats.RulesNotEvaluated.Should().BeEmpty();
+        outcome.Stats.RulesEvaluated.Should().Be(0);
+        outcome.Stats.RulesNotEvaluated.Should().ContainSingle().Which.Should().Be(RuleId);
         outcome.Results.Should().BeEmpty();
     }
 

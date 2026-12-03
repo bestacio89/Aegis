@@ -2,6 +2,7 @@
 
 using Aegis.Architecture.Evaluators;
 using Aegis.Architecture.Evaluators.Analysis;
+using Aegis.Architecture.Evaluators.DesignPatterns.Abstractions;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
@@ -225,6 +226,15 @@ public sealed class RepositoryPatternEvaluator
         }
 
         var interfaceIndex = BuildInterfaceIndex(readableFiles);
+        var interfaceResolver = Context is null
+            ? null
+            : new ProjectInterfaceResolver(
+                Context,
+                readableFiles.ToDictionary(
+                    entry => entry.Key,
+                    entry => (entry.Value.Source, entry.Value.ProjectScopePath),
+                    StringComparer.OrdinalIgnoreCase),
+                token);
         var analyzedFiles = readableFiles.Count;
 
         foreach (var entry in readableFiles)
@@ -268,16 +278,44 @@ public sealed class RepositoryPatternEvaluator
                     classMatch.Index,
                     classMatch.Length);
                 var expectedInterfaceName = $"I{repositoryName}";
-                var interfaceKey = BuildInterfaceKey(
-                    sourceFile.ProjectScopePath,
-                    expectedInterfaceName);
-                var matchingInterface = interfaceIndex.GetValueOrDefault(interfaceKey);
+                ProjectInterfaceResolver.Resolution? interfaceResolution = null;
+                InterfaceEvidence? matchingInterface;
+                bool hasMatchingInterface;
+                bool interfaceMetricAvailable;
 
-                var hasMatchingInterface = HasMatchingAbstraction(
-                    expectedInterfaceName,
-                    classHeader,
-                    sourceFile.Language,
-                    matchingInterface is not null);
+                if (sourceFile.Language == "C#")
+                {
+                    interfaceResolution = interfaceResolver?.Resolve(
+                        file,
+                        classMatch.Groups["name"].Index,
+                        token);
+                    hasMatchingInterface =
+                        interfaceResolution?.Status == ProjectInterfaceResolver.ResolutionStatus.Resolved;
+                    interfaceMetricAvailable = interfaceResolution?.Status is
+                        ProjectInterfaceResolver.ResolutionStatus.Resolved
+                        or ProjectInterfaceResolver.ResolutionStatus.NoDeclaration;
+                    matchingInterface = interfaceResolution?.Status
+                        == ProjectInterfaceResolver.ResolutionStatus.Resolved
+                        ? new InterfaceEvidence(
+                            interfaceResolution.FilePath!,
+                            interfaceResolution.LineNumber!.Value,
+                            interfaceResolution.SourceLine!,
+                            interfaceResolution.InterfaceName!)
+                        : null;
+                }
+                else
+                {
+                    var interfaceKey = BuildInterfaceKey(
+                        sourceFile.ProjectScopePath,
+                        expectedInterfaceName);
+                    matchingInterface = interfaceIndex.GetValueOrDefault(interfaceKey);
+                    hasMatchingInterface = HasMatchingAbstraction(
+                        expectedInterfaceName,
+                        classHeader,
+                        sourceFile.Language,
+                        matchingInterface is not null);
+                    interfaceMetricAvailable = true;
+                }
 
                 var methodCount = CountMethods(classBody, sourceFile.Language);
                 var fieldCount = CountFields(classBody, sourceFile.Language);
@@ -305,25 +343,28 @@ public sealed class RepositoryPatternEvaluator
                 var asyncScore = hasAsyncSignal ? 1d : 0d;
                 var leakScore = hasPersistenceOrTransportSignals ? 1d : 0d;
                 var namingScore = namingCompliance ? 1d : 0d;
-                var compliance = ComputeCompliance(
-                    interfaceScore,
-                    leakScore,
-                    namingScore,
-                    complexity);
 
                 var metrics = new Dictionary<string, double>
                 {
-                    ["InterfaceAdherence"] = interfaceScore,
                     ["AsyncCompliance"] = asyncScore,
                     ["LeakRisk"] = leakScore,
                     ["NamingCompliance"] = namingScore,
                     ["RepositoryComplexity"] = complexity,
-                    ["RepositoryComplianceScore"] = compliance,
                     ["MethodCount"] = methodCount,
                     ["FieldCount"] = fieldCount,
                     ["ExternalTransportIndicatorCount"] = leakMatches.Count,
                     ["PersistenceTransportIndicatorCount"] = leakMatches.Count
                 };
+
+                if (interfaceMetricAvailable)
+                {
+                    metrics["InterfaceAdherence"] = interfaceScore;
+                    metrics["RepositoryComplianceScore"] = ComputeCompliance(
+                        interfaceScore,
+                        leakScore,
+                        namingScore,
+                        complexity);
+                }
 
                 results.Add(CreateRepositoryResult(
                     projectPath,
@@ -334,8 +375,10 @@ public sealed class RepositoryPatternEvaluator
                     classBodyStart,
                     metrics,
                     hasMatchingInterface,
+                    interfaceMetricAvailable,
                     expectedInterfaceName,
                     matchingInterface,
+                    interfaceResolution,
                     hasAsyncSignal,
                     asyncMatches,
                     leakIndicators,
@@ -344,15 +387,21 @@ public sealed class RepositoryPatternEvaluator
         }
 
         var repositoryResults = results.ToArray();
-        var averageCompliance = AverageMetric(repositoryResults, "RepositoryComplianceScore");
+        var completeComplianceResults = repositoryResults
+            .Where(result => result.Metrics.ContainsKey("RepositoryComplianceScore"))
+            .ToArray();
+        var averageCompliance = AverageMetric(completeComplianceResults, "RepositoryComplianceScore");
         var averageComplexity = AverageMetric(repositoryResults, "RepositoryComplexity");
         var averageAsyncSignalRate = AverageMetric(repositoryResults, "AsyncCompliance");
         var leakCount = repositoryResults.Count(result => GetMetric(result, "LeakRisk") > 0);
         var repositoryCount = repositoryResults.Length;
         var leakRate = repositoryCount > 0 ? leakCount / (double)repositoryCount : 0d;
-        var overallHealth = repositoryCount > 0
-            ? averageCompliance * (1d - leakRate)
-            : 0d;
+        var complianceCoverageComplete = completeComplianceResults.Length == repositoryCount;
+        var overallHealth = repositoryCount == 0
+            ? 0d
+            : complianceCoverageComplete
+                ? averageCompliance * (1d - leakRate)
+                : (double?)null;
 
         var summary = new ArchitectureEvaluatorResult(Name, projectPath)
         {
@@ -364,12 +413,14 @@ public sealed class RepositoryPatternEvaluator
         summary.Metrics["AnalyzedFiles"] = analyzedFiles;
         summary.Metrics["UnreadableFiles"] = unreadableFiles;
         summary.Metrics["RepositoryCount"] = repositoryCount;
-        summary.Metrics["AverageComplianceScore"] = averageCompliance;
+        if (repositoryCount == 0 || completeComplianceResults.Length > 0)
+            summary.Metrics["AverageComplianceScore"] = averageCompliance;
         summary.Metrics["AverageComplexity"] = averageComplexity;
         summary.Metrics["AverageAsyncSignalRate"] = averageAsyncSignalRate;
         summary.Metrics["LeakCount"] = leakCount;
         summary.Metrics["LeakRate"] = leakRate;
-        summary.Metrics["OverallRepositoryHealth"] = overallHealth;
+        if (overallHealth.HasValue)
+            summary.Metrics["OverallRepositoryHealth"] = overallHealth.Value;
 
         summary.Metadata[BaseArchitectureEvaluator.EvaluationScopeMetadataKey] =
             BaseArchitectureEvaluator.ProjectScope;
@@ -379,7 +430,15 @@ public sealed class RepositoryPatternEvaluator
         summary.Metadata["ComplexityMeasure"] =
             "Normalized method-and-field count; not cyclomatic complexity.";
         summary.Metadata["EmptyRepositorySet"] = (repositoryCount == 0).ToString();
-        var analysisComplete = unreadableFiles == 0 && analyzedFiles == files.Count;
+        summary.Metadata["IncompleteRepositoryCount"] =
+            (repositoryCount - completeComplianceResults.Length).ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        summary.Metadata["ComplianceAggregateScope"] = complianceCoverageComplete
+            ? "AllRepositoryCandidates"
+            : "CompleteRepositoryCandidatesOnly";
+        var analysisComplete = unreadableFiles == 0
+            && analyzedFiles == files.Count
+            && complianceCoverageComplete;
         summary.Metadata["AnalysisComplete"] = analysisComplete.ToString();
         summary.Metadata["AnalysisStatus"] = analysisComplete
             ? "Completed"
@@ -407,8 +466,10 @@ public sealed class RepositoryPatternEvaluator
         int classBodyStart,
         Dictionary<string, double> metrics,
         bool hasMatchingInterface,
+        bool interfaceMetricAvailable,
         string expectedInterfaceName,
         InterfaceEvidence? matchingInterface,
+        ProjectInterfaceResolver.Resolution? interfaceResolution,
         bool hasAsyncSignal,
         IReadOnlyCollection<Match> asyncMatches,
         IReadOnlyCollection<string> leakIndicators,
@@ -429,7 +490,26 @@ public sealed class RepositoryPatternEvaluator
         result.Metadata["RepositoryName"] = repositoryName;
         result.Metadata["Language"] = sourceFile.Language;
         result.Metadata["Framework"] = result.Framework ?? "Unknown";
-        result.Metadata["HasMatchingAbstraction"] = hasMatchingInterface.ToString();
+        result.Metadata["HasMatchingAbstraction"] = interfaceMetricAvailable
+            ? hasMatchingInterface.ToString()
+            : "Unknown";
+        result.Metadata["ExpectedInterfaceName"] = expectedInterfaceName;
+        result.Metadata["InterfaceNameConventionMatched"] = (
+            hasMatchingInterface
+            && string.Equals(
+                matchingInterface?.Name,
+                expectedInterfaceName,
+                StringComparison.Ordinal)).ToString();
+        result.Metadata["InterfaceResolutionStatus"] =
+            interfaceResolution?.Status.ToString()
+            ?? (hasMatchingInterface ? "Resolved" : "NoDeclaration");
+        if (interfaceResolution is not null)
+            result.Metadata["InterfaceResolutionReason"] = interfaceResolution.Reason;
+        if (!interfaceMetricAvailable)
+        {
+            result.Metadata["MetricStatus.InterfaceAdherence"] = "InsufficientEvidence";
+            result.Metadata["MetricStatus.RepositoryComplianceScore"] = "InsufficientEvidence";
+        }
         result.Metadata["HasAsyncSignal"] = hasAsyncSignal.ToString();
         result.Metadata["HasPersistenceOrTransportSignals"] = (leakMatches.Count > 0).ToString();
         result.Metadata["ExternalTransportIndicators"] = string.Join(", ", leakIndicators);
@@ -445,21 +525,29 @@ public sealed class RepositoryPatternEvaluator
         result.Metadata["InterfaceImplementationVerified"] = bool.FalseString;
         result.Metadata["PolicyEnabled"] = _policy.EnforceRepositoryPattern.ToString();
         result.Metadata["EvaluationScope"] = BaseArchitectureEvaluator.FileScope;
-        result.Metadata["AnalysisComplete"] = bool.TrueString;
+        result.Metadata["AnalysisComplete"] = interfaceMetricAvailable
+            ? bool.TrueString
+            : bool.FalseString;
 
         var interfaceEvidence = hasMatchingInterface && matchingInterface is not null
-            ? $"Matching abstraction '{expectedInterfaceName}' found at " +
+            ? $"Declared interface '{matchingInterface.Name}' found at " +
               $"{Path.GetRelativePath(sourceFile.ProjectScopePath, matchingInterface.FilePath)}:" +
               $"{matchingInterface.LineNumber} — {matchingInterface.SourceLine}. Repository declaration: {relativePath}:{classLine} — {classSnippet}"
-            : $"No matching abstraction '{expectedInterfaceName}' was found in project scope '{sourceFile.ProjectScopePath}'. " +
-              $"Repository declaration: {relativePath}:{classLine} — {classSnippet}";
+            : interfaceMetricAvailable
+                ? $"No eligible source interface is explicitly declared by repository '{repositoryName}'. " +
+                  $"Expected naming convention: '{expectedInterfaceName}'. Repository declaration: {relativePath}:{classLine} — {classSnippet}"
+                : $"Interface adherence was withheld: {interfaceResolution?.Reason ?? "The interface relationship could not be resolved."} " +
+                  $"Repository declaration: {relativePath}:{classLine} — {classSnippet}";
 
-        AddMetricEvidence(
-            result,
-            "InterfaceAdherence",
-            interfaceEvidence,
-            classLine,
-            classSnippet);
+        if (interfaceMetricAvailable)
+        {
+            AddMetricEvidence(
+                result,
+                "InterfaceAdherence",
+                interfaceEvidence,
+                classLine,
+                classSnippet);
+        }
 
         var asyncEvidence = asyncMatches.Count == 0
             ? "No asynchronous API signals were detected in this repository class."
@@ -522,17 +610,21 @@ public sealed class RepositoryPatternEvaluator
             classLine,
             classSnippet);
 
-        var complianceEvidence =
-            $"Repository compliance score {metrics["RepositoryComplianceScore"]:0.##}/100; " +
-            $"interface adherence {metrics["InterfaceAdherence"]:0.##}; async signal {metrics["AsyncCompliance"]:0.##}; " +
-            $"persistence/transport signal {metrics["LeakRisk"]:0.##}; naming {metrics["NamingCompliance"]:0.##}; " +
-            $"complexity {metrics["RepositoryComplexity"]:0.##}.";
-        AddMetricEvidence(
-            result,
-            "RepositoryComplianceScore",
-            complianceEvidence,
-            classLine,
-            classSnippet);
+        string? complianceEvidence = null;
+        if (metrics.TryGetValue("RepositoryComplianceScore", out var complianceScore))
+        {
+            complianceEvidence =
+                $"Repository compliance score {complianceScore:0.##}/100; " +
+                $"interface adherence {metrics["InterfaceAdherence"]:0.##}; async signal {metrics["AsyncCompliance"]:0.##}; " +
+                $"persistence/transport signal {metrics["LeakRisk"]:0.##}; naming {metrics["NamingCompliance"]:0.##}; " +
+                $"complexity {metrics["RepositoryComplexity"]:0.##}.";
+            AddMetricEvidence(
+                result,
+                "RepositoryComplianceScore",
+                complianceEvidence,
+                classLine,
+                classSnippet);
+        }
 
         result.Evidence = string.Join(
             Environment.NewLine,
@@ -543,7 +635,7 @@ public sealed class RepositoryPatternEvaluator
                 leakEvidence,
                 complexityEvidence,
                 complianceEvidence
-            });
+            }.Where(evidence => !string.IsNullOrWhiteSpace(evidence)));
 
         result.LineNumber = classLine;
         return result;
@@ -585,7 +677,7 @@ public sealed class RepositoryPatternEvaluator
 
                 index.TryAdd(
                     key,
-                    new InterfaceEvidence(entry.Key, line, GetSourceLine(sourceFile.Source, line)));
+                    new InterfaceEvidence(entry.Key, line, GetSourceLine(sourceFile.Source, line), interfaceName));
             }
         }
 
@@ -871,7 +963,8 @@ public sealed class RepositoryPatternEvaluator
     private sealed record InterfaceEvidence(
         string FilePath,
         int LineNumber,
-        string SourceLine);
+        string SourceLine,
+        string Name);
 
     private sealed record LeakMatch(
         string Indicator,
@@ -908,7 +1001,8 @@ public sealed class RepositoryPatternEvaluator
         string metricName)
     {
         var values = results
-            .Select(result => GetMetric(result, metricName))
+            .Where(result => result.Metrics.ContainsKey(metricName))
+            .Select(result => result.Metrics[metricName])
             .ToList();
 
         return values.Count > 0

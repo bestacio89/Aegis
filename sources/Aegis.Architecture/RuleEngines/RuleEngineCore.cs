@@ -267,7 +267,6 @@ public sealed class RuleEngineCore
                                 ? incompleteThreshold
                                 : null,
                             reason: incompleteMetricReason));
-                        evaluatedRuleIds.Add(rule.Id);
                     }
 
                     continue;

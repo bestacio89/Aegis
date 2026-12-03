@@ -125,6 +125,7 @@ public sealed class PythonModuleDiscovery
             var production = new List<string>();
             var unclassified = new List<string>();
             var hasDeclaredPythonRoots = module.SourceRoots.Any(root => root.ContainsLanguage("Python"));
+            var diagnosticsBeforeOwnership = context.DiscoveryDiagnostics.Count;
             var ownershipRoots = ResolveOwnershipRoots(module, modulePath, workspaceRoot, context);
 
             foreach (var file in discovery.Files)
@@ -164,7 +165,9 @@ public sealed class PythonModuleDiscovery
                 TestFiles = tests,
                 GeneratedFiles = generated,
                 UnclassifiedFiles = unclassified,
-                IsComplete = discovery.Diagnostics.Count == 0 && unclassified.Count == 0
+                IsComplete = discovery.Diagnostics.Count == 0
+                    && context.DiscoveryDiagnostics.Count == diagnosticsBeforeOwnership
+                    && unclassified.Count == 0
             });
         }
 
@@ -261,9 +264,23 @@ public sealed class PythonModuleDiscovery
         var roots = new List<OwnershipRoot>();
         foreach (var declared in module.SourceRoots.Where(root => root.ContainsLanguage("Python")))
         {
-            var candidate = Path.IsPathRooted(declared.Directory)
-                ? Path.GetFullPath(declared.Directory)
-                : Path.GetFullPath(Path.Combine(modulePath, declared.Directory));
+            string candidate;
+            try
+            {
+                candidate = Path.IsPathRooted(declared.Directory)
+                    ? Path.GetFullPath(declared.Directory)
+                    : Path.GetFullPath(Path.Combine(modulePath, declared.Directory));
+            }
+            catch (Exception exception) when (
+                exception is ArgumentException or IOException or NotSupportedException)
+            {
+                context.DiscoveryDiagnostics.Add(CreateDiagnostic(
+                    "PythonSourceRootPathInvalid",
+                    "A declared Python source root contains an invalid or unsupported path and was excluded.",
+                    declared.Directory,
+                    exception.GetType().Name));
+                continue;
+            }
 
             if (!IsSameOrDescendantPath(candidate, modulePath)
                 || !IsSameOrDescendantPath(candidate, workspaceRoot))
@@ -284,12 +301,25 @@ public sealed class PythonModuleDiscovery
                 continue;
             }
 
-            if ((File.GetAttributes(candidate) & FileAttributes.ReparsePoint) != 0)
+            try
+            {
+                if ((File.GetAttributes(candidate) & FileAttributes.ReparsePoint) != 0)
+                {
+                    context.DiscoveryDiagnostics.Add(CreateDiagnostic(
+                        "PythonSourceRootLinkSkipped",
+                        "A symbolic-link or reparse-point source root was excluded.",
+                        candidate));
+                    continue;
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or SecurityException)
             {
                 context.DiscoveryDiagnostics.Add(CreateDiagnostic(
-                    "PythonSourceRootLinkSkipped",
-                    "A symbolic-link or reparse-point source root was excluded.",
-                    candidate));
+                    "PythonSourceRootInspectionFailed",
+                    "A declared Python source root could not be inspected safely.",
+                    candidate,
+                    exception.GetType().Name));
                 continue;
             }
 

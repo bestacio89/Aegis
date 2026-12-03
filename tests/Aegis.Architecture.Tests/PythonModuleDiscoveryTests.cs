@@ -241,6 +241,91 @@ public sealed class PythonModuleDiscoveryTests
         }
     }
 
+    [Fact]
+    public void Discover_prefers_the_most_specific_overlapping_source_root()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var production = WriteSource(root, "src/app.py");
+            var test = WriteSource(root, "src/tests/test_app.py");
+            var module = new ProjectModuleContext
+            {
+                Name = "sample",
+                Path = root,
+                Languages = ["Python"],
+                SourceRoots =
+                [
+                    new ProjectSourceRoot
+                    {
+                        Directory = "src",
+                        Ownership = ProjectSourceRootOwnership.Production,
+                        Languages = ["Python"]
+                    },
+                    new ProjectSourceRoot
+                    {
+                        Directory = "src/tests",
+                        Ownership = ProjectSourceRootOwnership.Test,
+                        Languages = ["Python"]
+                    }
+                ]
+            };
+
+            var context = CreateContext(root, module);
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.ProductionFiles.Should().ContainSingle().Which.Should().Be(production);
+            scope.TestFiles.Should().ContainSingle().Which.Should().Be(test);
+            scope.UnclassifiedFiles.Should().BeEmpty();
+            scope.IsComplete.Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_rejects_declared_source_roots_outside_the_module()
+    {
+        var root = CreateTemporaryDirectory();
+        var outside = CreateTemporaryDirectory();
+        try
+        {
+            var module = new ProjectModuleContext
+            {
+                Name = "sample",
+                Path = root,
+                Languages = ["Python"],
+                SourceRoots =
+                [
+                    new ProjectSourceRoot
+                    {
+                        Directory = outside,
+                        Ownership = ProjectSourceRootOwnership.Production,
+                        Languages = ["Python"]
+                    }
+                ]
+            };
+
+            var context = CreateContext(root, module);
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.ProductionFiles.Should().BeEmpty();
+            scope.IsComplete.Should().BeFalse();
+            context.DiscoveryDiagnostics.Should().Contain(diagnostic =>
+                diagnostic.Code == "PythonSourceRootOutsideBoundary"
+                && diagnostic.AffectsCoverage
+                && Path.GetFullPath(outside).Equals(diagnostic.Target,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     private static ProjectArchitectureContext CreateContext(
         string root,
         params ProjectModuleContext[] modules) =>

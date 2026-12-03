@@ -3,6 +3,7 @@ name: Kotlin semantic worker
 on:
   pull_request:
     paths:
+      - 'docs/architecture/**'
       - 'tools/kotlin-worker-prototype/**'
       - '.github/workflows/kotlin-semantic-worker.yml'
       - 'docs/roadmaps/KOTLIN-FIRST-CLASS-SUPPORT.md'

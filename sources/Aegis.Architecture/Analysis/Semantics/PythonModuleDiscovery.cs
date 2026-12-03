@@ -68,11 +68,8 @@ public sealed class PythonModuleDiscovery
 
         if (modules.Length == 0)
         {
-            if (!context.Language.Equals("Python", StringComparison.OrdinalIgnoreCase)
-                && !ContainsPythonSource(workspaceRoot, cancellationToken))
-            {
+            if (!context.Language.Equals("Python", StringComparison.OrdinalIgnoreCase))
                 return Array.Empty<PythonModuleScope>();
-            }
 
             modules =
             [
@@ -158,43 +155,6 @@ public sealed class PythonModuleDiscovery
         return scopes
             .OrderBy(scope => scope.ModulePath, PathComparer)
             .ToArray();
-    }
-
-    private static bool ContainsPythonSource(string root, CancellationToken cancellationToken)
-    {
-        var pending = new Stack<string>();
-        pending.Push(root);
-
-        while (pending.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var directory = pending.Pop();
-
-            try
-            {
-                if (Directory.EnumerateFiles(directory, "*.py", SearchOption.TopDirectoryOnly).Any())
-                    return true;
-
-                foreach (var child in Directory.EnumerateDirectories(directory, "*", SearchOption.TopDirectoryOnly))
-                {
-                    var name = Path.GetFileName(child);
-                    if (ExcludedDirectories.Contains(name)
-                        || (File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0)
-                    {
-                        continue;
-                    }
-
-                    pending.Push(child);
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
-            {
-                // Discovery below records the coverage diagnostic with the module context.
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static (IReadOnlyList<string> Files, IReadOnlyList<AnalysisDiagnostic> Diagnostics)

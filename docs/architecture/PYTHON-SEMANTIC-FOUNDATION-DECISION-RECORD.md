@@ -255,3 +255,27 @@ The decision uses official language/framework documentation as capability eviden
 ---
 
 **Record maintenance:** Update this record whenever a Python checkpoint changes an accepted boundary, runtime strategy, supported capability, framework scope or validation gate. Record the implementation PR and commit separately from the decision date. Update the architecture atlas in the same checkpoint when the diagram or implementation status changes.
+
+
+## 13. PY-2 implementation checkpoint
+
+- **Implementation status:** Prototype and host lifecycle harness added; production semantic integration remains deferred.
+- **Worker model:** One trusted CPython process per request. Protocol version 1 accepts one JSON request and emits one JSON response before exit.
+- **Native services exercised:** CPython AST parsing, compiler symbol tables and tokenization. The worker reports syntax-incomplete files explicitly and does not open source paths.
+- **Isolation controls exercised:** The .NET host supplies absolute interpreter and worker paths, an explicit environment allow-list, and the isolated interpreter flags `-I -S`. Hostile project-local `sitecustomize.py`, `.pth`, and module files are present during the probe; analyzed source is supplied as text and is never imported.
+- **Resource controls:** Request bytes, source bytes, file count and response bytes are bounded. The harness observes startup/analysis latency, peak worker working set, sequential request throughput, timeout handling and process-tree termination.
+- **Runtime matrix:** CPython 3.13 and 3.14 on Windows and Ubuntu.
+- **Observed matrix (initial one-file probe):**
+
+  | Runtime / OS | First end-to-end request | Peak worker working set | Timeout termination | Process-tree termination |
+  |---|---:|---:|---:|---:|
+  | CPython 3.13.18 / Ubuntu 26.04 | 918 ms | 13.30 MB | 560 ms | 274 ms |
+  | CPython 3.13.17 / Windows 10.0.26100 | 701 ms | 14.53 MB | 678 ms | 260 ms |
+  | CPython 3.14.10 / Ubuntu 26.04 | 71 ms | 13.18 MB | 542 ms | 292 ms |
+  | CPython 3.14.10 / Windows 10.0.26100 | 2,626 ms | 14.67 MB | 1,014 ms | 261 ms |
+
+  These are single CI-run observations on a tiny fixture, not a statistically meaningful benchmark. The large end-to-end variance is evidence that runner noise/cold-start effects need to be isolated before choosing a supported runtime or setting performance thresholds. The reported working set is a process peak sampled while the worker is alive; it is not a memory limit.
+- **Limitations:** This proves the worker process lifecycle and non-execution invariant for the tested cases. It is not an OS sandbox, does not establish hard CPU/memory enforcement, and does not select the final production runtime packaging strategy.
+- **Next gate:** Require all four lifecycle matrix jobs and the existing Aegis quality workflows to pass on the exact final PR head. Run representative multi-file and repeated/concurrent request benchmarks with controlled warm/cold conditions before freezing a production launch contract.
+
+The implementation and validation record is tracked in [PR #72](https://github.com/bestacio89/Aegis/pull/72). The final supported runtime matrix and packaging strategy remain unresolved until the cross-platform evidence is reviewed.

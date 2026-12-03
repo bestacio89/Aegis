@@ -960,3 +960,59 @@ public sealed class FactoryPatternEvaluator
                 depth++;
             else if (source[index] == '}' && --depth == 0)
                 return index;
+
+        }
+
+        return -1;
+    }
+
+    private static int CountIndentation(
+        string source,
+        int position)
+    {
+        var lineStart = source.LastIndexOf('\\n', Math.Max(0, position - 1));
+
+        lineStart = lineStart < 0 ? 0 : lineStart + 1;
+
+        var indentation = 0;
+
+        for (var index = lineStart; index < source.Length && index < position; index++)
+        {
+            if (source[index] == ' ')
+            {
+                indentation++;
+            }
+            else if (source[index] == '\\t')
+            {
+                indentation += 4;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return indentation;
+    }
+
+    private static double ComputeCompliance(
+        double abstraction,
+        double instantiationRatio,
+        double leakRatio,
+        double concretePenalty)
+    {
+        var score =
+            abstraction * 0.4 +
+            (1 - Math.Min(instantiationRatio, 1)) * 0.25 +
+            (1 - leakRatio) * 0.15 +
+            (1 - concretePenalty) * 0.2;
+
+        return Math.Round(score * 100, 2);
+    }
+
+    private sealed record SourceFile(
+        string Source,
+        string Sanitized,
+        string Language,
+        string ProjectScopePath);
+}

@@ -627,7 +627,10 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             SemanticRelationshipKind.ImplementsMember,
             implementationDeclaration,
             request,
-            relationships);
+            relationships,
+            targetTypeIdentity: contractMember.ContainingType is { } contractMemberType
+                ? CreateTypeIdentity(contractMemberType)
+                : null);
     }
 
     private static void AddCallRelationship(
@@ -672,6 +675,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             declaration,
             request,
             relationships,
+            targetTypeIdentity: target?.ContainingType is { } targetContainingType
+                ? CreateTypeIdentity(targetContainingType)
+                : null,
             receiverTypeIdentity: receiverType is null ? null : CreateTypeIdentity(receiverType));
     }
 

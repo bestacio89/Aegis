@@ -11,9 +11,9 @@ using Microsoft.Extensions.Options;
 namespace Aegis.Architecture.Evaluators.DesignPatterns;
 
 /// <summary>
-/// Projects resolved C# mediator dispatch and direct-handler call observations
-/// into file-scoped evaluator facts. It does not infer runtime execution and
-/// does not participate in legacy mediator scoring or rule interpretation.
+/// Projects provider-neutral, resolved mediator dispatch and direct-handler call
+/// observations into file-scoped evaluator facts. It does not infer runtime execution
+/// and does not participate in legacy mediator scoring or rule interpretation.
 /// </summary>
 public sealed class MediatorSemanticEvidenceEvaluator
     : BaseArchitectureEvaluator, IScopedDependency
@@ -58,7 +58,7 @@ public sealed class MediatorSemanticEvidenceEvaluator
             ];
         }
 
-        var index = MediatorContractIndexBuilder.Build(Context, _registry);
+        var index = MediatorSemanticCallCorrelationIndexBuilder.Build(Context, _registry);
         var projection = MediatorEvidenceProjectionBuilder.Build(Context, index);
         var results = new List<ArchitectureEvaluatorResult>();
 
@@ -80,6 +80,10 @@ public sealed class MediatorSemanticEvidenceEvaluator
             result.Metadata["EvidenceLines"] = string.Join(",", file.EvidenceLines);
             result.Metadata["DuplicateObservationsCollapsed"] =
                 file.DuplicateObservationsCollapsed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            result.Metadata["CorrelationUnavailableCount"] =
+                index.SemanticCallCorrelationUnavailableCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            result.Metadata["CorrelationAmbiguousCount"] =
+                index.SemanticCallCorrelationAmbiguousCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
             if (file.DispatchAttributionAmbiguous)
                 result.Metadata["DispatchMeasurementStatus"] = "AmbiguousAttribution";

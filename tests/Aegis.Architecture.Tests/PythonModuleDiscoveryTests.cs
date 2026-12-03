@@ -163,7 +163,7 @@ public sealed class PythonModuleDiscoveryTests
 
     private static string WriteSource(string root, string relativePath)
     {
-        var path = Path.Combine(root, relativePath);
+        var path = Path.GetFullPath(Path.Combine(root, relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, "value = 1\n");
         return path;

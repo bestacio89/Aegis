@@ -123,21 +123,36 @@ public sealed class PythonModuleDiscovery
             var generated = new List<string>();
             var tests = new List<string>();
             var production = new List<string>();
+            var unclassified = new List<string>();
+            var hasDeclaredPythonRoots = module.SourceRoots.Any(root => root.ContainsLanguage("Python"));
+            var ownershipRoots = ResolveOwnershipRoots(module, modulePath, workspaceRoot, context);
 
             foreach (var file in discovery.Files)
             {
-                if (IsGeneratedSource(file, modulePath))
+                var ownership = ResolveFileOwnership(file, modulePath, ownershipRoots, hasDeclaredPythonRoots);
+                switch (ownership)
                 {
-                    generated.Add(file);
+                    case SourceOwnership.Generated:
+                        generated.Add(file);
+                        break;
+                    case SourceOwnership.Test:
+                        tests.Add(file);
+                        break;
+                    case SourceOwnership.Production:
+                        production.Add(file);
+                        break;
+                    default:
+                        unclassified.Add(file);
+                        break;
                 }
-                else if (IsTestSource(file, modulePath))
-                {
-                    tests.Add(file);
-                }
-                else
-                {
-                    production.Add(file);
-                }
+            }
+
+            if (unclassified.Count > 0)
+            {
+                context.DiscoveryDiagnostics.Add(CreateDiagnostic(
+                    "PythonSourceOwnershipUnknown",
+                    "Python source files remain visible but are excluded from production and test semantic scopes because their source-root ownership is unknown. Declare an explicit Python source root or use a recognized source layout.",
+                    modulePath));
             }
 
             scopes.Add(new PythonModuleScope
@@ -148,7 +163,8 @@ public sealed class PythonModuleDiscovery
                 ProductionFiles = production,
                 TestFiles = tests,
                 GeneratedFiles = generated,
-                IsComplete = discovery.Diagnostics.Count == 0
+                UnclassifiedFiles = unclassified,
+                IsComplete = discovery.Diagnostics.Count == 0 && unclassified.Count == 0
             });
         }
 
@@ -234,6 +250,120 @@ public sealed class PythonModuleDiscovery
 
         files.Sort(PathComparer);
         return (files, diagnostics);
+    }
+
+    private static IReadOnlyList<OwnershipRoot> ResolveOwnershipRoots(
+        ProjectModuleContext module,
+        string modulePath,
+        string workspaceRoot,
+        ProjectArchitectureContext context)
+    {
+        var roots = new List<OwnershipRoot>();
+        foreach (var declared in module.SourceRoots.Where(root => root.ContainsLanguage("Python")))
+        {
+            var candidate = Path.IsPathRooted(declared.Directory)
+                ? Path.GetFullPath(declared.Directory)
+                : Path.GetFullPath(Path.Combine(modulePath, declared.Directory));
+
+            if (!IsSameOrDescendantPath(candidate, modulePath)
+                || !IsSameOrDescendantPath(candidate, workspaceRoot))
+            {
+                context.DiscoveryDiagnostics.Add(CreateDiagnostic(
+                    "PythonSourceRootOutsideBoundary",
+                    "A declared Python source root falls outside its owning module or workspace and was excluded.",
+                    candidate));
+                continue;
+            }
+
+            if (!Directory.Exists(candidate))
+            {
+                context.DiscoveryDiagnostics.Add(CreateDiagnostic(
+                    "PythonSourceRootMissing",
+                    "A declared Python source root does not exist; its expected source coverage is unavailable.",
+                    candidate));
+                continue;
+            }
+
+            if ((File.GetAttributes(candidate) & FileAttributes.ReparsePoint) != 0)
+            {
+                context.DiscoveryDiagnostics.Add(CreateDiagnostic(
+                    "PythonSourceRootLinkSkipped",
+                    "A symbolic-link or reparse-point source root was excluded.",
+                    candidate));
+                continue;
+            }
+
+            roots.Add(new OwnershipRoot(
+                Path.TrimEndingDirectorySeparator(candidate),
+                declared.IsGenerated ? SourceOwnership.Generated : declared.Ownership switch
+                {
+                    Aegis.Shared.Architecture.Enums.ProjectSourceRootOwnership.Production => SourceOwnership.Production,
+                    Aegis.Shared.Architecture.Enums.ProjectSourceRootOwnership.Test => SourceOwnership.Test,
+                    _ => SourceOwnership.Unknown
+                }));
+        }
+
+        if (!module.SourceRoots.Any(root => root.ContainsLanguage("Python")))
+        {
+            AddConventionalRoot("src", SourceOwnership.Production);
+            AddConventionalRoot("tests", SourceOwnership.Test);
+            AddConventionalRoot("test", SourceOwnership.Test);
+            AddConventionalRoot("testing", SourceOwnership.Test);
+            AddConventionalRoot("__tests__", SourceOwnership.Test);
+            AddConventionalRoot("generated", SourceOwnership.Generated);
+            AddConventionalRoot("_generated", SourceOwnership.Generated);
+            AddConventionalRoot("gen", SourceOwnership.Generated);
+        }
+
+        return roots
+            .GroupBy(root => root.Path, PathComparer)
+            .Select(group => group.Select(root => root.Ownership).Distinct().Count() == 1
+                ? group.First()
+                : new OwnershipRoot(group.Key, SourceOwnership.Unknown))
+            .OrderByDescending(root => root.Path.Length)
+            .ThenBy(root => root.Path, PathComparer)
+            .ToArray();
+
+        void AddConventionalRoot(string relativePath, SourceOwnership ownership)
+        {
+            var candidate = Path.GetFullPath(Path.Combine(modulePath, relativePath));
+            if (Directory.Exists(candidate)
+                && IsSameOrDescendantPath(candidate, modulePath)
+                && (File.GetAttributes(candidate) & FileAttributes.ReparsePoint) == 0)
+            {
+                roots.Add(new OwnershipRoot(
+                    Path.TrimEndingDirectorySeparator(candidate),
+                    ownership));
+            }
+        }
+    }
+
+    private static SourceOwnership ResolveFileOwnership(
+        string filePath,
+        string modulePath,
+        IReadOnlyList<OwnershipRoot> roots,
+        bool hasDeclaredPythonRoots)
+    {
+        var matchingRoot = roots.FirstOrDefault(root =>
+            IsSameOrDescendantPath(filePath, root.Path));
+
+        if (matchingRoot is not null)
+            return matchingRoot.Ownership;
+
+        if (!hasDeclaredPythonRoots && IsTestSource(filePath, modulePath))
+            return SourceOwnership.Test;
+
+        return SourceOwnership.Unknown;
+    }
+
+    private sealed record OwnershipRoot(string Path, SourceOwnership Ownership);
+
+    private enum SourceOwnership
+    {
+        Unknown,
+        Production,
+        Test,
+        Generated
     }
 
     private static bool IsGeneratedSource(string filePath, string modulePath)

@@ -18,5 +18,8 @@ public sealed record PythonModuleScope
 
     public required IReadOnlyList<string> GeneratedFiles { get; init; }
 
+    /// <summary>Source files retained as evidence but not assigned production, test, or generated ownership.</summary>
+    public required IReadOnlyList<string> UnclassifiedFiles { get; init; }
+
     public required bool IsComplete { get; init; }
 }

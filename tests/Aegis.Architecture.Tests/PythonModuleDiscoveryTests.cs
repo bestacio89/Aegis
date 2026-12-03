@@ -1,4 +1,5 @@
 using Aegis.Architecture.Analysis.Semantics;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using FluentAssertions;
 using Xunit;
@@ -140,6 +141,103 @@ public sealed class PythonModuleDiscoveryTests
         {
             Directory.Delete(root, recursive: true);
             Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_uses_declared_python_root_ownership_and_reports_unknown_sources()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var production = WriteSource(root, "application/app.py");
+            var test = WriteSource(root, "verification/test_app.py");
+            var generated = WriteSource(root, "artifacts/client.py");
+            var unknown = WriteSource(root, "miscellaneous/tool.py");
+
+            var module = new ProjectModuleContext
+            {
+                Name = "sample",
+                Path = root,
+                Languages = ["Python"],
+                SourceRoots =
+                [
+                    new ProjectSourceRoot
+                    {
+                        Directory = "application",
+                        Ownership = ProjectSourceRootOwnership.Production,
+                        Languages = ["Python"]
+                    },
+                    new ProjectSourceRoot
+                    {
+                        Directory = "verification",
+                        Ownership = ProjectSourceRootOwnership.Test,
+                        Languages = ["Python"]
+                    },
+                    new ProjectSourceRoot
+                    {
+                        Directory = "artifacts",
+                        IsGenerated = true,
+                        Languages = ["Python"]
+                    }
+                ]
+            };
+
+            var context = CreateContext(root, module);
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.SourceFiles.Should().BeEquivalentTo([production, test, generated, unknown]);
+            scope.ProductionFiles.Should().ContainSingle().Which.Should().Be(production);
+            scope.TestFiles.Should().ContainSingle().Which.Should().Be(test);
+            scope.GeneratedFiles.Should().ContainSingle().Which.Should().Be(generated);
+            scope.UnclassifiedFiles.Should().ContainSingle().Which.Should().Be(unknown);
+            scope.IsComplete.Should().BeFalse();
+            context.DiscoveryDiagnostics.Should().ContainSingle(diagnostic =>
+                diagnostic.Code == "PythonSourceOwnershipUnknown"
+                && diagnostic.AffectsCoverage
+                && diagnostic.Target == Path.GetFullPath(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_does_not_apply_roots_declared_for_another_language()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var source = WriteSource(root, "application/app.py");
+            var module = new ProjectModuleContext
+            {
+                Name = "sample",
+                Path = root,
+                Languages = ["Python"],
+                SourceRoots =
+                [
+                    new ProjectSourceRoot
+                    {
+                        Directory = "application",
+                        Ownership = ProjectSourceRootOwnership.Production,
+                        Languages = ["Java"]
+                    }
+                ]
+            };
+
+            var context = CreateContext(root, module);
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.SourceFiles.Should().ContainSingle().Which.Should().Be(source);
+            scope.ProductionFiles.Should().BeEmpty();
+            scope.UnclassifiedFiles.Should().ContainSingle().Which.Should().Be(source);
+            context.DiscoveryDiagnostics.Should().Contain(diagnostic =>
+                diagnostic.Code == "PythonSourceOwnershipUnknown" && diagnostic.AffectsCoverage);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 

@@ -349,6 +349,7 @@ public sealed class DesignPatternEvaluatorBehaviorTests
             results,
             item => item.Metadata.GetValueOrDefault("RepositoryName") == "HeroRepository");
 
+        Assert.Equal("Resolved", result.Metadata["InterfaceResolutionStatus"]);
         Assert.Equal(1, result.Metrics["InterfaceAdherence"]);
         Assert.Equal(bool.TrueString, result.Metadata["HasMatchingAbstraction"]);
         Assert.Contains("IHeroStore.cs", result.Metadata["Evidence.InterfaceAdherence"]);

@@ -305,10 +305,9 @@ internal static class ArchitectureRuleMetricContracts
     }
 
     /// <summary>
-    /// Recognizes an explicit MEDI001 project fact that withholds its candidate
-    /// metric because the semantic candidate projection is incomplete.
-    /// This does not treat an absent producer or arbitrary missing metric as
-    /// insufficient evidence.
+    /// Recognizes narrowly declared incomplete evidence for MEDI001 and
+    /// Repository abstraction adherence. An absent producer or arbitrary
+    /// missing metric is never sufficient to establish this disposition.
     /// </summary>
     public static bool TryGetExplicitIncompleteMetricEvidence(
         ArchitectureRuleDefinition rule,
@@ -319,6 +318,45 @@ internal static class ArchitectureRuleMetricContracts
         ArgumentNullException.ThrowIfNull(fact);
 
         reason = string.Empty;
+
+        if (string.Equals(rule.Id, "AEG-DES-REPO001", StringComparison.OrdinalIgnoreCase))
+        {
+            var resolutionStatus = fact.Metadata?.GetValueOrDefault("InterfaceResolutionStatus");
+            var hasIncompleteResolutionStatus =
+                string.Equals(resolutionStatus, "BaseClass", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolutionStatus, "Ambiguous", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolutionStatus, "DeclaredInUnreachableProject", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolutionStatus, "Unresolved", StringComparison.OrdinalIgnoreCase);
+
+            if (rule.Scope != RuleEvaluationScope.File
+                || !string.Equals(rule.MetricKey, "InterfaceAdherence", StringComparison.Ordinal)
+                || !IsDeclaredProducer(rule.Id, fact.Source)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("EvaluationScope"),
+                    "File",
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("AnalysisComplete"),
+                    bool.FalseString,
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("MetricStatus.InterfaceAdherence"),
+                    "InsufficientEvidence",
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("MetricStatus.RepositoryComplianceScore"),
+                    "InsufficientEvidence",
+                    StringComparison.OrdinalIgnoreCase)
+                || !hasIncompleteResolutionStatus)
+            {
+                return false;
+            }
+
+            reason = fact.Metadata?.GetValueOrDefault("InterfaceResolutionReason")
+                ?? "Repository interface adherence was withheld because the declared base-type relationship could not be resolved with sufficient evidence.";
+
+            return true;
+        }
 
         if (!string.Equals(rule.Id, "AEG-DES-MEDI001", StringComparison.OrdinalIgnoreCase)
             || rule.Scope != RuleEvaluationScope.Project

@@ -1,4 +1,7 @@
-﻿using Franz.Common.Mediator.Dispatchers;
+using Aegis.Infrastructure.Data;
+using Franz.Common.EntityFramework.Postgres.Extensions;
+using Franz.Common.Mediator.Dispatchers;
+using Franz.Common.MultiTenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
@@ -6,37 +9,48 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Aegis.Infrastructure.Data;
 
-public class ApplicationDbContextFactory : IDesignTimeDbContextFactory<AegisDbContext>
+public sealed class ApplicationDbContextFactory : IDesignTimeDbContextFactory<AegisDbContext>
 {
     public AegisDbContext CreateDbContext(string[] args)
     {
-        var optionsBuilder = new DbContextOptionsBuilder<AegisDbContext>();
-        var config = new ConfigurationBuilder()
-          .SetBasePath(Path.Combine(Directory.GetCurrentDirectory(), "../Aegis.App.WPF/config"))
-          .AddJsonFile("appsettings.json", optional: false)
-          .AddJsonFile("appsettings.Development.json", optional: true)
-          .Build();
+        var configurationDirectory = ResolveConfigurationDirectory();
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(configurationDirectory)
+            .AddJsonFile("appsettings.json", optional: false)
+            .AddJsonFile("appsettings.Development.json", optional: true)
+            .AddEnvironmentVariables()
+            .Build();
 
-        var db = config.GetSection("Database");
+        var provider = configuration["Database:Provider"];
+        if (!string.Equals(provider, "Postgres", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Aegis design-time migrations require Database:Provider 'Postgres'. Configured provider: '{provider ?? "<missing>"}'.");
+        }
 
-        var connectionString =
-            $"Host={db["ServerName"]};" +
-            $"Database={db["DatabaseName"]};" +
-            $"Username={db["UserName"]};" +
-            $"Password={db["Password"]};" +
-            $"Port={db["Port"]};" +
-            $"SSL Mode={db["Ssl"]};";
-
-        optionsBuilder.UseNpgsql(
-                connectionString);
-
-        // Minimal service provider just for design time
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddScoped<IDispatcher, FranzDispatcher>();
-        var sp = services.BuildServiceProvider();
+        services.Configure<MultiTenancyOptions>(
+            configuration.GetSection("MultiTenancy"));
+        services.AddPostgresDatabase<AegisDbContext>(configuration);
 
-        return new AegisDbContext(
-            optionsBuilder.Options,
-            sp.GetRequiredService<IDispatcher>(), null);
+        return services.BuildServiceProvider()
+            .GetRequiredService<AegisDbContext>();
+    }
+
+    private static string ResolveConfigurationDirectory()
+    {
+        var outputDirectory = Path.Combine(AppContext.BaseDirectory, "config");
+        if (File.Exists(Path.Combine(outputDirectory, "appsettings.json")))
+            return outputDirectory;
+
+        var developmentDirectory = Path.GetFullPath(
+            Path.Combine(Directory.GetCurrentDirectory(), "../Aegis.App.WPF/config"));
+        if (File.Exists(Path.Combine(developmentDirectory, "appsettings.json")))
+            return developmentDirectory;
+
+        throw new FileNotFoundException(
+            "Unable to locate Aegis config/appsettings.json for design-time database configuration.");
     }
 }

@@ -9,7 +9,7 @@
 
 ## 1. Context
 
-Aegis recognizes Python projects and has Python-specific naming policy and evaluator declarations. It does not currently have a general Python semantic adapter, worker, project orchestrator or Python semantic CI workflow. The baseline repository contains no `.py` source or semantic fixture files.
+Aegis recognizes `.py`, `setup.py`, `pyproject.toml` and `requirements.txt`; classifies Python build ownership as Pip or Poetry; discovers Python modules; and has Python-specific naming policy and specialized evaluator declarations. Existing dependency/framework discovery includes requirements-based FastAPI and Streamlit role detection. It does not currently have a general Python semantic adapter, worker, semantic project orchestrator or Python semantic CI workflow. The baseline repository contains no `.py` source or semantic fixture files.
 
 The current architecture atlas correctly describes Python as discovery plus specialized evaluators, not as a language with semantic parity. That distinction remains in force until the Python provider is implemented and validated.
 

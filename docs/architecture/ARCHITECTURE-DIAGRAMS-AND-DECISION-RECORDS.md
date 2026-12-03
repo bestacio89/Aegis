@@ -337,7 +337,7 @@ flowchart TB
 **Status: accepted architectural direction; provider and worker not implemented.** The CPython foundation, Aegis-owned semantic resolution, built-in framework coverage and deferred plugin boundary are recorded in [PY-ADR-001 — Python first-class semantic analysis foundation](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md). The worker process recommendation remains subject to packaging, lifecycle, security and performance validation.
 </blockquote>
 
-The current implementation remains Python discovery and specialized evaluator support only. No Python semantic adapter, project orchestrator, worker or semantic CI workflow is present at this baseline. Do not interpret the accepted direction as implemented language parity.
+The current implementation recognizes Python source/manifests, Pip/Poetry ownership, module discovery, Python naming policy, specialized evaluator declarations and requirements-based FastAPI/Streamlit role detection. No general Python semantic adapter, semantic project orchestrator, worker or semantic CI workflow is present at this baseline. The repository has no `.py` source or semantic fixture files. Do not interpret the accepted direction as implemented language parity.
 
 The target architecture is:
 

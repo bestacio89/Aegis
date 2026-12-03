@@ -1,0 +1,171 @@
+using Aegis.Architecture.Analysis.Semantics;
+using Aegis.Shared.Architecture.Models;
+using FluentAssertions;
+using Xunit;
+
+namespace Aegis.Architecture.Tests;
+
+public sealed class PythonModuleDiscoveryTests
+{
+    [Fact]
+    public void Discover_separates_production_test_and_generated_sources()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var production = WriteSource(root, "src/app.py");
+            var test = WriteSource(root, "tests/test_app.py");
+            var conftest = WriteSource(root, "conftest.py");
+            var generated = WriteSource(root, "generated/client.py");
+
+            var context = CreateContext(root,
+                new ProjectModuleContext { Name = "sample", Path = root, Languages = ["Python"] });
+
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.SourceFiles.Should().BeEquivalentTo([production, test, conftest, generated]);
+            scope.ProductionFiles.Should().ContainSingle().Which.Should().Be(production);
+            scope.TestFiles.Should().BeEquivalentTo([test, conftest]);
+            scope.GeneratedFiles.Should().ContainSingle().Which.Should().Be(generated);
+            scope.IsComplete.Should().BeTrue();
+            context.DiscoveryDiagnostics.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_does_not_absorb_nested_non_python_module_sources()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var rootSource = WriteSource(root, "src/root.py");
+            var nestedModule = Path.Combine(root, "packages", "nested");
+            var nestedSource = WriteSource(nestedModule, "nested.py");
+
+            var context = CreateContext(root,
+                new ProjectModuleContext { Name = "workspace", Path = root, Languages = ["Python"] },
+                new ProjectModuleContext { Name = "nested", Path = nestedModule, Languages = ["C#"] });
+
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.SourceFiles.Should().ContainSingle().Which.Should().Be(rootSource);
+            scope.SourceFiles.Should().NotContain(nestedSource);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_infers_root_scope_when_python_is_detected_without_build_modules()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var source = WriteSource(root, "app.py");
+            var context = CreateContext(root);
+            context.Language = "Python";
+            context.ProjectName = "inferred";
+
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.ModuleName.Should().Be("inferred");
+            scope.ModulePath.Should().Be(Path.GetFullPath(root));
+            scope.SourceFiles.Should().ContainSingle().Which.Should().Be(source);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_rejects_module_paths_outside_workspace()
+    {
+        var root = CreateTemporaryDirectory();
+        var outside = CreateTemporaryDirectory();
+        try
+        {
+            WriteSource(outside, "outside.py");
+            var context = CreateContext(root,
+                new ProjectModuleContext { Name = "escape", Path = outside, Languages = ["Python"] });
+
+            var scopes = new PythonModuleDiscovery().Discover(context);
+
+            scopes.Should().BeEmpty();
+            context.DiscoveryDiagnostics.Should().ContainSingle()
+                .Which.Code.Should().Be("PythonModuleOutsideWorkspace");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Discover_does_not_follow_symbolic_link_directories()
+    {
+        var root = CreateTemporaryDirectory();
+        var outside = CreateTemporaryDirectory();
+        try
+        {
+            var outsideSource = WriteSource(outside, "outside.py");
+            var link = Path.Combine(root, "linked");
+            try
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException or PlatformNotSupportedException or IOException)
+            {
+                return;
+            }
+
+            var context = CreateContext(root,
+                new ProjectModuleContext { Name = "sample", Path = root, Languages = ["Python"] });
+
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.SourceFiles.Should().NotContain(outsideSource);
+            context.DiscoveryDiagnostics.Should().Contain(diagnostic =>
+                diagnostic.Code == "PythonSourceDirectoryLinkSkipped" && diagnostic.AffectsCoverage);
+            scope.IsComplete.Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    private static ProjectArchitectureContext CreateContext(
+        string root,
+        params ProjectModuleContext[] modules) =>
+        new()
+        {
+            RootPath = root,
+            ProjectName = "sample",
+            Language = "Multi-Language",
+            Modules = [.. modules]
+        };
+
+    private static string CreateTemporaryDirectory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string WriteSource(string root, string relativePath)
+    {
+        var path = Path.Combine(root, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "value = 1\n");
+        return path;
+    }
+}

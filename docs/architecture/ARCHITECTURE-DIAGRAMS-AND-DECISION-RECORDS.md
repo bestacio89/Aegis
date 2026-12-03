@@ -329,3 +329,29 @@ flowchart TB
 ```
 
 **Detailed decision and limitations:** [C# compilation reference resolution](CSHARP-COMPILATION-REFERENCE-RESOLUTION.md)
+
+
+## 8. Python first-class semantic support — accepted direction
+
+<blockquote>
+**Status: accepted architectural direction; provider and worker not implemented.** The CPython foundation, Aegis-owned semantic resolution, built-in framework coverage and deferred plugin boundary are recorded in [PY-ADR-001 — Python first-class semantic analysis foundation](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md). The worker process recommendation remains subject to packaging, lifecycle, security and performance validation.
+</blockquote>
+
+The current implementation remains Python discovery and specialized evaluator support only. No Python semantic adapter, project orchestrator, worker or semantic CI workflow is present at this baseline. Do not interpret the accepted direction as implemented language parity.
+
+The target architecture is:
+
+```mermaid
+flowchart TB
+    RUNTIME["Host-managed CPython runtime<br/>trusted Aegis worker only"] --> NATIVE["CPython AST + compiler symbol tables"]
+    NATIVE --> RESOLVER["Aegis-owned static module / symbol / type / call resolution"]
+    RESOLVER --> CONTRACTS["Shared Aegis semantic contracts"]
+    CONTRACTS --> FRAMEWORKS["Built-in Django · FastAPI · Flask · SQLAlchemy analyzers"]
+    CONTRACTS --> PATTERNS["Framework-neutral Mediator / Repository evidence"]
+    FRAMEWORKS --> EVIDENCE["Provenance · resolution · completeness"]
+    PATTERNS --> EVIDENCE
+    EVIDENCE --> GOVERNANCE["Existing architecture evaluators and projections"]
+    PLUGINS["Future advanced analyzers<br/>deferred; not required for core coverage"] -.-> CONTRACTS
+```
+
+Target-project modules, build backends, package hooks and framework startup code are never imported or executed. Dynamic behavior remains explicitly unresolved or incomplete. The detailed record defines the worker boundary, static resolution requirements, contract reuse, framework coverage, security controls, corpus and delivery gates.

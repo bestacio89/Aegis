@@ -22,7 +22,7 @@ public sealed class MediatorSemanticCallCorrelationIndexBuilderTests
                     SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface)
             ],
             [
-                Call("call-1", "caller", "dispatch", dispatcherIdentity, "dispatcher-type")
+                Call("call-1", "caller", "dispatch", dispatcherIdentity, "dispatcher-type", dispatcherIdentity)
             ]);
         var context = CreateContext(run);
 
@@ -53,7 +53,7 @@ public sealed class MediatorSemanticCallCorrelationIndexBuilderTests
                     SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface)
             ],
             [
-                Call("call-1", "caller", "refresh", dispatcherIdentity, "dispatcher-type")
+                Call("call-1", "caller", "refresh", dispatcherIdentity, "dispatcher-type", Named("Sample.CacheService"))
             ]);
         var context = CreateContext(run);
 
@@ -125,12 +125,14 @@ public sealed class MediatorSemanticCallCorrelationIndexBuilderTests
         string caller,
         string target,
         SemanticTypeIdentity receiver,
-        string receiverTypeId) => new()
+        string receiverTypeId,
+        SemanticTypeIdentity targetTypeIdentity) => new()
     {
         Id = id,
         SourceSymbolId = caller,
         TargetSymbolId = target,
         ReceiverTypeSymbolId = receiverTypeId,
+        TargetTypeIdentity = targetTypeIdentity,
         ReceiverTypeIdentity = receiver,
         Kind = SemanticRelationshipKind.Calls,
         ResolutionStatus = SemanticResolutionStatus.Resolved

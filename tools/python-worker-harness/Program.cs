@@ -77,7 +77,7 @@ internal static class Program
                 firstTotalMilliseconds = first.TotalMilliseconds,
                 responseBytes = Encoding.UTF8.GetByteCount(first.Output),
                 peakWorkerWorkingSetBytes = first.PeakWorkingSetBytes,
-                requestsPerSecond = 2_000d / (first.TotalMilliseconds + second.TotalMilliseconds),
+                requestsPerSecond = 2_000d / Math.Max(1, first.TotalMilliseconds + second.TotalMilliseconds),
                 workerTimeout,
                 deterministicRepeatedResult = true,
                 startupHooksAndProjectCodeNotExecuted = !File.Exists(marker),
@@ -117,6 +117,7 @@ internal static class Program
         if (!process.Start())
             throw new InvalidOperationException("CPython worker process failed to start.");
         var launchMilliseconds = timer.ElapsedMilliseconds;
+        var peakWorkingSetTask = SamplePeakWorkingSetAsync(process, process.PeakWorkingSet64);
         using var cancellation = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(10));
         try
         {
@@ -132,7 +133,8 @@ internal static class Program
             if (process.ExitCode != 0)
                 throw new InvalidOperationException($"CPython worker exited with code {process.ExitCode}.");
             timer.Stop();
-            return (Encoding.UTF8.GetString(output), launchMilliseconds, timer.ElapsedMilliseconds, process.PeakWorkingSet64);
+            var peakWorkingSetBytes = await peakWorkingSetTask.ConfigureAwait(false);
+            return (Encoding.UTF8.GetString(output), launchMilliseconds, timer.ElapsedMilliseconds, peakWorkingSetBytes);
         }
         catch
         {
@@ -140,6 +142,7 @@ internal static class Program
             try
             {
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                await peakWorkingSetTask.ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -169,6 +172,25 @@ internal static class Program
                 startInfo.Environment[name] = value;
         }
         return startInfo;
+    }
+
+    private static async Task<long> SamplePeakWorkingSetAsync(Process process, long initialWorkingSetBytes)
+    {
+        var peakWorkingSetBytes = initialWorkingSetBytes;
+        while (!process.HasExited)
+        {
+            try
+            {
+                process.Refresh();
+                peakWorkingSetBytes = Math.Max(peakWorkingSetBytes, process.PeakWorkingSet64);
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+        return peakWorkingSetBytes;
     }
 
     private static async Task<byte[]> ReadBoundedLineAsync(Stream stream, int maximumBytes, CancellationToken token)

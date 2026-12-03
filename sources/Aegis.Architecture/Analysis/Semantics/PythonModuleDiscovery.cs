@@ -25,11 +25,6 @@ public sealed class PythonModuleDiscovery
         ".eggs", "eggs"
     };
 
-    private static readonly HashSet<string> GeneratedDirectories = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "generated", "_generated", "gen"
-    };
-
     private static readonly HashSet<string> TestDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         "test", "tests", "testing", "__tests__"
@@ -148,12 +143,21 @@ public sealed class PythonModuleDiscovery
                 }
             }
 
-            if (unclassified.Count > 0)
+            var unknownOwnershipTargets = ownershipRoots
+                .Where(root => root.Ownership == SourceOwnership.Unknown)
+                .Select(root => root.Path)
+                .Concat(unclassified.Select(file =>
+                    ownershipRoots.FirstOrDefault(root => IsSameOrDescendantPath(file, root.Path))?.Path
+                    ?? modulePath))
+                .Distinct(PathComparer)
+                .OrderBy(path => path, PathComparer);
+
+            foreach (var target in unknownOwnershipTargets)
             {
                 context.DiscoveryDiagnostics.Add(CreateDiagnostic(
                     "PythonSourceOwnershipUnknown",
                     "Python source files remain visible but are excluded from production and test semantic scopes because their source-root ownership is unknown. Declare an explicit Python source root or use a recognized source layout.",
-                    modulePath));
+                    target));
             }
 
             scopes.Add(new PythonModuleScope
@@ -394,14 +398,6 @@ public sealed class PythonModuleDiscovery
         Production,
         Test,
         Generated
-    }
-
-    private static bool IsGeneratedSource(string filePath, string modulePath)
-    {
-        var relative = Path.GetRelativePath(modulePath, filePath);
-        return relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-                StringSplitOptions.RemoveEmptyEntries)
-            .Any(GeneratedDirectories.Contains);
     }
 
     private static bool IsTestSource(string filePath, string modulePath)

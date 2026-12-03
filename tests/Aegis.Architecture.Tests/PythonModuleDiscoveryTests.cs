@@ -326,6 +326,49 @@ public sealed class PythonModuleDiscoveryTests
         }
     }
 
+    [Fact]
+    public void Discover_reports_the_specific_root_when_declared_ownership_is_unknown()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var source = WriteSource(root, "unclassified/tool.py");
+            var unknownRoot = Path.Combine(root, "unclassified");
+            var module = new ProjectModuleContext
+            {
+                Name = "sample",
+                Path = root,
+                Languages = ["Python"],
+                SourceRoots =
+                [
+                    new ProjectSourceRoot
+                    {
+                        Directory = "unclassified",
+                        Ownership = ProjectSourceRootOwnership.Unknown,
+                        Languages = ["Python"]
+                    }
+                ]
+            };
+
+            var context = CreateContext(root, module);
+            var scope = new PythonModuleDiscovery().Discover(context).Should().ContainSingle().Which;
+
+            scope.SourceFiles.Should().ContainSingle().Which.Should().Be(source);
+            scope.UnclassifiedFiles.Should().ContainSingle().Which.Should().Be(source);
+            scope.ProductionFiles.Should().BeEmpty();
+            scope.TestFiles.Should().BeEmpty();
+            scope.IsComplete.Should().BeFalse();
+            context.DiscoveryDiagnostics.Should().ContainSingle(diagnostic =>
+                diagnostic.Code == "PythonSourceOwnershipUnknown"
+                && diagnostic.AffectsCoverage
+                && diagnostic.Target == Path.GetFullPath(unknownRoot));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static ProjectArchitectureContext CreateContext(
         string root,
         params ProjectModuleContext[] modules) =>

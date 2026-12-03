@@ -279,3 +279,21 @@ The decision uses official language/framework documentation as capability eviden
 - **Next gate:** Require all four lifecycle matrix jobs and the existing Aegis quality workflows to pass on the exact final PR head. Run representative multi-file and repeated/concurrent request benchmarks with controlled warm/cold conditions before freezing a production launch contract.
 
 The implementation and validation record is tracked in [PR #72](https://github.com/bestacio89/Aegis/pull/72). The final supported runtime matrix and packaging strategy remain unresolved until the cross-platform evidence is reviewed.
+
+
+## 14. PY-3 approved semantic adapter architecture
+
+- **Status:** Approved for implementation on 2026-12-03.
+- **Scope:** Python project/module/import ownership and provider-neutral semantic extraction.
+- **Implementation sequence:** PY-3-A project/module ownership; PY-3-B declaration/import resolution; PY-3-C production adapter and pipeline integration.
+- **Shared contracts:** Reuse `ISemanticAnalysisAdapter`, `ISemanticAnalysisProjectAnalyzer`, `SemanticAnalysisRequest`, `SemanticAnalysisRun`, `SemanticSymbol`, `SemanticRelationship`, `SemanticTypeIdentity`, and the existing coordinator/pipeline. No shared DTO or enum expansion is approved by this design.
+- **Host responsibility:** Discover and validate repository-owned source files, source roots, package/module ownership, production/test/generated scope and declared dependency metadata. The host owns filesystem access and path policy.
+- **Worker responsibility:** Parse only source text supplied by the host. Use CPython AST, compiler symbol tables and tokenization. Return bounded, versioned language facts; do not discover arbitrary project files, open project paths, import project modules or execute target code.
+- **Resolution responsibility:** Aegis owns deterministic module/import/symbol resolution over discovered source and declared metadata. A unique target requires complete, reachable evidence. Multiple viable targets remain ambiguous and have no selected target identity.
+- **Evidence invariants:** Declared, observed, resolved, ambiguous and unavailable remain distinct. Scan completeness is independent of confidence. Dynamic imports, computed attributes, monkey-patching, metaclass-generated members and runtime dispatch are not promoted to resolved facts without independent evidence.
+- **Framework boundary:** Django, FastAPI, Flask and SQLAlchemy remain PY-4. Mediator and Repository integration remains PY-5. No framework-specific concepts enter the language-neutral provider contracts.
+- **Security boundary:** No target project imports, build scripts, package managers, build backends, setup hooks or framework startup. Host-controlled interpreter/worker paths and the PY-2 bounded process protocol remain mandatory.
+- **Implementation gates:** PY-3-A must prove deterministic source ownership and coverage diagnostics; PY-3-B must prove import/declaration resolution including ambiguity and cycles; PY-3-C must prove provider mapping and pipeline integration against positive, negative, ambiguous and incomplete fixtures. Existing language behavior must remain unchanged.
+- **Deferred decisions:** Runtime packaging finalization, hard OS resource enforcement, framework version matrices, advanced plugins and runtime behavior simulation remain outside PY-3.
+
+The approved architecture and decision diagrams are maintained in [PYTHON-SEMANTIC-ARCHITECTURE.md](PYTHON-SEMANTIC-ARCHITECTURE.md).

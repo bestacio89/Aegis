@@ -1,4 +1,5 @@
 using Aegis.Infrastructure.Data;
+using Aegis.Infrastructure.Persistence;
 using Aegis.Infrastructure.Repositories;
 using Franz.Common.DependencyInjection.Extensions;
 using Franz.Common.EntityFramework.Extensions;

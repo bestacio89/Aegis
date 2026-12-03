@@ -180,7 +180,8 @@ public sealed class MediatorSemanticCallCorrelatorTests
                     Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type",
                     Named("Franz.Common.Mediator.Dispatchers.IDispatcher")),
                 Call("call-2", "caller", "dispatcher-call",
-                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type")
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"), "dispatcher-type",
+                    Named("Franz.Common.Mediator.Dispatchers.IDispatcher"))
             ]);
 
         var results = Correlate(run);

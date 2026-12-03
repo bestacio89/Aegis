@@ -217,7 +217,7 @@ public sealed class MediatorEvidenceProjectionTests
     private static MediatorEvidenceProjection BuildProjection(
         ProjectArchitectureContext context)
     {
-        var index = MediatorContractIndexBuilder.Build(
+        var index = MediatorSemanticCallCorrelationIndexBuilder.Build(
             context,
             MediatorContractRegistryLoader.Load(new DesignPatternPolicy()));
 

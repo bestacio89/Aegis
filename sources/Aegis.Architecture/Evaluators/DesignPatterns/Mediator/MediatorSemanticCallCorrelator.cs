@@ -8,7 +8,7 @@ namespace Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 /// semantic identities. Method implementation correlation requires explicit
 /// ImplementsMember evidence and a matching type-level Implements relationship.
 /// Direct contract calls also require the target method's containing declaration
-/// to equal the uniquely resolved receiver type declaration. Results are static
+/// to have the same resolved structural type identity as the call receiver. Results are static
 /// source evidence and never assert runtime dispatch or method execution.
 /// </summary>
 public static class MediatorSemanticCallCorrelator
@@ -72,8 +72,16 @@ public static class MediatorSemanticCallCorrelator
             evidence.Language, relationship.ReceiverTypeIdentity, contractRegistry);
         var isDirectContractMember =
             !string.IsNullOrWhiteSpace(relationship.ReceiverTypeSymbolId)
-            && TryGetSingle(symbols, relationship.ReceiverTypeSymbolId, out var receiverType)
-            && StringComparer.Ordinal.Equals(targetMethod.ContainingSymbolId, receiverType.Id);
+            && TryGetSingle(symbols, relationship.ReceiverTypeSymbolId, out _)
+            && !string.IsNullOrWhiteSpace(targetMethod.ContainingSymbolId)
+            && TryGetSingle(symbols, targetMethod.ContainingSymbolId, out _)
+            && relationship.ReceiverTypeIdentity.ResolutionStatus
+                == SemanticEvidenceResolutionStatus.Resolved
+            && relationship.TargetTypeIdentity?.ResolutionStatus
+                == SemanticEvidenceResolutionStatus.Resolved
+            && AreEquivalentTypeIdentities(
+                relationship.ReceiverTypeIdentity,
+                relationship.TargetTypeIdentity);
 
         if (isDirectContractMember && IsSupportedRole(directMatch))
         {

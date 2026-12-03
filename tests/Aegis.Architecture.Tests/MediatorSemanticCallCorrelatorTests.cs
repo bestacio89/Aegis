@@ -32,6 +32,60 @@ public sealed class MediatorSemanticCallCorrelatorTests
     }
 
     [Fact]
+    public void Correlate_matches_constructed_contract_call_when_definition_symbol_ids_differ()
+    {
+        var constructedContract = Named(
+            "MediatR.IRequestHandler",
+            1,
+            Named("Sample.Order"));
+        var run = CreateRun(
+            [
+                Method("caller", "Caller", "caller-type"),
+                Method("contract-method", "Handle", "contract-definition-type", SemanticSymbolOrigin.External),
+                Type("constructed-contract-type", "MediatR.IRequestHandler<Sample.Order>",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface, SemanticSymbolOrigin.External),
+                Type("contract-definition-type", "MediatR.IRequestHandler<TRequest>",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface, SemanticSymbolOrigin.External)
+            ],
+            [
+                Call("call-1", "caller", "contract-method",
+                    constructedContract, "constructed-contract-type", constructedContract)
+            ]);
+
+        var results = Correlate(run);
+
+        results.Should().ContainSingle();
+        results[0].Status.Should().Be(MediatorSemanticCallCorrelationStatus.Matched);
+        results[0].ContractMatch.Definition!.Role.Should().Be(MediatorContractRole.Handler);
+        results[0].IsImplementationCall.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Correlate_does_not_match_direct_contract_call_when_target_type_identity_differs()
+    {
+        var receiver = Named("MediatR.IRequestHandler", 1, Named("Sample.Order"));
+        var target = Named("MediatR.IRequestHandler", 1, Named("Sample.OtherOrder"));
+        var run = CreateRun(
+            [
+                Method("caller", "Caller", "caller-type"),
+                Method("contract-method", "Handle", "contract-definition-type", SemanticSymbolOrigin.External),
+                Type("constructed-contract-type", "MediatR.IRequestHandler<Sample.Order>",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface, SemanticSymbolOrigin.External),
+                Type("contract-definition-type", "MediatR.IRequestHandler<TRequest>",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface, SemanticSymbolOrigin.External)
+            ],
+            [
+                Call("call-1", "caller", "contract-method",
+                    receiver, "constructed-contract-type", target)
+            ]);
+
+        var results = Correlate(run);
+
+        results.Should().ContainSingle();
+        results[0].Status.Should().Be(MediatorSemanticCallCorrelationStatus.Unavailable);
+    }
+
+    [Fact]
     public void Correlate_does_not_match_unrelated_method_on_mediator_typed_receiver()
     {
         var run = CreateRun(
@@ -191,12 +245,14 @@ public sealed class MediatorSemanticCallCorrelatorTests
         string caller,
         string target,
         SemanticTypeIdentity receiver,
-        string? receiverTypeId = null) => new()
+        string? receiverTypeId = null,
+        SemanticTypeIdentity? targetTypeIdentity = null) => new()
     {
         Id = id,
         SourceSymbolId = caller,
         TargetSymbolId = target,
         ReceiverTypeSymbolId = receiverTypeId,
+        TargetTypeIdentity = targetTypeIdentity,
         ReceiverTypeIdentity = receiver,
         Kind = SemanticRelationshipKind.Calls,
         ResolutionStatus = SemanticResolutionStatus.Resolved

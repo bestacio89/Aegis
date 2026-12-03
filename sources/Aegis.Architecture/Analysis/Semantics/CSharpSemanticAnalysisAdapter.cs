@@ -675,6 +675,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             declaration,
             request,
             relationships,
+            targetTypeIdentity: target?.ContainingType is { } targetContainingType
+                ? CreateTypeIdentity(targetContainingType)
+                : null,
             receiverTypeIdentity: receiverType is null ? null : CreateTypeIdentity(receiverType));
     }
 

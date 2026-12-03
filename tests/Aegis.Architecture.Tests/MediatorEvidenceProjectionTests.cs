@@ -352,6 +352,8 @@ public sealed class MediatorEvidenceProjectionTests
             SourceSymbolId = source.SourceSymbolId,
             TargetSymbolId = source.TargetSymbolId,
             ReceiverTypeSymbolId = source.ReceiverTypeSymbolId,
+            TargetTypeIdentity = source.TargetTypeIdentity,
+            ReceiverTypeIdentity = source.ReceiverTypeIdentity,
             UnresolvedTarget = source.UnresolvedTarget,
             Kind = source.Kind,
             ResolutionStatus = source.ResolutionStatus,

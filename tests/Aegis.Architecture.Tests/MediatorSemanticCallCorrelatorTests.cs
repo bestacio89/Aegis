@@ -56,24 +56,26 @@ public sealed class MediatorSemanticCallCorrelatorTests
     [Fact]
     public void Correlate_matches_concrete_handler_method_only_with_exact_member_and_type_implementation_evidence()
     {
-        var message = Named("Sample.Order");
-        var handlerContract = Named("MediatR.IRequestHandler", 1, message);
         var run = CreateRun(
             [
                 Method("caller", "Caller", "caller-type"),
                 Method("handler-method", "Handle", "handler-type"),
                 Type("handler-type", "Sample.OrderHandler", SemanticSymbolKind.Class, SemanticDeclarationRole.Class),
-                Method("contract-method", "Handle", "contract-type", SemanticSymbolOrigin.External),
-                Type("contract-type", "MediatR.IRequestHandler", SemanticSymbolKind.Interface,
+                Method("contract-method", "Handle", "constructed-contract-type", SemanticSymbolOrigin.External),
+                Type("constructed-contract-type", "MediatR.IRequestHandler<Sample.Order>",
+                    SemanticSymbolKind.Interface, SemanticDeclarationRole.Interface, SemanticSymbolOrigin.External),
+                Type("contract-type", "MediatR.IRequestHandler<TRequest>", SemanticSymbolKind.Interface,
                     SemanticDeclarationRole.Interface, SemanticSymbolOrigin.External)
             ],
             [
                 Call("call-1", "caller", "handler-method",
                     Named("Sample.OrderHandler"), "handler-type"),
                 Relationship("implements-member", "handler-method", "contract-method",
-                    SemanticRelationshipKind.ImplementsMember),
+                    SemanticRelationshipKind.ImplementsMember,
+                    Named("MediatR.IRequestHandler", 1, Named("Sample.Order"))),
                 Relationship("implements-type", "handler-type", "contract-type",
-                    SemanticRelationshipKind.Implements, handlerContract)
+                    SemanticRelationshipKind.Implements,
+                    Named("MediatR.IRequestHandler", 1, Named("Sample.Order")))
             ]);
 
         var results = Correlate(run);

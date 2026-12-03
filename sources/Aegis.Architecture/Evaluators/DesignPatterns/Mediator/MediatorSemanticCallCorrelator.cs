@@ -115,18 +115,30 @@ public static class MediatorSemanticCallCorrelator
             }
 
             var contractTypeId = contractMember.ContainingSymbolId;
-            if (!TryGetSingle(symbols, contractTypeId, out _))
+            if (string.IsNullOrWhiteSpace(contractTypeId)
+                || !TryGetSingle(symbols, contractTypeId, out _))
+            {
+                unavailable = true;
+                continue;
+            }
+
+            var contractMemberTypeIdentity = implementation.Relationship.TargetTypeIdentity;
+            if (contractMemberTypeIdentity is null
+                || contractMemberTypeIdentity.ResolutionStatus
+                    != SemanticEvidenceResolutionStatus.Resolved)
             {
                 unavailable = true;
                 continue;
             }
 
             var typeImplementations = runEvidence.Where(item =>
-                item.Relationship.Kind == SemanticRelationshipKind.Implements
-                && item.Relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
-                && StringComparer.Ordinal.Equals(
-                    item.Relationship.SourceSymbolId, relationship.ReceiverTypeSymbolId)
-                && StringComparer.Ordinal.Equals(item.Relationship.TargetSymbolId, contractTypeId))
+                    item.Relationship.Kind == SemanticRelationshipKind.Implements
+                    && item.Relationship.ResolutionStatus == SemanticResolutionStatus.Resolved
+                    && StringComparer.Ordinal.Equals(
+                        item.Relationship.SourceSymbolId, relationship.ReceiverTypeSymbolId)
+                    && AreEquivalentTypeIdentities(
+                        item.Relationship.TargetTypeIdentity,
+                        contractMemberTypeIdentity))
                 .ToArray();
 
             if (typeImplementations.Length == 0)
@@ -134,15 +146,9 @@ public static class MediatorSemanticCallCorrelator
 
             foreach (var typeImplementation in typeImplementations)
             {
-                if (typeImplementation.Relationship.TargetTypeIdentity is null)
-                {
-                    unavailable = true;
-                    continue;
-                }
-
                 var match = MediatorContractMatcher.Match(
                     evidence.Language,
-                    typeImplementation.Relationship.TargetTypeIdentity,
+                    typeImplementation.Relationship.TargetTypeIdentity!,
                     contractRegistry);
                 if (IsSupportedRole(match))
                     candidates.Add((contractMember, match));
@@ -180,6 +186,35 @@ public static class MediatorSemanticCallCorrelator
     private static bool IsSupportedRole(MediatorContractMatchResolution match) =>
         match.Status == MediatorContractMatchStatus.Matched
         && match.Definition?.Role is MediatorContractRole.Dispatcher or MediatorContractRole.Handler;
+
+    private static bool AreEquivalentTypeIdentities(
+        SemanticTypeIdentity? left,
+        SemanticTypeIdentity? right)
+    {
+        if (left is null || right is null
+            || left.Kind != right.Kind
+            || !StringComparer.Ordinal.Equals(left.DefinitionName, right.DefinitionName)
+            || left.GenericArity != right.GenericArity
+            || !StringComparer.Ordinal.Equals(left.SymbolIdentity, right.SymbolIdentity)
+            || left.ArrayRank != right.ArrayRank
+            || left.ResolutionStatus != right.ResolutionStatus
+            || left.TypeArguments.Count != right.TypeArguments.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < left.TypeArguments.Count; index++)
+        {
+            if (!AreEquivalentTypeIdentities(
+                    left.TypeArguments[index],
+                    right.TypeArguments[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool TryGetSingle(
         IReadOnlyDictionary<string, SemanticSymbol[]> symbols,

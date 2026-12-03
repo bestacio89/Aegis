@@ -9,5 +9,6 @@ public enum SemanticResolutionStatus
     NotApplicable = 0,
     Resolved = 1,
     PartiallyResolved = 2,
-    Unresolved = 3
+    Unresolved = 3,
+    Ambiguous = 4
 }

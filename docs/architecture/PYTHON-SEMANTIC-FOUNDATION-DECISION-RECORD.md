@@ -129,9 +129,9 @@ The provider should reuse existing shared contracts before proposing new ones:
 - `SemanticSymbolIndex` and `SemanticRelationshipEvidenceRegistry` for occurrence-preserving indexing and provenance.
 - Existing relationship kinds include imports, exports, inheritance, implementation, calls, references, registration, dynamic loading and member-level implementation.
 
-The current contracts appear capable of representing the initial Python declaration and relationship corpus. That is a baseline observation, not permission to force every Python fact into an unsuitable field. PY-1-C must perform a field-by-field capability mapping against concrete Python fixtures. Any actual gap must be described with examples and resolved before introducing a shared contract change.
+PY-1-C completed the field-by-field capability mapping against the Python semantic fact corpus specification in PYTHON-SEMANTIC-FACT-CORPUS.md. The existing contracts represent the required declarations, ownership, imports/exports, calls, annotations, receiver identities, provenance and completeness. One concrete gap was identified: SemanticResolutionStatus had no relationship-level Ambiguous value. Endpoint ambiguity in SemanticRelationshipNormalizationRegistry is a separate condition and cannot represent multiple semantically viable targets selected by a provider resolver.
 
-No Python-specific enum, DTO, annotation schema or parser type is approved by this record. Provider-specific details remain behind the adapter. Shared-contract changes require a separate design checkpoint and approval.
+The approved minimal correction appends SemanticResolutionStatus.Ambiguous = 4, preserving the numeric values of NotApplicable, Resolved, PartiallyResolved and Unresolved. The relationship retains candidate context in its existing unresolved-target description and has no selected TargetSymbolId. The evidence and normalization registries preserve the status; they do not choose candidates or promote ambiguity to resolution. No new candidate-list DTO, Python-specific enum, annotation schema or parser type is introduced. Provider-specific details remain behind the adapter.
 
 ## 6. Worker security and lifecycle requirements
 
@@ -162,11 +162,13 @@ The Python provider must preserve the same distinction used throughout Aegis:
 
 Every semantic fact must carry source provenance where available. Completeness is independent from confidence. Ambiguous, missing, unsupported, dynamic or partially scanned evidence must remain visible and must not be converted into a negative finding.
 
+Relationship resolution has five distinct states: NotApplicable, Resolved, PartiallyResolved, Unresolved and Ambiguous. Ambiguous means multiple viable targets remain and no target is selected. It is not equivalent to endpoint identity ambiguity (multiple provider symbol occurrences sharing one provider ID), and it must never be treated as a resolved relationship. Unresolved means no target was established; PartiallyResolved means only part of the relationship could be established. Evidence observation and scan completeness remain independent dimensions.
+
 No evaluator may interpret an absent relationship as proof of absence when the relevant source scope or dependency graph is incomplete.
 
 ## 8. Validation corpus and acceptance gates
 
-A shared Python semantic corpus is required before evaluator integration. It must include:
+The provider-independent fixture specification is maintained in PYTHON-SEMANTIC-FACT-CORPUS.md. Executable fixtures and provider assertions are introduced with the Python semantic adapter; this design artifact does not claim that a worker or corpus runner exists. A shared Python semantic corpus is required before evaluator integration. It must include:
 
 1. Positive cases: imports, aliases/re-exports, inheritance, explicit Protocol/ABC relationships, constructor/method calls, annotations, decorators and member ownership.
 2. Negative cases: unrelated same-name classes/methods, unreachable modules, test-only declarations, dependency-only references and similarly named but unrelated patterns.
@@ -187,7 +189,7 @@ CI must include a dedicated Python semantic-worker validation workflow once the 
 |---|---|---|
 | PY-0 | Existing Python support inventory | Complete; baseline recorded |
 | PY-1-B | CPython runtime and capability architecture assessment | This record; worker strategy remains subject to proof |
-| PY-1-C | Shared contract capability mapping and semantic fact corpus design | Identify actual contract gaps; no automatic DTO expansion |
+| PY-1-C | Shared contract capability mapping and semantic fact corpus design | Complete; relationship ambiguity represented explicitly; fixture specification recorded; no automatic DTO expansion |
 | PY-2 | CPython worker packaging/lifecycle proof | Prove isolated execution, no target imports, budgets and cross-platform operation |
 | PY-3 | Python project/module/import ownership and language semantic adapter | Deterministic declarations, imports, scopes and resolution outcomes |
 | PY-4 | Built-in framework analysis: Django, FastAPI, Flask, SQLAlchemy | Framework facts normalize into shared contracts |

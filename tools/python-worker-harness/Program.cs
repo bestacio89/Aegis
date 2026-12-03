@@ -57,8 +57,8 @@ internal static class Program
             if (File.Exists(marker))
                 throw new InvalidOperationException("Project startup hooks or module source executed during parsing.");
 
-            var malformed = await RunWorkerWithRawInputAsync(python, worker, project, "{malformed-json\n")
-                .ConfigureAwait(false);
+            var malformed = (await RunWorkerWithRawInputAsync(python, worker, project, "{malformed-json\n")
+                .ConfigureAwait(false)).Output;
             using var malformedJson = JsonDocument.Parse(malformed);
             if (malformedJson.RootElement.GetProperty("error").GetProperty("code").GetString() != "INVALID_JSON")
                 throw new InvalidDataException("Malformed JSON was not rejected by the worker.");

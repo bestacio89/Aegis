@@ -75,6 +75,8 @@ internal static class Program
                 firstLaunchMilliseconds = first.LaunchMilliseconds,
                 secondLaunchMilliseconds = second.LaunchMilliseconds,
                 firstTotalMilliseconds = first.TotalMilliseconds,
+                secondTotalMilliseconds = second.TotalMilliseconds,
+                twoRequestTotalMilliseconds = first.TotalMilliseconds + second.TotalMilliseconds,
                 responseBytes = Encoding.UTF8.GetByteCount(first.Output),
                 peakWorkerWorkingSetBytes = first.PeakWorkingSetBytes,
                 requestsPerSecond = 2_000d / Math.Max(1, first.TotalMilliseconds + second.TotalMilliseconds),
@@ -97,7 +99,7 @@ internal static class Program
         }
     }
 
-    private static async Task<(string Output, long LaunchMilliseconds, long TotalMilliseconds, long PeakWorkingSetBytes)> RunWorkerAsync(
+    private static async Task<(string Output, double LaunchMilliseconds, double TotalMilliseconds, long PeakWorkingSetBytes)> RunWorkerAsync(
         string python, string worker, string workingDirectory, object request, TimeSpan timeout)
     {
         var payload = JsonSerializer.Serialize(request);
@@ -105,7 +107,7 @@ internal static class Program
             .ConfigureAwait(false);
     }
 
-    private static async Task<(string Output, long LaunchMilliseconds, long TotalMilliseconds, long PeakWorkingSetBytes)> RunWorkerWithRawInputAsync(
+    private static async Task<(string Output, double LaunchMilliseconds, double TotalMilliseconds, long PeakWorkingSetBytes)> RunWorkerWithRawInputAsync(
         string python, string worker, string workingDirectory, string input, TimeSpan? timeout = null)
     {
         var startInfo = CreateIsolatedStartInfo(python, workingDirectory);
@@ -116,7 +118,7 @@ internal static class Program
         var timer = Stopwatch.StartNew();
         if (!process.Start())
             throw new InvalidOperationException("CPython worker process failed to start.");
-        var launchMilliseconds = timer.ElapsedMilliseconds;
+        var launchMilliseconds = timer.Elapsed.TotalMilliseconds;
         var peakWorkingSetTask = SamplePeakWorkingSetAsync(process, process.PeakWorkingSet64);
         using var cancellation = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(10));
         try
@@ -134,7 +136,7 @@ internal static class Program
                 throw new InvalidOperationException($"CPython worker exited with code {process.ExitCode}.");
             timer.Stop();
             var peakWorkingSetBytes = await peakWorkingSetTask.ConfigureAwait(false);
-            return (Encoding.UTF8.GetString(output), launchMilliseconds, timer.ElapsedMilliseconds, peakWorkingSetBytes);
+            return (Encoding.UTF8.GetString(output), launchMilliseconds, timer.Elapsed.TotalMilliseconds, peakWorkingSetBytes);
         }
         catch
         {
@@ -226,7 +228,7 @@ internal static class Program
         catch (OperationCanceledException)
         {
             timer.Stop();
-            return new { timedOut = true, terminationMilliseconds = timer.ElapsedMilliseconds };
+            return new { timedOut = true, terminationMilliseconds = timer.Elapsed.TotalMilliseconds };
         }
     }
 
@@ -246,7 +248,7 @@ internal static class Program
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
         timer.Stop();
-        return new { terminated = true, elapsedMilliseconds = timer.ElapsedMilliseconds, exitCode = process.ExitCode };
+        return new { terminated = true, elapsedMilliseconds = timer.Elapsed.TotalMilliseconds, exitCode = process.ExitCode };
     }
 
     private static async Task<string> RunVersionProbeAsync(string python)

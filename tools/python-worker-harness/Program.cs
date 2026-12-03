@@ -63,6 +63,7 @@ internal static class Program
             if (malformedJson.RootElement.GetProperty("error").GetProperty("code").GetString() != "INVALID_JSON")
                 throw new InvalidDataException("Malformed JSON was not rejected by the worker.");
 
+            var workerTimeout = await VerifyWorkerTimeoutAsync(python, artifacts).ConfigureAwait(false);
             var termination = await VerifyProcessTerminationAsync(python, artifacts).ConfigureAwait(false);
             var report = new
             {
@@ -75,6 +76,9 @@ internal static class Program
                 secondLaunchMilliseconds = second.LaunchMilliseconds,
                 firstTotalMilliseconds = first.TotalMilliseconds,
                 responseBytes = Encoding.UTF8.GetByteCount(first.Output),
+                peakWorkerWorkingSetBytes = first.PeakWorkingSetBytes,
+                requestsPerSecond = 2_000d / (first.TotalMilliseconds + second.TotalMilliseconds),
+                workerTimeout,
                 deterministicRepeatedResult = true,
                 startupHooksAndProjectCodeNotExecuted = !File.Exists(marker),
                 malformedJsonRejected = true,
@@ -93,7 +97,7 @@ internal static class Program
         }
     }
 
-    private static async Task<(string Output, long LaunchMilliseconds, long TotalMilliseconds)> RunWorkerAsync(
+    private static async Task<(string Output, long LaunchMilliseconds, long TotalMilliseconds, long PeakWorkingSetBytes)> RunWorkerAsync(
         string python, string worker, string workingDirectory, object request, TimeSpan timeout)
     {
         var payload = JsonSerializer.Serialize(request);
@@ -101,7 +105,7 @@ internal static class Program
             .ConfigureAwait(false);
     }
 
-    private static async Task<(string Output, long LaunchMilliseconds, long TotalMilliseconds)> RunWorkerWithRawInputAsync(
+    private static async Task<(string Output, long LaunchMilliseconds, long TotalMilliseconds, long PeakWorkingSetBytes)> RunWorkerWithRawInputAsync(
         string python, string worker, string workingDirectory, string input, TimeSpan? timeout = null)
     {
         var startInfo = CreateIsolatedStartInfo(python, workingDirectory);
@@ -128,11 +132,19 @@ internal static class Program
             if (process.ExitCode != 0)
                 throw new InvalidOperationException($"CPython worker exited with code {process.ExitCode}.");
             timer.Stop();
-            return (Encoding.UTF8.GetString(output), launchMilliseconds, timer.ElapsedMilliseconds);
+            return (Encoding.UTF8.GetString(output), launchMilliseconds, timer.ElapsedMilliseconds, process.PeakWorkingSet64);
         }
         catch
         {
             TryKillProcessTree(process);
+            try
+            {
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new InvalidOperationException("The timed-out CPython worker process did not terminate.");
+            }
             throw;
         }
     }
@@ -178,13 +190,31 @@ internal static class Program
         }
     }
 
+    private static async Task<object> VerifyWorkerTimeoutAsync(string python, string directory)
+    {
+        var trustedTimeoutWorker = Path.Combine(directory, "trusted-timeout-probe.py");
+        await File.WriteAllTextAsync(trustedTimeoutWorker, "import time; time.sleep(60)").ConfigureAwait(false);
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            await RunWorkerWithRawInputAsync(
+                python, trustedTimeoutWorker, directory, "\n", TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+            throw new InvalidOperationException("The trusted timeout worker unexpectedly completed.");
+        }
+        catch (OperationCanceledException)
+        {
+            timer.Stop();
+            return new { timedOut = true, terminationMilliseconds = timer.ElapsedMilliseconds };
+        }
+    }
+
     private static async Task<object> VerifyProcessTerminationAsync(string python, string directory)
     {
         var startInfo = CreateIsolatedStartInfo(python, directory);
         startInfo.ArgumentList.Add("-I");
         startInfo.ArgumentList.Add("-S");
         startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add("import time; time.sleep(60)");
+        startInfo.ArgumentList.Add("import subprocess,sys,time; subprocess.Popen([sys.executable,'-I','-S','-c','import time; time.sleep(60)']); time.sleep(60)");
         using var process = new Process { StartInfo = startInfo };
         var timer = Stopwatch.StartNew();
         if (!process.Start())

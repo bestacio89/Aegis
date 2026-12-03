@@ -1,0 +1,170 @@
+# Python Semantic Architecture — PY-3
+
+**Status:** Approved design; implementation is delivered incrementally through PY-3-A, PY-3-B and PY-3-C.
+**Decision record:** [PY-ADR-001](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md)
+**Foundation proof:** [PR #72 — CPython worker lifecycle](https://github.com/bestacio89/Aegis/pull/72)
+
+This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. It is an architecture decision artifact, not a claim that the PY-3 implementation is already complete.
+
+## 1. End-to-end architecture
+
+```mermaid
+flowchart TD
+    A["ProjectArchitectureContext"] --> B["PythonSemanticAnalysisOrchestrator"]
+    B --> C["Host-controlled source discovery"]
+    C --> D["Module and package ownership index"]
+    D --> E["SemanticAnalysisRequest"]
+    E --> F["PythonSemanticAnalysisAdapter"]
+    F --> G["CPython worker client"]
+    G --> H["Isolated one-shot CPython worker"]
+    H --> I["AST + symtable + tokenize"]
+    I --> J["Bounded provider-neutral language facts"]
+    J --> F
+    F --> K["Aegis-owned import and symbol resolver"]
+    K --> L["SemanticAnalysisRun"]
+    L --> M["SemanticAnalysisCoordinator"]
+    M --> N["SemanticAnalysisPipeline"]
+```
+
+The host controls filesystem discovery, source ownership, process lifecycle and resolution. The worker receives source text and returns language facts. The worker is not an autonomous repository scanner and does not decide Aegis architecture semantics.
+
+## 2. Trust and execution boundaries
+
+```mermaid
+flowchart LR
+    subgraph Repository["Analyzed repository — untrusted input"]
+        S["Python source files"]
+        C["Declared project metadata"]
+        X["Project scripts, hooks and modules"]
+    end
+    subgraph Host["Trusted Aegis host"]
+        D["Static discovery and path validation"]
+        R["Request budgets and source text"]
+        P["Process supervision"]
+        N["Semantic normalization and resolution"]
+    end
+    subgraph Worker["Trusted deployed analyzer"]
+        W["CPython -I -S"]
+        A["AST / symtable / tokenize"]
+        O["Bounded JSON response"]
+    end
+    S --> D
+    C --> D
+    D --> R
+    R --> P
+    P --> W
+    W --> A
+    A --> O
+    O --> N
+    X -. "never execute / import" .-> P
+```
+
+The worker boundary is process isolation and lifecycle containment, not a complete OS sandbox. The primary safety invariant is that target-project code is never executed. Audit hooks are not treated as a sandbox.
+
+## 3. PY-3 delivery sequence
+
+```mermaid
+flowchart TD
+    A["PY-3-A: Project and module ownership"] --> G1{"Ownership and coverage tests pass?"}
+    G1 -- "No" --> A
+    G1 -- "Yes" --> B["PY-3-B: Declarations and import resolution"]
+    B --> G2{"Resolution and ambiguity corpus passes?"}
+    G2 -- "No" --> B
+    G2 -- "Yes" --> C["PY-3-C: Production semantic adapter"]
+    C --> G3{"Provider mapping and pipeline tests pass?"}
+    G3 -- "No" --> C
+    G3 -- "Yes" --> D["PY-3 complete; proceed to PY-4"]
+```
+
+### PY-3-A — Project and module ownership
+
+- Deterministic enumeration of eligible Python source files.
+- Module-owned source roots and workspace containment.
+- Regular packages and namespace packages.
+- Production, test and generated-source ownership.
+- Explicit diagnostics for unreadable, missing, escaped or partially discovered scope.
+- No import resolution or evaluator integration in this slice.
+
+### PY-3-B — Declarations and import resolution
+
+- AST and compiler-scope facts mapped to declaration ownership.
+- Absolute and relative imports, aliases, package initializers, namespace packages and re-exports.
+- Circular imports represented as graph edges, not treated as automatic failures.
+- Multiple viable targets remain ambiguous; no first-match or filesystem-order selection.
+- Dynamic imports and computed attributes remain observed/incomplete unless statically established.
+
+### PY-3-C — Production semantic adapter
+
+- Integrate the PY-2 worker through a host-side client.
+- Map worker facts to existing provider-neutral semantic contracts.
+- Resolve relationships in Aegis-owned host logic.
+- Register through the existing coordinator and pipeline.
+- Validate deterministic positive, negative, ambiguous and incomplete fixtures.
+
+## 4. Evidence and resolution model
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unavailable
+    Unavailable --> Declared: explicit source declaration
+    Declared --> Observed: syntax/compiler fact emitted
+    Observed --> Resolved: unique target + complete evidence
+    Observed --> Ambiguous: multiple viable targets
+    Observed --> Unavailable: required evidence missing
+    Resolved --> [*]
+    Ambiguous --> [*]
+    Unavailable --> [*]
+```
+
+The diagram is conceptual: evidence observation and resolution are separate dimensions in the actual contracts. A fact can be observed while unresolved or ambiguous. Completeness is independent from confidence.
+
+| State | Required interpretation |
+|---|---|
+| Declared | Explicit source or metadata declaration; target not necessarily known |
+| Observed | A source construct was observed with provenance |
+| Resolved | One unique, reachable target established from complete evidence |
+| Ambiguous | Multiple viable targets; no selected target identity |
+| Unavailable | Required evidence missing or unsupported |
+
+Never convert incomplete discovery into a negative finding. Never treat a declared dependency as proof of installed package availability or runtime framework wiring.
+
+## 5. Component responsibilities
+
+| Component | Owns | Must not own |
+|---|---|---|
+| Python project orchestrator | Source discovery, module scope, request construction | Parser-specific facts or target execution |
+| Python worker client | Process lifecycle, protocol, limits, cancellation | Project import resolution |
+| CPython worker | AST, symbol tables, tokens, syntax facts | Repository crawling or architecture decisions |
+| Python semantic adapter | Provider mapping and Aegis-owned semantic resolution | Shared-contract mutation or framework-specific evaluator policy |
+| Framework analyzers (PY-4) | Framework-specific evidence enrichment | Language core contracts |
+| Mediator/Repository integration (PY-5) | Pattern evidence over normalized relationships | Name-based heuristic claims |
+
+## 6. Rejected and deferred alternatives
+
+| Option | Decision | Reason |
+|---|---|---|
+| Pyright as semantic foundation | Rejected | Aegis owns evidence resolution and must not delegate semantic authority to a type checker |
+| AST-only provider | Rejected | AST alone does not establish lexical scope or cross-module semantics |
+| Import target project modules | Rejected | Executes arbitrary project code and makes results environment-dependent |
+| Execute setup.py/build backends/package managers | Rejected | Untrusted code execution during static discovery |
+| Let worker discover arbitrary repository paths | Rejected | Expands trust boundary and duplicates host ownership policy |
+| Select first matching import candidate | Rejected | Creates nondeterministic false resolution |
+| Embed CPython in the .NET host | Not selected | Native deployment/ABI coupling and shared process failure boundary |
+| Framework-specific core contracts | Rejected | Pollutes provider-neutral semantic model |
+| Public plugin API in PY-3 | Deferred | Premature compatibility, trust and lifecycle surface |
+| Persistent worker pool | Deferred | Requires evidence for concurrency, memory bounds and state isolation |
+
+## 7. Framework and pattern boundaries
+
+The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. They enrich normalized semantic facts; they do not replace the language provider.
+
+Mediator and Repository remain framework-neutral core patterns delivered in PY-5. Frameworks may strengthen evidence but are not prerequisites for identifying custom implementations.
+
+## 8. Acceptance gates
+
+- **PY-3-A:** stable module ownership, deterministic file ordering, path containment, source-set separation and explicit coverage diagnostics.
+- **PY-3-B:** absolute/relative import resolution, aliases, re-exports, namespace packages, cycles, duplicate candidates and incomplete dependencies.
+- **PY-3-C:** provider-neutral symbols/relationships, provenance, correct resolution states, coordinator registration and end-to-end corpus.
+- **Cross-cutting:** no target execution; no false positives in negative fixtures; no false certainty in ambiguous fixtures; deterministic repeated output; existing C#/Java/Kotlin/TypeScript tests remain unchanged and green.
+
+Performance thresholds are not selected from the PY-2 one-file probe. Representative repository measurements are required before thresholds are enforced.

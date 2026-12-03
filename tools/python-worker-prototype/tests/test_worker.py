@@ -53,6 +53,14 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertEqual(0, response["result"]["analyzedFileCount"])
         self.assertEqual(1, response["result"]["incompleteFileCount"])
 
+    def test_oversized_source_is_rejected(self) -> None:
+        response = invoke({
+            "protocolVersion": 1, "requestId": "source-budget", "operation": "analyze",
+            "payload": {"files": [{"path": "large.py", "source": "x" * (8 * 1024 * 1024 + 1)}]},
+        })
+        self.assertEqual("error", response["status"])
+        self.assertEqual("SOURCE_LIMIT_EXCEEDED", response["error"]["code"])
+
     def test_unsupported_protocol_is_rejected(self) -> None:
         response = invoke({"protocolVersion": 99, "requestId": "version", "operation": "handshake"})
         self.assertEqual("error", response["status"])

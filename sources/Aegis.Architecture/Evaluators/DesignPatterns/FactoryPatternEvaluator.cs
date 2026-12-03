@@ -970,7 +970,7 @@ public sealed class FactoryPatternEvaluator
         string source,
         int position)
     {
-        var lineStart = source.LastIndexOf('\\n', Math.Max(0, position - 1));
+        var lineStart = source.LastIndexOf('\n', Math.Max(0, position - 1));
 
         lineStart = lineStart < 0 ? 0 : lineStart + 1;
 
@@ -982,7 +982,7 @@ public sealed class FactoryPatternEvaluator
             {
                 indentation++;
             }
-            else if (source[index] == '\\t')
+            else if (source[index] == '\t')
             {
                 indentation += 4;
             }

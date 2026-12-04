@@ -134,6 +134,7 @@ class FactCollector(ast.NodeVisitor):
             "kind": kind,
             "expression": self._expression(node),
             "scope": ".".join(self.scope),
+            "isConditional": self.conditional_depth > 0,
             **values,
             **self._location(node),
         })

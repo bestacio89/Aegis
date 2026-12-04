@@ -240,7 +240,7 @@ The dedicated Python semantic workflow runs both the worker lifecycle harness an
 
 ### Framework-neutral syntax extraction
 
-Protocol v3 adds bounded syntax observations for decorator applications, call expressions, attribute access and class base expressions. Facts retain source locations, lexical scope and bounded literal argument values.
+Protocol v3 adds bounded syntax observations for decorator applications, call expressions, attribute access and class base expressions. Facts retain source locations, lexical scope, bounded literal argument values and whether they occur inside a control-flow or context-managed block. Branch conditions are not evaluated.
 
 The worker still performs syntax extraction only. It does not resolve framework identities, evaluate decorators, import target modules or infer runtime registration. Protocol-v1 and protocol-v2 response shapes and fact-budget behavior remain compatible.
 

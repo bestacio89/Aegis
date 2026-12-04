@@ -38,7 +38,7 @@ public sealed class PythonWorkerClientTests
 
         using var workspace = new TemporaryWorkspace();
         var module = workspace.CreateDirectory("module");
-        var source = workspace.WriteFile("module/service.py", "@router.get('/items')\nclass Service(BaseView):\n    def load(self):\n        return repository.fetch(limit=5)\n");
+        var source = workspace.WriteFile("module/service.py", "@router.get('/items')\nclass Service(BaseView):\n    def load(self):\n        return repository.fetch(limit=5)\nif ENABLE_ROUTES:\n    @router.get('/conditional')\n    def conditional():\n        return None\n");
         var interpreter = ResolvePythonInterpreter();
         interpreter.Should().NotBeNull("the Python semantic CI job provisions CPython");
         var worker = Path.Combine(AppContext.BaseDirectory, "Python", "worker.py");
@@ -57,8 +57,14 @@ public sealed class PythonWorkerClientTests
         result.EngineId.Should().Be("cpython-ast-symtable-tokenize");
         result.AnalyzedFileCount.Should().Be(1);
         result.IncompleteFileCount.Should().Be(0);
-        result.Files.Should().ContainSingle().Which.Declarations.Should().ContainSingle()
-            .Which.Name.Should().Be("Service");
+        result.Files.Should().ContainSingle().Which.Declarations.Should().Contain(declaration =>
+            declaration.Name == "Service");
+        result.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "decorator" && fact.Expression.Contains("/conditional", StringComparison.Ordinal)
+            && fact.IsConditional);
+        result.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "decorator" && fact.Expression.Contains("/items", StringComparison.Ordinal)
+            && !fact.IsConditional);
         result.Files.Single().SyntaxFacts.Should().Contain(fact => fact.Kind == "decorator");
         result.Files.Single().SyntaxFacts.Should().Contain(fact => fact.Kind == "call");
         result.Files.Single().SyntaxFacts.Should().Contain(fact => fact.Kind == "classBase");

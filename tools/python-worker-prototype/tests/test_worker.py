@@ -106,6 +106,21 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertIn("classBases", capabilities)
         self.assertIn("literalArguments", capabilities)
 
+    def test_v3_marks_syntax_facts_inside_control_flow_blocks(self) -> None:
+        source = (
+            "@router.get('/always')\n"
+            "def always():\n    pass\n"
+            "if ENABLE_ROUTES:\n"
+            "    @router.get('/conditional')\n"
+            "    def conditional():\n        pass\n"
+        )
+        facts = invoke(analyze_request(source, 3))["result"]["files"][0]["syntaxFacts"]
+        unconditional = next(fact for fact in facts
+                              if fact["kind"] == "decorator" and "/always" in fact["expression"])
+        conditional = next(fact for fact in facts
+                            if fact["kind"] == "decorator" and "/conditional" in fact["expression"])
+        self.assertFalse(unconditional["isConditional"])
+        self.assertTrue(conditional["isConditional"])
     def test_v2_extracts_nested_declarations_and_source_locations(self) -> None:
         source = (
             "class Billing:\n"

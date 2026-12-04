@@ -14,6 +14,8 @@ internal sealed record PythonWorkerSyntaxFact
 
     public string Scope { get; init; } = string.Empty;
 
+    public bool IsConditional { get; init; }
+
     public string? Callee { get; init; }
 
     public string? Receiver { get; init; }

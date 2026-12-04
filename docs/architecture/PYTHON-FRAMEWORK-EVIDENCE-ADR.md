@@ -13,11 +13,12 @@ The framework layer must remain downstream of the Python language provider. The 
 
 1. Extend the isolated CPython worker protocol to version 3 with bounded, framework-neutral syntax facts for decorators, calls, attribute access and class bases.
 2. Preserve protocol-v1 and protocol-v2 response and fact-budget behavior.
-3. Keep CPython AST and JSON protocol records behind the Python worker-client and adapter boundary; retain raw syntax facts only in a typed, execution-local artifact registry for same-run framework analysis, with no shared report DTO expansion.
-4. Discover direct PyPI declarations statically from module-owned top-level requirements*.txt and PEP 621 dependency arrays in pyproject.toml.
-5. Record dependency declarations through the existing ArchitectureDependencyEvidence contract with PyPI ecosystem, manifest provenance and Declared resolution status.
-6. Preserve Production, Test and Optional:<group> scopes. Test/dev/lint declarations are test-only; non-test optional extras are not promoted to production.
-7. Remove repository-wide Python framework keyword matching. Initial discovery records only the neutral Python baseline until framework-specific evidence is available.
+3. Mark syntax facts nested in control-flow or context-managed blocks as conditional observations without evaluating branch conditions.
+4. Keep CPython AST and JSON protocol records behind the Python worker-client and adapter boundary; retain raw syntax facts only in a typed, execution-local artifact registry for same-run framework analysis, with no shared report DTO expansion.
+5. Discover direct PyPI declarations statically from module-owned top-level requirements*.txt and PEP 621 dependency arrays in pyproject.toml.
+6. Record dependency declarations through the existing ArchitectureDependencyEvidence contract with PyPI ecosystem, manifest provenance and Declared resolution status.
+7. Preserve Production, Test and Optional:<group> scopes. Test/dev/lint declarations are test-only; non-test optional extras are not promoted to production.
+8. Remove repository-wide Python framework keyword matching. Initial discovery records only the neutral Python baseline until framework-specific evidence is available.
 
 ## Evidence interpretation
 

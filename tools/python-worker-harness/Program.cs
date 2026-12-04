@@ -37,8 +37,8 @@ internal static class Program
             var source = $"from pathlib import Path\nPath({JsonSerializer.Serialize(marker)}).write_text('executed')\ndef handler():\n    return 42\n";
             var request = new
             {
-                protocolVersion = 1,
-                requestId = "py2-analysis",
+                protocolVersion = 2,
+                requestId = "py3b-analysis",
                 operation = "analyze",
                 payload = new { files = new[] { new { path = "project_module.py", source } } }
             };

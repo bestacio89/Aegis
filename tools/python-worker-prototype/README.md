@@ -8,14 +8,20 @@ This prototype validates CPython as a trusted, one-shot parser process. It is no
 - The host launches CPython with -I -S and constructs a minimal environment.
 - Requests contain source text, not project-controlled paths to import or execute.
 - The worker uses only ast, symtable, and tokenize. It never imports target modules, evaluates source, invokes project scripts, or installs packages.
-- Requests, source sizes, file counts, and responses are bounded.
+- Requests, source sizes, file counts, response sizes, and extracted fact counts are bounded.
 - One process handles one request and exits; no state is shared between analysis requests.
 
 Process isolation is not an OS sandbox. The prototype proves that project code is parsed as data and that worker startup is independent of project startup hooks; it does not claim hard CPU or memory isolation.
 
 ## Protocol
 
-Protocol version 1 uses one UTF-8 JSON line per process invocation. Operations are handshake and analyze. An analyze payload contains files with path and source string fields. Paths are provenance labels only; the worker does not open them.
+The worker supports explicit protocol versions 1 and 2. Version 1 retains its original handshake capabilities and analysis response shape. Version 2 adds source-located declaration and import facts while preserving the existing parse, scope, token, and syntax-diagnostic fields.
+
+Version 2 declaration facts include classes, functions, and async functions, including nested declarations. Import facts include import and from-import statements, aliases, wildcard imports, relative-import levels, lexical scope, and source locations. Facts are syntax observations only: the worker does not resolve module identities, evaluate __all__, or infer runtime exports.
+
+Per-file and per-request fact budgets bound extraction. A file with omitted facts reports factsComplete=false and omittedFactCount; the run reports factLimitExceeded. Syntax-invalid files return no fabricated facts and remain incomplete.
+
+Both versions use one UTF-8 JSON line per process invocation. An analyze payload contains files with path and source string fields. Paths are provenance labels only; the worker does not open them.
 
 ## Local verification
 

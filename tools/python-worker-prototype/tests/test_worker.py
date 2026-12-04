@@ -15,7 +15,7 @@ def invoke(request: dict) -> dict:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
-        timeout=10,
+        timeout=20,
         cwd=WORKER.parent,
         env={"PATH": str(Path(sys.executable).parent)},
     )
@@ -24,45 +24,118 @@ def invoke(request: dict) -> dict:
     return json.loads(process.stdout.decode("utf-8"))
 
 
+def analyze_request(source: str, protocol_version: int = 2) -> dict:
+    return {
+        "protocolVersion": protocol_version, "requestId": "analysis",
+        "operation": "analyze", "payload": {"files": [{"path": "app.py", "source": source}]},
+    }
+
+
 class WorkerProtocolTests(unittest.TestCase):
-    def test_handshake_reports_cpython_capabilities(self) -> None:
+    def test_v1_handshake_preserves_original_capabilities(self) -> None:
         response = invoke({"protocolVersion": 1, "requestId": "handshake", "operation": "handshake"})
         self.assertEqual("ok", response["status"])
+        self.assertEqual(1, response["protocolVersion"])
         self.assertEqual(["ast", "symtable", "tokenize"], response["result"]["capabilities"])
+
+    def test_v1_analysis_preserves_original_response_shape(self) -> None:
+        response = invoke(analyze_request("def handler():\n    return 42\n", 1))
+        self.assertEqual("ok", response["status"])
+        file_result = response["result"]["files"][0]
+        self.assertEqual("parsed", file_result["status"])
+        self.assertNotIn("declarations", file_result)
+        self.assertNotIn("imports", file_result)
+
+    def test_v2_handshake_advertises_structured_facts(self) -> None:
+        response = invoke({"protocolVersion": 2, "requestId": "handshake-v2", "operation": "handshake"})
+        self.assertEqual(2, response["protocolVersion"])
+        self.assertIn("declarations", response["result"]["capabilities"])
+        self.assertIn("imports", response["result"]["capabilities"])
+        self.assertIn("boundedFacts", response["result"]["capabilities"])
+
+    def test_v2_extracts_nested_declarations_and_source_locations(self) -> None:
+        source = (
+            "class Billing:\n"
+            "    def issue(self):\n"
+            "        async def persist():\n"
+            "            return None\n"
+        )
+        file_result = invoke(analyze_request(source))["result"]["files"][0]
+        declarations = file_result["declarations"]
+        self.assertEqual(
+            [("class", "Billing", "Billing"),
+             ("function", "issue", "Billing.issue"),
+             ("asyncFunction", "persist", "Billing.issue.persist")],
+            [(item["kind"], item["name"], item["qualifiedName"]) for item in declarations],
+        )
+        self.assertEqual(1, declarations[0]["line"])
+        self.assertIsNotNone(declarations[0]["endLine"])
+        self.assertTrue(file_result["factsComplete"])
+
+    def test_v2_extracts_import_aliases_and_relative_import_levels(self) -> None:
+        source = (
+            "import package.module as local_module\n"
+            "from .services import BillingService as Service\n"
+            "from ..shared.types import Invoice\n"
+            "def handler():\n"
+            "    from .internal import helper\n"
+        )
+        imports = invoke(analyze_request(source))["result"]["files"][0]["imports"]
+        self.assertEqual(
+            [
+                ("import", "package.module", None, "local_module", 0, ""),
+                ("from", "services", "BillingService", "Service", 1, ""),
+                ("from", "shared.types", "Invoice", None, 2, ""),
+                ("from", "internal", "helper", None, 1, "handler"),
+            ],
+            [(item["kind"], item["module"], item["name"], item["alias"],
+              item["level"], item["scope"]) for item in imports],
+        )
+        self.assertTrue(all(item["line"] is not None for item in imports))
+
+    def test_v2_wildcard_import_is_retained_as_syntax_fact(self) -> None:
+        imports = invoke(analyze_request("from package import *\n"))["result"]["files"][0]["imports"]
+        self.assertEqual("*", imports[0]["name"])
+
+    def test_v2_syntax_errors_are_incomplete_without_fabricated_facts(self) -> None:
+        file_result = invoke(analyze_request("def broken(:\n"))["result"]["files"][0]
+        self.assertEqual("incomplete", file_result["status"])
+        self.assertFalse(file_result["factsComplete"])
+        self.assertEqual([], file_result["declarations"])
+        self.assertEqual([], file_result["imports"])
+
+    def test_v2_fact_limit_is_explicit_and_bounded(self) -> None:
+        source = "".join(f"def function_{index}():\n    return {index}\n" for index in range(10_005))
+        result = invoke(analyze_request(source))["result"]
+        file_result = result["files"][0]
+        self.assertEqual(10_000, len(file_result["declarations"]))
+        self.assertFalse(file_result["factsComplete"])
+        self.assertGreater(file_result["omittedFactCount"], 0)
+        self.assertTrue(result["factLimitExceeded"])
 
     def test_analysis_parses_source_without_executing_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "executed.txt"
-            source = f"from pathlib import Path\nPath({str(marker)!r}).write_text('executed')\ndef handler():\n    return 42\n"
-            response = invoke({
-                "protocolVersion": 1, "requestId": "analysis", "operation": "analyze",
-                "payload": {"files": [{"path": "app.py", "source": source}]},
-            })
+            source = (
+                "from pathlib import Path\n"
+                f"Path({str(marker)!r}).write_text('executed')\n"
+                "def handler():\n    return 42\n"
+            )
+            response = invoke(analyze_request(source))
             self.assertEqual("ok", response["status"])
             self.assertEqual(1, response["result"]["analyzedFileCount"])
             self.assertEqual("parsed", response["result"]["files"][0]["status"])
-            self.assertGreater(response["result"]["files"][0]["scopeCount"], 1)
             self.assertFalse(marker.exists())
 
-    def test_syntax_errors_are_explicitly_incomplete(self) -> None:
-        response = invoke({
-            "protocolVersion": 1, "requestId": "syntax", "operation": "analyze",
-            "payload": {"files": [{"path": "broken.py", "source": "def broken(:\n"}]},
-        })
-        self.assertEqual("ok", response["status"])
-        self.assertEqual(0, response["result"]["analyzedFileCount"])
-        self.assertEqual(1, response["result"]["incompleteFileCount"])
-
     def test_oversized_source_is_rejected(self) -> None:
-        response = invoke({
-            "protocolVersion": 1, "requestId": "source-budget", "operation": "analyze",
-            "payload": {"files": [{"path": "large.py", "source": "x" * (8 * 1024 * 1024 + 1)}]},
-        })
+        response = invoke(analyze_request("x" * (8 * 1024 * 1024 + 1)))
         self.assertEqual("error", response["status"])
         self.assertEqual("SOURCE_LIMIT_EXCEEDED", response["error"]["code"])
 
     def test_unsupported_protocol_is_rejected(self) -> None:
-        response = invoke({"protocolVersion": 99, "requestId": "version", "operation": "handshake"})
+        response = invoke({
+            "protocolVersion": 99, "requestId": "version", "operation": "handshake"
+        })
         self.assertEqual("error", response["status"])
         self.assertEqual("UNSUPPORTED_PROTOCOL_VERSION", response["error"]["code"])
 

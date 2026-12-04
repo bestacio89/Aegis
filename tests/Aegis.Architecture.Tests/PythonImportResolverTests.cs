@@ -214,6 +214,22 @@ public sealed class PythonImportResolverTests
     }
 
     [Fact]
+    public void Resolve_rejects_dotted_imports_when_a_parent_is_a_module_not_a_package()
+    {
+        using var workspace = new PythonTestWorkspace();
+        var app = workspace.Write("src/app.py");
+        workspace.Write("src/package.py");
+        workspace.Write("src/package/child.py");
+        var index = workspace.CreateIndex();
+
+        var results = _resolver.Resolve(index,
+            [Import(app, PythonImportKind.Import, "package.child")], []);
+
+        results.Should().ContainSingle().Which.EvidenceStatus
+            .Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+    }
+
+    [Fact]
     public void Resolve_does_not_use_all_to_restrict_explicit_named_imports()
     {
         using var workspace = new PythonTestWorkspace();

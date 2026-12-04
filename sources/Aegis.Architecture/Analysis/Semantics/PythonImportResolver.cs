@@ -285,6 +285,10 @@ internal sealed class PythonImportResolver
         string targetModuleName,
         PythonModuleIndex index)
     {
+        var parentValidation = ValidateParentPackages(import, sourceModule, targetModuleName, index);
+        if (parentValidation is not null)
+            return parentValidation;
+
         var candidates = index.FindCandidates(targetModuleName);
         if (candidates.Count > 1)
             return CreateAmbiguous(import, sourceModule, targetModuleName, candidates, []);
@@ -301,6 +305,34 @@ internal sealed class PythonImportResolver
             sourceModule,
             targetModuleName,
             index.IsComplete);
+    }
+
+    private static PythonImportResolution? ValidateParentPackages(
+        PythonImportFact import,
+        string sourceModule,
+        string targetModuleName,
+        PythonModuleIndex index)
+    {
+        var segments = targetModuleName.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        for (var depth = 1; depth < segments.Length; depth++)
+        {
+            var parentName = string.Join('.', segments[..depth]);
+            var parentCandidates = index.FindCandidates(parentName);
+
+            if (parentCandidates.Count > 1)
+                return CreateAmbiguous(import, sourceModule, parentName, parentCandidates, []);
+
+            if (parentCandidates.Count == 0)
+                return CreateUnresolved(import, sourceModule, parentName, index.IsComplete);
+
+            if (parentCandidates[0].Kind == PythonModuleCandidate.CandidateKind.Module)
+                return CreateUnavailable(import, sourceModule, parentName);
+
+            if (!index.IsComplete)
+                return CreateUnavailable(import, sourceModule, parentName);
+        }
+
+        return null;
     }
 
     private static string? ResolveFromModuleName(

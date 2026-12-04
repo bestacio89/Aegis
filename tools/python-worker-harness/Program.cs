@@ -48,9 +48,16 @@ internal static class Program
             using var firstJson = JsonDocument.Parse(first.Output);
             using var secondJson = JsonDocument.Parse(second.Output);
             var firstRoot = firstJson.RootElement;
+            var firstResult = firstRoot.GetProperty("result");
+            var firstFile = firstResult.GetProperty("files")[0];
             if (firstRoot.GetProperty("status").GetString() != "ok"
-                || firstRoot.GetProperty("result").GetProperty("files")[0].GetProperty("status").GetString() != "parsed")
-                throw new InvalidDataException("CPython worker did not parse the supplied source successfully.");
+                || firstRoot.GetProperty("protocolVersion").GetInt32() != 2
+                || firstResult.GetProperty("protocolVersion").GetInt32() != 2
+                || firstFile.GetProperty("status").GetString() != "parsed"
+                || !firstFile.GetProperty("factsComplete").GetBoolean()
+                || !firstFile.TryGetProperty("declarations", out _)
+                || !firstFile.TryGetProperty("imports", out _))
+                throw new InvalidDataException("CPython worker did not satisfy the protocol v2 structured-facts contract.");
             if (!string.Equals(firstRoot.GetProperty("result").GetRawText(),
                     secondJson.RootElement.GetProperty("result").GetRawText(), StringComparison.Ordinal))
                 throw new InvalidDataException("Repeated one-shot analysis was not deterministic.");
@@ -89,7 +96,7 @@ internal static class Program
             var reportPath = Path.Combine(artifacts, "python-worker-lifecycle-report.json");
             await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(report,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true })).ConfigureAwait(false);
-            Console.WriteLine($"PY-2 lifecycle probe passed: {reportPath}");
+            Console.WriteLine($"PY-3-B protocol v2 lifecycle probe passed: {reportPath}");
             return 0;
         }
         catch (Exception exception)

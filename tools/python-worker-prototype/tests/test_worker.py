@@ -113,6 +113,24 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertGreater(file_result["omittedFactCount"], 0)
         self.assertTrue(result["factLimitExceeded"])
 
+    def test_v2_request_fact_limit_is_explicit_across_files(self) -> None:
+        files = [
+            {"path": f"module_{index}.py",
+             "source": "".join(f"def function_{item}():\n    return {item}\n" for item in range(9_000))}
+            for index in range(6)
+        ]
+        response = invoke({
+            "protocolVersion": 2, "requestId": "request-budget", "operation": "analyze",
+            "payload": {"files": files},
+        })
+        result = response["result"]
+        self.assertTrue(result["factLimitExceeded"])
+        self.assertTrue(any(not item["factsComplete"] for item in result["files"]))
+        self.assertLessEqual(
+            sum(len(item["declarations"]) + len(item["imports"]) for item in result["files"]),
+            50_000,
+        )
+
     def test_analysis_parses_source_without_executing_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "executed.txt"

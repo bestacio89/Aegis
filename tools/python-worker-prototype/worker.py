@@ -183,7 +183,7 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
     if protocol_version == 2:
         response["factLimitExceeded"] = any(
             item.get("omittedFactCount", 0) > 0 for item in results
-        ) or remaining_facts == 0
+        )
     return response
 
 

@@ -7,6 +7,10 @@ on:
     paths:
       - 'tools/python-worker-prototype/**'
       - 'tools/python-worker-harness/**'
+      - 'sources/Aegis.Architecture/**'
+      - 'sources/Aegis.App.WPF/App.xaml.cs'
+      - 'sources/Aegis.App.WPF/config/appsettings.json'
+      - 'tests/Aegis.Architecture.Tests/**'
       - '.github/workflows/python-semantic-worker.yml'
       - 'docs/architecture/PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md'
   workflow_dispatch:
@@ -20,19 +24,27 @@ concurrency:
 
 jobs:
   python-tests:
-    name: CPython worker tests (${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: CPython worker tests (${{ matrix.os }} / ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ['3.13', '3.14']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Run isolated worker tests
         run: python -I -S -m unittest discover -s tools/python-worker-prototype/tests -v
+      - name: Run production semantic integration tests
+        env:
+          AEGIS_PYTHON_WORKER_INTEGRATION: '1'
+        run: dotnet test tests/Aegis.Architecture.Tests/Aegis.Architecture.Tests.csproj --configuration Release
 
   lifecycle-probe:
     name: CPython process lifecycle (${{ matrix.os }} / ${{ matrix.python-version }})

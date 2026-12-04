@@ -16,6 +16,7 @@ internal sealed record PythonImportFact
     public string? Alias { get; init; }
     public int RelativeLevel { get; init; }
     public string Scope { get; init; } = string.Empty;
+    public bool IsModuleLevel { get; init; } = true;
     public int? Line { get; init; }
     public int? Column { get; init; }
 }
@@ -27,6 +28,7 @@ internal sealed record PythonDeclarationFact
     public required string Name { get; init; }
     public required string Kind { get; init; }
     public string Scope { get; init; } = string.Empty;
+    public bool IsModuleLevel { get; init; } = true;
     public int? Line { get; init; }
     public int? Column { get; init; }
 }

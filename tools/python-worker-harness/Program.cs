@@ -56,7 +56,9 @@ internal static class Program
                 || firstFile.GetProperty("status").GetString() != "parsed"
                 || !firstFile.GetProperty("factsComplete").GetBoolean()
                 || !firstFile.TryGetProperty("declarations", out _)
-                || !firstFile.TryGetProperty("imports", out _))
+                || !firstFile.TryGetProperty("imports", out _)
+                || !firstFile.TryGetProperty("exports", out _)
+                || !firstFile.GetProperty("exportsComplete").GetBoolean())
                 throw new InvalidDataException("CPython worker did not satisfy the protocol v2 structured-facts contract.");
             if (!string.Equals(firstRoot.GetProperty("result").GetRawText(),
                     secondJson.RootElement.GetProperty("result").GetRawText(), StringComparison.Ordinal))

@@ -35,6 +35,7 @@ class FactCollector(ast.NodeVisitor):
         self.declarations: list[dict[str, Any]] = []
         self.imports: list[dict[str, Any]] = []
         self.scope: list[str] = []
+        self.conditional_depth = 0
         self.omitted_fact_count = 0
         self.explicit_exports: list[str] | None = None
         self.exports_complete = True
@@ -63,7 +64,9 @@ class FactCollector(ast.NodeVisitor):
         qualified_name = ".".join([*self.scope, node.name])
         self._append(self.declarations, {
             "kind": kind, "name": node.name, "qualifiedName": qualified_name,
-            "scope": ".".join(self.scope), **self._location(node),
+            "scope": ".".join(self.scope),
+            "moduleLevel": not self.scope and self.conditional_depth == 0,
+            **self._location(node),
         })
         self.scope.append(node.name)
         self.generic_visit(node)
@@ -83,6 +86,7 @@ class FactCollector(ast.NodeVisitor):
             self._append(self.imports, {
                 "kind": "import", "module": alias.name, "name": None,
                 "alias": alias.asname, "level": 0, "scope": ".".join(self.scope),
+                "moduleLevel": not self.scope and self.conditional_depth == 0,
                 **self._location(node),
             })
 
@@ -91,8 +95,41 @@ class FactCollector(ast.NodeVisitor):
             self._append(self.imports, {
                 "kind": "from", "module": node.module, "name": alias.name,
                 "alias": alias.asname, "level": node.level, "scope": ".".join(self.scope),
+                "moduleLevel": not self.scope and self.conditional_depth == 0,
                 **self._location(node),
             })
+
+    def _visit_conditional(self, node: ast.AST) -> None:
+        self.conditional_depth += 1
+        self.generic_visit(node)
+        self.conditional_depth -= 1
+
+    def visit_If(self, node: ast.If) -> None:
+        self._visit_conditional(node)
+
+    def visit_For(self, node: ast.For) -> None:
+        self._visit_conditional(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._visit_conditional(node)
+
+    def visit_While(self, node: ast.While) -> None:
+        self._visit_conditional(node)
+
+    def visit_With(self, node: ast.With) -> None:
+        self._visit_conditional(node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
+        self._visit_conditional(node)
+
+    def visit_Try(self, node: ast.Try) -> None:
+        self._visit_conditional(node)
+
+    def visit_TryStar(self, node: ast.TryStar) -> None:
+        self._visit_conditional(node)
+
+    def visit_Match(self, node: ast.Match) -> None:
+        self._visit_conditional(node)
 
     @staticmethod
     def _literal_export_names(value: ast.expr) -> list[str] | None:
@@ -109,6 +146,11 @@ class FactCollector(ast.NodeVisitor):
 
     def _record_exports_assignment(self, value: ast.expr) -> None:
         if self.scope:
+            return
+        if self.conditional_depth > 0:
+            self._exports_assignment_seen = True
+            self.explicit_exports = None
+            self.exports_complete = False
             return
         if self._exports_assignment_seen:
             self.explicit_exports = None
@@ -136,7 +178,8 @@ class FactCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
-        if isinstance(node.target, ast.Name) and node.target.id == "__all__" and not self.scope:
+        if (isinstance(node.target, ast.Name) and node.target.id == "__all__"
+                and not self.scope):
             self._exports_assignment_seen = True
             self.explicit_exports = None
             self.exports_complete = False

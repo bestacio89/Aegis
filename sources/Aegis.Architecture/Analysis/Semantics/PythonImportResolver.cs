@@ -32,7 +32,7 @@ internal sealed class PythonImportResolver
         }
 
         var declarationsByModule = new Dictionary<string, List<PythonDeclarationFact>>(StringComparer.Ordinal);
-        foreach (var declaration in declarationFacts.Where(item => string.IsNullOrEmpty(item.Scope)))
+        foreach (var declaration in declarationFacts.Where(item => item.IsModuleLevel && string.IsNullOrEmpty(item.Scope)))
         {
             foreach (var moduleName in moduleIndex.FindModuleNamesForSourceFile(declaration.SourceFilePath))
             {
@@ -54,7 +54,8 @@ internal sealed class PythonImportResolver
         }
 
         var importsByModule = new Dictionary<string, List<PythonImportFact>>(StringComparer.Ordinal);
-        foreach (var import in importFacts.Where(item => item.Kind == PythonImportKind.From && string.IsNullOrEmpty(item.Scope)))
+        foreach (var import in importFacts.Where(item =>
+            item.Kind == PythonImportKind.From && item.IsModuleLevel && string.IsNullOrEmpty(item.Scope)))
         {
             foreach (var moduleName in moduleIndex.FindModuleNamesForSourceFile(import.SourceFilePath))
             {
@@ -240,7 +241,7 @@ internal sealed class PythonImportResolver
                 if (reExportSourceModules.Count != 1)
                     return CreateUnavailable(importingFact, sourceModule, childModuleName);
 
-                return ResolveImport(
+                var resolvedReExport = ResolveImport(
                     reExport,
                     reExportSourceModules[0],
                     index,
@@ -249,6 +250,11 @@ internal sealed class PythonImportResolver
                     reExports,
                     factsComplete,
                     resolutionStack);
+                return resolvedReExport with
+                {
+                    Import = importingFact,
+                    SourceModuleName = sourceModule
+                };
             }
 
             if (exports.TryGetValue(moduleName, out var exportFact)
@@ -312,7 +318,7 @@ internal sealed class PythonImportResolver
         var isPackageInitializer = sourceLocations.Any(location => location.IsPackageInitializer);
         var packageName = isPackageInitializer
             ? sourceModule
-            : sourceModule.Contains('.', StringComparison.Ordinal)
+            : sourceModule.LastIndexOf('.') >= 0
                 ? sourceModule[..sourceModule.LastIndexOf('.')]
                 : string.Empty;
 

@@ -120,7 +120,8 @@ class FactCollector(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         literal_arguments: list[Any] = []
         arguments_complete = True
-        for argument in node.args:
+        arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+        for argument in arguments:
             is_literal, value = self._literal_value(argument)
             if is_literal and len(literal_arguments) < 16:
                 literal_arguments.append(value)
@@ -131,7 +132,7 @@ class FactCollector(ast.NodeVisitor):
             node,
             callee=self._expression(node.func),
             literalArguments=literal_arguments,
-            argumentsComplete=arguments_complete and len(node.args) <= 16,
+            argumentsComplete=arguments_complete and len(arguments) <= 16,
         )
         self.generic_visit(node)
 

@@ -31,7 +31,7 @@ public sealed class PythonWorkerClientTests
     }
 
     [Fact]
-    public async Task Executes_the_packaged_worker_and_maps_protocol_v2_facts_when_enabled()
+    public async Task Executes_the_packaged_worker_and_maps_protocol_v3_syntax_facts_when_enabled()
     {
         if (!string.Equals(Environment.GetEnvironmentVariable("AEGIS_PYTHON_WORKER_INTEGRATION"), "1", StringComparison.Ordinal))
             return;

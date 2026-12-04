@@ -19,6 +19,7 @@ public sealed class PythonSemanticAnalysisOrchestratorTests
         var productionFile = Path.GetFullPath(workspace.WriteFile("src/application.py", "class Application:\n    pass\n"));
         var testFile = Path.GetFullPath(workspace.WriteFile("tests/test_application.py", "def test_application():\n    pass\n"));
         var unknownFile = Path.GetFullPath(workspace.WriteFile("scripts/release.py", "def release():\n    pass\n"));
+        workspace.WriteFile("requirements.txt", "fastapi>=0.110\n");
 
         var module = new ProjectModuleContext
         {
@@ -53,6 +54,11 @@ public sealed class PythonSemanticAnalysisOrchestratorTests
         adapter.Request.SourceSetNames.Should().BeEquivalentTo(["production", "test"]);
         adapter.Request.IncludeTestCode.Should().BeTrue();
         adapter.Request.ProviderOptions.Should().ContainKey("python.moduleScopes");
+        context.DependencyEvidence.Should().ContainSingle(dependency =>
+            dependency.Name == "fastapi"
+            && dependency.Ecosystem == "PyPI"
+            && dependency.Scope == "Production"
+            && dependency.ResolutionStatus == DependencyResolutionStatus.Declared);
 
         var scope = System.Text.Json.JsonSerializer.Deserialize<PythonModuleScope[]>(
             adapter.Request.ProviderOptions["python.moduleScopes"],

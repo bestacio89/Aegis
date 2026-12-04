@@ -40,9 +40,24 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
     {
         ArgumentNullException.ThrowIfNull(context);
         var scopes = _discovery.Discover(context, cancellationToken);
+        var analyzedDependencyModules = new HashSet<string>(PathComparer);
         foreach (var scope in scopes)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            var modulePath = Path.GetFullPath(scope.ModulePath);
+            if (analyzedDependencyModules.Add(modulePath))
+            {
+                var module = context.Modules.FirstOrDefault(candidate =>
+                    PathComparer.Equals(Path.GetFullPath(candidate.Path), modulePath))
+                    ?? new ProjectModuleContext
+                    {
+                        Name = scope.ModuleName,
+                        Path = modulePath,
+                        Languages = [Language]
+                    };
+                PythonDependencyManifestAnalyzer.Analyze(context, module);
+            }
             var sourceFiles = scope.ProductionFiles
                 .Concat(scope.TestFiles)
                 .Distinct(PathComparer)

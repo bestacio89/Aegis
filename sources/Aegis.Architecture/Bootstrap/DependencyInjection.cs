@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddJavaSemanticAnalysis();
         services.AddKotlinSemanticAnalysis();
         services.AddTypeScriptSemanticAnalysis();
+        services.AddPythonSemanticAnalysis();
 
         services.AddMissingArchitectureEvaluators();
 

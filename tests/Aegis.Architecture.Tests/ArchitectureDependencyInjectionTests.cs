@@ -74,12 +74,13 @@ public sealed class ArchitectureDependencyInjectionTests
             .ToArray();
         var pipeline = provider.GetRequiredService<SemanticAnalysisPipeline>();
 
-        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "TypeScript"], analyzers);
-        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "TypeScript"], pipeline.RegisteredLanguages);
+        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "Python", "TypeScript"], analyzers);
+        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "Python", "TypeScript"], pipeline.RegisteredLanguages);
         Assert.NotNull(provider.GetRequiredService<CSharpSemanticAnalysisOrchestrator>());
         Assert.NotNull(provider.GetRequiredService<KotlinSemanticAnalysisOrchestrator>());
         Assert.NotNull(provider.GetRequiredService<TypeScriptSemanticAnalysisOrchestrator>());
         Assert.NotNull(provider.GetRequiredService<JavaScriptSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<PythonSemanticAnalysisOrchestrator>());
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
             adapter.Language.Equals("C#", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
@@ -90,6 +91,8 @@ public sealed class ArchitectureDependencyInjectionTests
             adapter.Language.Equals("TypeScript", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
             adapter.Language.Equals("JavaScript", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("Python", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

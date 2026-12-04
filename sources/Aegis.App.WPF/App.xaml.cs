@@ -1,4 +1,5 @@
 using Aegis.Architecture.Aggregation;
+using Aegis.Architecture.Analysis.Semantics;
 using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.RuleEngines;
 using Aegis.Architecture.Scoring;
@@ -54,6 +55,7 @@ public partial class App : Application
                 services.AddAegisInfrastructure(context.Configuration);
                 services.AddAegisPolicies(context.Configuration);
                 services.AddAegisCore();
+                services.Configure<PythonWorkerOptions>(context.Configuration.GetSection("PythonWorker"));
                 services.AddScoped<AegisArchitectureAnalysisRunner>();
                 services.AddSingleton<LayerAggregator>();
                 services.AddAegisSecurity(context.Configuration);

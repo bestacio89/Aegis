@@ -109,14 +109,14 @@ internal sealed class PythonImportResolver
             if (string.IsNullOrWhiteSpace(import.Module))
                 return CreateUnavailable(import, sourceModule);
 
-            return ResolveModuleTarget(import, sourceModule, import.Module, index, factsComplete);
+            return ResolveModuleTarget(import, sourceModule, import.Module, index);
         }
 
         var baseModuleName = ResolveFromModuleName(import, sourceModule, index);
         if (baseModuleName is null)
             return CreateUnresolved(import, sourceModule, null, index.IsComplete && factsComplete);
 
-        var baseResolution = ResolveModuleTarget(import, sourceModule, baseModuleName, index, factsComplete);
+        var baseResolution = ResolveModuleTarget(import, sourceModule, baseModuleName, index);
         if (baseResolution.Status != SemanticResolutionStatus.Resolved)
             return baseResolution;
 
@@ -224,6 +224,9 @@ internal sealed class PythonImportResolver
                     localDeclarations);
             }
 
+            if (!factsComplete)
+                return CreateUnavailable(importingFact, sourceModule, childModuleName);
+
             if (localDeclarations.Length == 1)
             {
                 return CreateResolved(importingFact, sourceModule, moduleName, [], localDeclarations);
@@ -231,7 +234,9 @@ internal sealed class PythonImportResolver
 
             if (childModules.Count == 1)
             {
-                return CreateResolved(importingFact, sourceModule, childModuleName, childModules, []);
+                return index.IsComplete
+                    ? CreateResolved(importingFact, sourceModule, childModuleName, childModules, [])
+                    : CreateUnavailable(importingFact, sourceModule, childModuleName);
             }
 
             if (reExportFacts.Length == 1)
@@ -281,21 +286,24 @@ internal sealed class PythonImportResolver
         PythonImportFact import,
         string sourceModule,
         string targetModuleName,
-        PythonModuleIndex index,
-        bool factsComplete)
+        PythonModuleIndex index)
     {
         var candidates = index.FindCandidates(targetModuleName);
-        if (candidates.Count == 1)
-            return CreateResolved(import, sourceModule, targetModuleName, candidates, []);
-
         if (candidates.Count > 1)
             return CreateAmbiguous(import, sourceModule, targetModuleName, candidates, []);
+
+        if (candidates.Count == 1)
+        {
+            return index.IsComplete
+                ? CreateResolved(import, sourceModule, targetModuleName, candidates, [])
+                : CreateUnavailable(import, sourceModule, targetModuleName);
+        }
 
         return CreateUnresolved(
             import,
             sourceModule,
             targetModuleName,
-            index.IsComplete && factsComplete);
+            index.IsComplete);
     }
 
     private static string? ResolveFromModuleName(

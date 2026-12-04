@@ -166,6 +166,38 @@ public sealed class PythonImportResolverTests
     }
 
     [Fact]
+    public void Resolve_does_not_resolve_a_unique_module_candidate_from_an_incomplete_index()
+    {
+        using var workspace = new PythonTestWorkspace();
+        var app = workspace.Write("src/app.py");
+        workspace.Write("src/dependency.py");
+        var index = workspace.CreateIndex(isComplete: false);
+
+        var results = _resolver.Resolve(index,
+            [Import(app, PythonImportKind.Import, "dependency")], []);
+
+        results.Should().ContainSingle().Which.EvidenceStatus
+            .Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+    }
+
+    [Fact]
+    public void Resolve_does_not_resolve_a_declaration_when_worker_facts_are_incomplete()
+    {
+        using var workspace = new PythonTestWorkspace();
+        var app = workspace.Write("src/app.py");
+        var target = workspace.Write("src/contracts.py");
+        var index = workspace.CreateIndex();
+
+        var results = _resolver.Resolve(index,
+            [Import(app, PythonImportKind.From, "contracts", "Invoice")],
+            [Declaration(target, "Invoice")],
+            factsComplete: false);
+
+        results.Should().ContainSingle().Which.EvidenceStatus
+            .Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+    }
+
+    [Fact]
     public void Resolve_keeps_circular_imports_as_resolved_graph_edges()
     {
         using var workspace = new PythonTestWorkspace();

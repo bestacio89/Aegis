@@ -28,6 +28,10 @@ public sealed class PythonModuleDiscoveryTests
             scope.ProductionFiles.Should().ContainSingle().Which.Should().Be(production);
             scope.TestFiles.Should().BeEquivalentTo([test, conftest]);
             scope.GeneratedFiles.Should().ContainSingle().Which.Should().Be(generated);
+            scope.SourceRoots.Should().Contain(rootScope =>
+                rootScope.Path == Path.GetFullPath(Path.Combine(root, "src"))
+                && rootScope.Ownership == "Production"
+                && rootScope.Origin == "Convention");
             scope.IsComplete.Should().BeTrue();
             context.DiscoveryDiagnostics.Should().BeEmpty();
         }

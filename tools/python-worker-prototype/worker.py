@@ -10,7 +10,7 @@ import tokenize
 from io import StringIO
 from typing import Any
 
-SUPPORTED_PROTOCOL_VERSIONS = (1, 2)
+SUPPORTED_PROTOCOL_VERSIONS = (1, 2, 3)
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 10_000
@@ -30,10 +30,12 @@ class WorkerError(Exception):
 class FactCollector(ast.NodeVisitor):
     """Extract bounded, source-located syntax facts without resolving or executing them."""
 
-    def __init__(self, maximum_facts: int) -> None:
+    def __init__(self, maximum_facts: int, capture_syntax: bool) -> None:
         self.maximum_facts = maximum_facts
+        self.capture_syntax = capture_syntax
         self.declarations: list[dict[str, Any]] = []
         self.imports: list[dict[str, Any]] = []
+        self.syntax_facts: list[dict[str, Any]] = []
         self.scope: list[str] = []
         self.conditional_depth = 0
         self.omitted_fact_count = 0
@@ -43,7 +45,7 @@ class FactCollector(ast.NodeVisitor):
 
     @property
     def fact_count(self) -> int:
-        return len(self.declarations) + len(self.imports)
+        return len(self.declarations) + len(self.imports) + len(self.syntax_facts)
 
     def _append(self, target: list[dict[str, Any]], fact: dict[str, Any]) -> None:
         if self.fact_count < self.maximum_facts:
@@ -68,18 +70,79 @@ class FactCollector(ast.NodeVisitor):
             "moduleLevel": not self.scope and self.conditional_depth == 0,
             **self._location(node),
         })
+        if kind == "class":
+            for base in node.bases:
+                self._syntax_fact("classBase", base)
+            for decorator in node.decorator_list:
+                self._syntax_fact("decorator", decorator)
+        else:
+            for decorator in node.decorator_list:
+                self._syntax_fact("decorator", decorator)
         self.scope.append(node.name)
         self.generic_visit(node)
         self.scope.pop()
 
+
+    @staticmethod
+    def _expression(node: ast.AST) -> str:
+        try:
+            return ast.unparse(node)
+        except (ValueError, TypeError):
+            return "<unavailable>"
+
+    @staticmethod
+    def _literal_value(node: ast.expr) -> tuple[bool, Any]:
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, int, float, bool, type(None))):
+            return True, node.value
+        return False, None
+
+    def _syntax_fact(self, kind: str, node: ast.AST, **values: Any) -> None:
+        if not self.capture_syntax:
+            return
+        self._append(self.syntax_facts, {
+            "kind": kind,
+            "expression": self._expression(node),
+            "scope": ".".join(self.scope),
+            **values,
+            **self._location(node),
+        })
+
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._visit_declaration(node, "class")
+        # _visit_declaration traverses class children, so record bases before traversal.
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_declaration(node, "function")
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._visit_declaration(node, "asyncFunction")
+
+    def visit_Call(self, node: ast.Call) -> None:
+        literal_arguments: list[Any] = []
+        arguments_complete = True
+        for argument in node.args:
+            is_literal, value = self._literal_value(argument)
+            if is_literal and len(literal_arguments) < 16:
+                literal_arguments.append(value)
+            else:
+                arguments_complete = False
+        self._syntax_fact(
+            "call",
+            node,
+            callee=self._expression(node.func),
+            literalArguments=literal_arguments,
+            argumentsComplete=arguments_complete and len(node.args) <= 16,
+        )
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        self._syntax_fact(
+            "attribute",
+            node,
+            receiver=self._expression(node.value),
+            member=node.attr,
+        )
+        self.generic_visit(node)
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
@@ -241,12 +304,14 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
                 },
                 "nodeCount": 0, "scopeCount": 0, "tokenCount": 0,
             }
-            if protocol_version == 2:
+            if protocol_version >= 2:
                 result.update({
                     "declarations": [], "imports": [],
                     "factsComplete": False, "omittedFactCount": 0,
                     "exports": None, "exportsComplete": False,
                 })
+            if protocol_version >= 3:
+                result["syntaxFacts"] = []
             results.append(result)
             continue
 
@@ -257,8 +322,8 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
             "tokenCount": len(tokens),
             "moduleName": table.get_name(),
         }
-        if protocol_version == 2:
-            collector = FactCollector(min(MAX_FACTS_PER_FILE, remaining_facts))
+        if protocol_version >= 2:
+            collector = FactCollector(min(MAX_FACTS_PER_FILE, remaining_facts), protocol_version >= 3)
             collector.visit(tree)
             remaining_facts -= collector.fact_count
             result.update({
@@ -269,6 +334,8 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
                 "exports": collector.explicit_exports,
                 "exportsComplete": collector.exports_complete,
             })
+        if protocol_version >= 3:
+            result["syntaxFacts"] = collector.syntax_facts
         results.append(result)
 
     response = {
@@ -278,7 +345,7 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
         "incompleteFileCount": sum(item["status"] != "parsed" for item in results),
         "sourceBytes": total_bytes,
     }
-    if protocol_version == 2:
+    if protocol_version >= 2:
         response["factLimitExceeded"] = any(
             item.get("omittedFactCount", 0) > 0 for item in results
         )
@@ -295,8 +362,10 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     operation = request.get("operation")
     if operation == "handshake":
         capabilities = ["ast", "symtable", "tokenize"]
-        if protocol_version == 2:
+        if protocol_version >= 2:
             capabilities.extend(["declarations", "imports", "sourceLocations", "boundedFacts", "literalExports"])
+        if protocol_version >= 3:
+            capabilities.extend(["decorators", "calls", "attributes", "classBases", "literalArguments"])
         result = {
             "protocolVersion": protocol_version, "engineId": ENGINE_ID,
             "maxRequestBytes": MAX_REQUEST_BYTES, "maxResponseBytes": MAX_RESPONSE_BYTES,

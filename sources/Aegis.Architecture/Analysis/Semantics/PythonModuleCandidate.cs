@@ -24,5 +24,7 @@ internal sealed record PythonModuleCandidate
         string SourceRootPath,
         string Path,
         string Ownership,
-        string Origin);
+        string Origin,
+        string? SourceFilePath,
+        bool IsPackageInitializer);
 }

@@ -37,6 +37,29 @@ internal sealed class PythonModuleIndex
             : Array.Empty<PythonModuleCandidate>();
     }
 
+    public IReadOnlyList<string> FindModuleNamesForSourceFile(string sourceFilePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceFilePath);
+        string normalizedPath;
+        try
+        {
+            normalizedPath = Path.GetFullPath(sourceFilePath);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or NotSupportedException)
+        {
+            return Array.Empty<string>();
+        }
+
+        return _entries
+            .Where(entry => entry.Value.Any(candidate => candidate.Locations.Any(location =>
+                location.SourceFilePath is not null
+                && PathComparer.Equals(location.SourceFilePath, normalizedPath))))
+            .Select(entry => entry.Key)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     public static PythonModuleIndex Create(
         IEnumerable<PythonModuleScope> scopes,
         bool includeTestCode = false,
@@ -168,7 +191,9 @@ internal sealed class PythonModuleIndex
                     root.FullPath,
                     isInitializer ? Path.GetDirectoryName(sourcePath)! : sourcePath,
                     source.Ownership,
-                    root.Origin);
+                    root.Origin,
+                    sourcePath,
+                    isInitializer);
 
                 var kind = isInitializer
                     ? PythonModuleCandidate.CandidateKind.RegularPackage
@@ -202,7 +227,9 @@ internal sealed class PythonModuleIndex
                         root.FullPath,
                         namespaceDirectory,
                         source.Ownership,
-                        root.Origin));
+                        root.Origin,
+                        null,
+                        false));
                 }
             }
 

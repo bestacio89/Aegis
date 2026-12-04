@@ -17,6 +17,7 @@ MAX_SOURCE_FILES = 10_000
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
 MAX_FACTS_PER_FILE = 10_000
 MAX_FACTS_PER_REQUEST = 50_000
+MAX_EXPORT_NAMES_PER_FILE = 10_000
 ENGINE_ID = "cpython-ast-symtable-tokenize"
 
 
@@ -35,6 +36,9 @@ class FactCollector(ast.NodeVisitor):
         self.imports: list[dict[str, Any]] = []
         self.scope: list[str] = []
         self.omitted_fact_count = 0
+        self.explicit_exports: list[str] | None = None
+        self.exports_complete = True
+        self._exports_assignment_seen = False
 
     @property
     def fact_count(self) -> int:
@@ -89,6 +93,54 @@ class FactCollector(ast.NodeVisitor):
                 "alias": alias.asname, "level": node.level, "scope": ".".join(self.scope),
                 **self._location(node),
             })
+
+    @staticmethod
+    def _literal_export_names(value: ast.expr) -> list[str] | None:
+        if not isinstance(value, (ast.List, ast.Tuple)):
+            return None
+        names: list[str] = []
+        for element in value.elts:
+            if not isinstance(element, ast.Constant) or not isinstance(element.value, str):
+                return None
+            names.append(element.value)
+        if len(names) > MAX_EXPORT_NAMES_PER_FILE:
+            return None
+        return names
+
+    def _record_exports_assignment(self, value: ast.expr) -> None:
+        if self.scope:
+            return
+        if self._exports_assignment_seen:
+            self.explicit_exports = None
+            self.exports_complete = False
+            return
+        self._exports_assignment_seen = True
+        names = self._literal_export_names(value)
+        if names is None:
+            self.explicit_exports = None
+            self.exports_complete = False
+        else:
+            self.explicit_exports = names
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        if any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
+            self._record_exports_assignment(node.value)
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+            if node.value is None:
+                self._record_exports_assignment(ast.Constant(value=None))
+            else:
+                self._record_exports_assignment(node.value)
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if isinstance(node.target, ast.Name) and node.target.id == "__all__" and not self.scope:
+            self._exports_assignment_seen = True
+            self.explicit_exports = None
+            self.exports_complete = False
+        self.generic_visit(node)
 
 
 def count_scopes(table: symtable.SymbolTable) -> int:
@@ -150,6 +202,7 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
                 result.update({
                     "declarations": [], "imports": [],
                     "factsComplete": False, "omittedFactCount": 0,
+                    "exports": None, "exportsComplete": False,
                 })
             results.append(result)
             continue
@@ -170,6 +223,8 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
                 "imports": collector.imports,
                 "factsComplete": collector.omitted_fact_count == 0,
                 "omittedFactCount": collector.omitted_fact_count,
+                "exports": collector.explicit_exports,
+                "exportsComplete": collector.exports_complete,
             })
         results.append(result)
 
@@ -198,7 +253,7 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     if operation == "handshake":
         capabilities = ["ast", "symtable", "tokenize"]
         if protocol_version == 2:
-            capabilities.extend(["declarations", "imports", "sourceLocations", "boundedFacts"])
+            capabilities.extend(["declarations", "imports", "sourceLocations", "boundedFacts", "literalExports"])
         result = {
             "protocolVersion": protocol_version, "engineId": ENGINE_ID,
             "maxRequestBytes": MAX_REQUEST_BYTES, "maxResponseBytes": MAX_RESPONSE_BYTES,

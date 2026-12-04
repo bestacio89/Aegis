@@ -51,6 +51,7 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertEqual(2, response["protocolVersion"])
         self.assertIn("declarations", response["result"]["capabilities"])
         self.assertIn("imports", response["result"]["capabilities"])
+        self.assertIn("literalExports", response["result"]["capabilities"])
         self.assertIn("boundedFacts", response["result"]["capabilities"])
 
     def test_v2_extracts_nested_declarations_and_source_locations(self) -> None:
@@ -97,12 +98,28 @@ class WorkerProtocolTests(unittest.TestCase):
         imports = invoke(analyze_request("from package import *\n"))["result"]["files"][0]["imports"]
         self.assertEqual("*", imports[0]["name"])
 
+    def test_v2_extracts_literal_module_exports_without_evaluating_source(self) -> None:
+        source = '__all__ = ["Invoice", "Customer"]\n'
+        result = invoke(analyze_request(source))["result"]["files"][0]
+        self.assertEqual(["Invoice", "Customer"], result["exports"])
+        self.assertTrue(result["exportsComplete"])
+
+    def test_v2_marks_dynamic_or_repeated_all_assignments_incomplete(self) -> None:
+        dynamic = invoke(analyze_request('__all__ = build_exports()\n'))["result"]["files"][0]
+        repeated = invoke(analyze_request('__all__ = ["A"]\n__all__ = ["B"]\n'))["result"]["files"][0]
+        augmented = invoke(analyze_request('__all__ = ["A"]\n__all__ += ["B"]\n'))["result"]["files"][0]
+        self.assertIsNone(dynamic["exports"])
+        self.assertFalse(dynamic["exportsComplete"])
+        self.assertFalse(repeated["exportsComplete"])
+        self.assertFalse(augmented["exportsComplete"])
+
     def test_v2_syntax_errors_are_incomplete_without_fabricated_facts(self) -> None:
         file_result = invoke(analyze_request("def broken(:\n"))["result"]["files"][0]
         self.assertEqual("incomplete", file_result["status"])
         self.assertFalse(file_result["factsComplete"])
         self.assertEqual([], file_result["declarations"])
         self.assertEqual([], file_result["imports"])
+        self.assertFalse(file_result["exportsComplete"])
 
     def test_v2_fact_limit_is_explicit_and_bounded(self) -> None:
         source = "".join(f"def function_{index}():\n    return {index}\n" for index in range(10_005))

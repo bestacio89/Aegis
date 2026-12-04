@@ -115,10 +115,10 @@ class WorkerProtocolTests(unittest.TestCase):
 
     def test_v2_marks_conditional_declarations_and_imports_as_non_module_level(self) -> None:
         source = (
-            "if TYPE_CHECKING:\\n"
-            "    from .internal import Thing as PublicThing\\n"
-            "    class ConditionalThing:\\n"
-            "        pass\\n"
+            "if TYPE_CHECKING:\n"
+            "    from .internal import Thing as PublicThing\n"
+            "    class ConditionalThing:\n"
+            "        pass\n"
         )
         file_result = invoke(analyze_request(source))["result"]["files"][0]
         self.assertFalse(file_result["imports"][0]["moduleLevel"])
@@ -126,7 +126,7 @@ class WorkerProtocolTests(unittest.TestCase):
 
     def test_v2_marks_conditional_all_assignment_incomplete(self) -> None:
         result = invoke(analyze_request(
-            'if TYPE_CHECKING:\\n    __all__ = ["Thing"]\\n'
+            'if TYPE_CHECKING:\n    __all__ = ["Thing"]\n'
         ))["result"]["files"][0]
         self.assertIsNone(result["exports"])
         self.assertFalse(result["exportsComplete"])

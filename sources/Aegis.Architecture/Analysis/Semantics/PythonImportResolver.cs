@@ -203,7 +203,13 @@ internal sealed class PythonImportResolver
                 : [];
 
             var childModuleName = $"{moduleName}.{exportName}";
-            var childModules = index.FindCandidates(childModuleName);
+            var parentCandidates = index.FindCandidates(moduleName);
+            var parentCanContainSubmodules = parentCandidates.Count == 1
+                && parentCandidates[0].Kind is PythonModuleCandidate.CandidateKind.RegularPackage
+                    or PythonModuleCandidate.CandidateKind.NamespacePackage;
+            var childModules = parentCanContainSubmodules
+                ? index.FindCandidates(childModuleName)
+                : Array.Empty<PythonModuleCandidate>();
             var reExportFacts = reExports.TryGetValue(moduleName, out var moduleImports)
                 ? moduleImports.Where(item =>
                     string.Equals(item.Alias ?? item.Name, exportName, StringComparison.Ordinal)).ToArray()
@@ -224,7 +230,7 @@ internal sealed class PythonImportResolver
                     localDeclarations);
             }
 
-            if (!factsComplete)
+            if (!index.IsComplete || !factsComplete)
                 return CreateUnavailable(importingFact, sourceModule, childModuleName);
 
             if (localDeclarations.Length == 1)
@@ -262,19 +268,10 @@ internal sealed class PythonImportResolver
                 };
             }
 
-            if (exports.TryGetValue(moduleName, out var exportFact)
-                && exportFact.Names is not null
-                && exportFact.IsComplete
-                && !exportFact.Names.Contains(exportName, StringComparer.Ordinal))
-            {
-                return CreateUnresolved(importingFact, sourceModule, $"{moduleName}.{exportName}", true);
-            }
-
-            return CreateUnresolved(
-                importingFact,
-                sourceModule,
-                $"{moduleName}.{exportName}",
-                index.IsComplete && factsComplete);
+            // The worker does not claim exhaustive module-level variable or dynamic
+            // attribute evidence. A missing named attribute is therefore unavailable,
+            // not a proven missing import. __all__ only constrains wildcard imports.
+            return CreateUnavailable(importingFact, sourceModule, $"{moduleName}.{exportName}");
         }
         finally
         {

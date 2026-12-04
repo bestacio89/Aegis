@@ -198,6 +198,58 @@ public sealed class PythonImportResolverTests
     }
 
     [Fact]
+    public void Resolve_does_not_use_child_modules_when_the_parent_candidate_is_a_module()
+    {
+        using var workspace = new PythonTestWorkspace();
+        var app = workspace.Write("src/app.py");
+        workspace.Write("src/package.py");
+        workspace.Write("src/package/child.py");
+        var index = workspace.CreateIndex();
+
+        var results = _resolver.Resolve(index,
+            [Import(app, PythonImportKind.From, "package", "child")], []);
+
+        results.Should().ContainSingle().Which.EvidenceStatus
+            .Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+    }
+
+    [Fact]
+    public void Resolve_does_not_use_all_to_restrict_explicit_named_imports()
+    {
+        using var workspace = new PythonTestWorkspace();
+        var app = workspace.Write("src/app.py");
+        var module = workspace.Write("src/contracts.py");
+        var index = workspace.CreateIndex();
+
+        var results = _resolver.Resolve(index,
+            [Import(app, PythonImportKind.From, "contracts", "InternalType")],
+            [Declaration(module, "InternalType")],
+            [new PythonModuleExportFact
+            {
+                SourceFilePath = module,
+                Names = ["PublicType"],
+                IsComplete = true
+            }]);
+
+        results.Should().ContainSingle().Which.Status.Should().Be(SemanticResolutionStatus.Resolved);
+    }
+
+    [Fact]
+    public void Resolve_keeps_missing_named_attributes_unavailable_without_exhaustive_binding_facts()
+    {
+        using var workspace = new PythonTestWorkspace();
+        var app = workspace.Write("src/app.py");
+        workspace.Write("src/contracts.py");
+        var index = workspace.CreateIndex();
+
+        var results = _resolver.Resolve(index,
+            [Import(app, PythonImportKind.From, "contracts", "MissingName")], []);
+
+        results.Should().ContainSingle().Which.EvidenceStatus
+            .Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+    }
+
+    [Fact]
     public void Resolve_keeps_circular_imports_as_resolved_graph_edges()
     {
         using var workspace = new PythonTestWorkspace();

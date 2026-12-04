@@ -13,7 +13,7 @@ The framework layer must remain downstream of the Python language provider. The 
 
 1. Extend the isolated CPython worker protocol to version 3 with bounded, framework-neutral syntax facts for decorators, calls, attribute access and class bases.
 2. Preserve protocol-v1 and protocol-v2 response and fact-budget behavior.
-3. Keep CPython AST and JSON protocol records behind the Python worker-client and adapter boundary.
+3. Keep CPython AST and JSON protocol records behind the Python worker-client and adapter boundary; retain raw syntax facts only in a typed, execution-local artifact registry for same-run framework analysis, with no shared report DTO expansion.
 4. Discover direct PyPI declarations statically from module-owned top-level requirements*.txt and PEP 621 dependency arrays in pyproject.toml.
 5. Record dependency declarations through the existing ArchitectureDependencyEvidence contract with PyPI ecosystem, manifest provenance and Declared resolution status.
 6. Preserve Production, Test and Optional:<group> scopes. Test/dev/lint declarations are test-only; non-test optional extras are not promoted to production.
@@ -39,7 +39,22 @@ A package declaration alone does not establish framework usage, installation, ac
 - No general TOML interpreter; only static PEP 621 dependency arrays are read.
 - No dynamic decorator evaluation, computed attribute resolution, runtime router registration or monkey-patching inference.
 - Worker syntax facts are bounded by the existing per-file and aggregate fact budgets and remain syntax observations.
+- Syntax artifacts are registered only after successful semantic mapping, keyed by module path in the current SemanticAnalysisExecutionContext, and cleared when that context is disposed.
+- Manifest parsing is deliberately conservative; it does not claim full TOML or PEP 508 implementation and does not resolve packages.
 
 ## Consequences
 
 The Python provider now supplies the minimum neutral syntax and package-declaration evidence needed for Django, FastAPI, Flask and SQLAlchemy analysis. Each framework analyzer remains a separate PY-4 checkpoint and must consume normalized evidence rather than adding framework-specific logic to the CPython worker.
+
+## Transient evidence lifecycle
+
+```mermaid
+flowchart TD
+    A["CPython worker result"] --> B["Python adapter mapping"]
+    B --> C["Shared SemanticAnalysisRun"]
+    B --> D["Execution-local typed artifact"]
+    D --> E["Downstream framework analyzer"]
+    F["SemanticAnalysisExecutionContext disposal"] --> G["Artifact registry cleared"]
+```
+
+The transient artifact exists only to pass bounded worker facts from the language provider to later analyzers in the same pipeline invocation. It is not serialized, persisted, or exposed as a Python-specific shared contract. A failed mapping does not publish an artifact.

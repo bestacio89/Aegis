@@ -34,15 +34,36 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
 
     public int ExecutionOrder => 250;
 
-    public async Task AnalyzeAsync(
+    public Task AnalyzeAsync(
         ProjectArchitectureContext context,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AnalyzeCoreAsync(context, null, cancellationToken);
+
+    private async Task AnalyzeCoreAsync(
+        ProjectArchitectureContext context,
+        SemanticAnalysisExecutionContext? executionContext,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         var scopes = _discovery.Discover(context, cancellationToken);
+        var analyzedDependencyModules = new HashSet<string>(PathComparer);
         foreach (var scope in scopes)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            var modulePath = Path.GetFullPath(scope.ModulePath);
+            if (analyzedDependencyModules.Add(modulePath))
+            {
+                var module = context.Modules.FirstOrDefault(candidate =>
+                    PathComparer.Equals(Path.GetFullPath(candidate.Path), modulePath))
+                    ?? new ProjectModuleContext
+                    {
+                        Name = scope.ModuleName,
+                        Path = modulePath,
+                        Languages = [Language]
+                    };
+                PythonDependencyManifestAnalyzer.Analyze(context, module);
+            }
             var sourceFiles = scope.ProductionFiles
                 .Concat(scope.TestFiles)
                 .Distinct(PathComparer)
@@ -95,7 +116,9 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 }
             };
 
-            var run = await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
+            var run = executionContext is null
+                ? await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false)
+                : await _coordinator.AnalyzeAsync(request, executionContext, cancellationToken).ConfigureAwait(false);
             context.SemanticAnalysisRuns.Add(run);
             _logger.LogInformation(
                 "Python semantic analysis for module {ModuleName} completed with status {Status}: {SymbolCount} symbols, {RelationshipCount} relationships, {DiagnosticCount} diagnostics.",
@@ -113,7 +136,7 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(executionContext);
-        return AnalyzeAsync(context, cancellationToken);
+        return AnalyzeCoreAsync(context, executionContext, cancellationToken);
     }
 
     private static StringComparer PathComparer =>

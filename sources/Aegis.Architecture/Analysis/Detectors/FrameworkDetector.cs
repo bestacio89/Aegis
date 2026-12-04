@@ -398,11 +398,10 @@ internal static class FrameworkDetector
 
     private static void DetectPythonFramework(ProjectArchitectureContext ctx, List<string> files, HashSet<string> deps)
     {
-        var text = string.Join("\n", files.Select(File.ReadAllText));
-        if (text.Contains("flask")) ctx.Framework = "Flask";
-        else if (text.Contains("django")) ctx.Framework = "Django";
-        else if (text.Contains("fastapi")) ctx.Framework = "FastAPI";
-        else ctx.Framework = "Python Standard";
+        // Framework identity is not inferred from arbitrary source text. Python
+        // framework evidence is produced after module-scoped dependency and
+        // semantic analysis can distinguish declarations from actual constructs.
+        ctx.Framework = "Python Standard";
     }
 
     private static void DetectNodeFramework(

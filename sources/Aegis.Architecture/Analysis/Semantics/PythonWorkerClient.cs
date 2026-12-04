@@ -13,7 +13,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 /// </summary>
 internal sealed class PythonWorkerClient : IPythonWorkerClient, IAsyncDisposable
 {
-    private const int ProtocolVersion = 2;
+    private const int ProtocolVersion = 3;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOptionsMonitor<PythonWorkerOptions> _options;
     private readonly ILogger<PythonWorkerClient> _logger;
@@ -277,6 +277,7 @@ internal sealed class PythonWorkerClient : IPythonWorkerClient, IAsyncDisposable
             var syntaxError = file.TryGetProperty("syntaxError", out var syntax) ? syntax : default;
             var declarations = DeserializeArray<PythonWorkerDeclaration>(file, "declarations");
             var imports = DeserializeArray<PythonWorkerImport>(file, "imports");
+            var syntaxFacts = DeserializeArray<PythonWorkerSyntaxFact>(file, "syntaxFacts");
             files.Add(new PythonWorkerFileResult
             {
                 Path = path,
@@ -299,6 +300,7 @@ internal sealed class PythonWorkerClient : IPythonWorkerClient, IAsyncDisposable
                 OmittedFactCount = file.TryGetProperty("omittedFactCount", out var omitted) ? omitted.GetInt32() : 0,
                 Declarations = declarations,
                 Imports = imports,
+                SyntaxFacts = syntaxFacts,
                 Exports = file.TryGetProperty("exports", out var exports) && exports.ValueKind == JsonValueKind.Array
                     ? exports.EnumerateArray().Select(item => item.GetString() ?? string.Empty).ToArray()
                     : null,

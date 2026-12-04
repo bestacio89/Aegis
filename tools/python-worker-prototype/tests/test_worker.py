@@ -54,6 +54,73 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertIn("literalExports", response["result"]["capabilities"])
         self.assertIn("boundedFacts", response["result"]["capabilities"])
 
+    def test_v2_does_not_emit_or_charge_framework_syntax_facts(self) -> None:
+        source = "@router.get('/items')\nclass ItemView(BaseView):\n    pass\n"
+        file_result = invoke(analyze_request(source, 2))["result"]["files"][0]
+        self.assertNotIn("syntaxFacts", file_result)
+        self.assertTrue(file_result["factsComplete"])
+
+    def test_v3_extracts_decorators_calls_attributes_and_class_bases(self) -> None:
+        source = (
+            "from fastapi import APIRouter\n"
+            "router = APIRouter()\n"
+            "@router.get('/items')\n"
+            "class ItemView(BaseView):\n"
+            "    def list_items(self):\n"
+            "        return service.fetch(limit=10, dynamic=runtime_limit)\n"
+        )
+        response = invoke(analyze_request(source, 3))
+        self.assertEqual("ok", response["status"])
+        file_result = response["result"]["files"][0]
+        facts = file_result["syntaxFacts"]
+        kinds = [fact["kind"] for fact in facts]
+        self.assertIn("decorator", kinds)
+        self.assertIn("call", kinds)
+        self.assertIn("attribute", kinds)
+        self.assertIn("classBase", kinds)
+        decorator = next(fact for fact in facts if fact["kind"] == "decorator")
+        self.assertEqual("router.get('/items')", decorator["expression"])
+        self.assertEqual(3, decorator["line"])
+        call = next(fact for fact in facts if fact["kind"] == "call"
+                    and fact.get("callee") == "service.fetch")
+        self.assertEqual([10], call["literalArguments"])
+        self.assertFalse(call["argumentsComplete"])
+        attribute = next(fact for fact in facts if fact["kind"] == "attribute"
+                         and fact.get("member") == "get")
+        self.assertEqual("router", attribute["receiver"])
+        decorator_call = next(fact for fact in facts
+                              if fact["kind"] == "call"
+                              and fact.get("callee") == "router.get")
+        self.assertEqual("", decorator_call["scope"])
+        self.assertEqual("ItemView.list_items", call["scope"])
+        class_base = next(fact for fact in facts if fact["kind"] == "classBase")
+        self.assertEqual("BaseView", class_base["expression"])
+        self.assertTrue(file_result["factsComplete"])
+
+    def test_v3_handshake_advertises_framework_neutral_syntax_facts(self) -> None:
+        response = invoke({"protocolVersion": 3, "requestId": "handshake-v3", "operation": "handshake"})
+        capabilities = response["result"]["capabilities"]
+        self.assertIn("decorators", capabilities)
+        self.assertIn("calls", capabilities)
+        self.assertIn("attributes", capabilities)
+        self.assertIn("classBases", capabilities)
+        self.assertIn("literalArguments", capabilities)
+
+    def test_v3_marks_syntax_facts_inside_control_flow_blocks(self) -> None:
+        source = (
+            "@router.get('/always')\n"
+            "def always():\n    pass\n"
+            "if ENABLE_ROUTES:\n"
+            "    @router.get('/conditional')\n"
+            "    def conditional():\n        pass\n"
+        )
+        facts = invoke(analyze_request(source, 3))["result"]["files"][0]["syntaxFacts"]
+        unconditional = next(fact for fact in facts
+                              if fact["kind"] == "decorator" and "/always" in fact["expression"])
+        conditional = next(fact for fact in facts
+                            if fact["kind"] == "decorator" and "/conditional" in fact["expression"])
+        self.assertFalse(unconditional["isConditional"])
+        self.assertTrue(conditional["isConditional"])
     def test_v2_extracts_nested_declarations_and_source_locations(self) -> None:
         source = (
             "class Billing:\n"

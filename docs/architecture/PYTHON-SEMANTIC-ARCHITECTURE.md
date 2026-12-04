@@ -1,10 +1,10 @@
 # Python Semantic Architecture — PY-3
 
-**Status:** PY-3-A and PY-3-B are merged; PY-3-C is implemented in [PR #75](https://github.com/bestacio89/Aegis/pull/75), pending final repository-wide CI validation.
+**Status:** PY-3-A, PY-3-B and PY-3-C are merged. PY-4-A is implemented in [PR #76](https://github.com/bestacio89/Aegis/pull/76), pending final CI validation.
 **Decision record:** [PY-ADR-001](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md)
 **Foundation proof:** [PR #72 — CPython worker lifecycle](https://github.com/bestacio89/Aegis/pull/72)
 
-This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. The initial declaration/import adapter is implemented in PR #75; PY-3 is not considered complete until the PR is validated and merged, and framework/call/type parity remains future work.
+This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. PY-3 declaration/import analysis is merged. PY-4-A adds framework-neutral syntax and declared package evidence; framework-specific interpretation remains in the subsequent PY-4 checkpoints.
 
 ## 1. End-to-end architecture
 
@@ -156,7 +156,7 @@ Never convert incomplete discovery into a negative finding. Never treat a declar
 
 ## 7. Framework and pattern boundaries
 
-The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. They enrich normalized semantic facts; they do not replace the language provider.
+The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. PY-4-A supplies bounded syntax observations and module-owned package declarations. Framework-specific analyzers enrich normalized evidence; they do not replace the language provider.
 
 Mediator and Repository remain framework-neutral core patterns delivered in PY-5. Frameworks may strengthen evidence but are not prerequisites for identifying custom implementations.
 
@@ -233,3 +233,50 @@ These are explicit host/worker count, byte and time limits. PY-3-C does **not** 
 ### Validation
 
 The dedicated Python semantic workflow runs both the worker lifecycle harness and the real production client integration test on Windows/Linux with CPython 3.13/3.14. Adapter tests cover production/test resolution, unknown ownership, stable IDs under line shifts, worker configuration/path containment and DI registration. Existing WPF, non-WPF and architecture performance workflows remain required on the exact final PR head.
+
+## 10. PY-4-A framework evidence foundation
+
+**Implementation:** [PR #76](https://github.com/bestacio89/Aegis/pull/76)
+
+### Framework-neutral syntax extraction
+
+Protocol v3 adds bounded syntax observations for decorator applications, call expressions, attribute access and class base expressions. Facts retain source locations, lexical scope, bounded literal argument values and whether they occur inside a control-flow or context-managed block. Branch conditions are not evaluated.
+
+The worker still performs syntax extraction only. It does not resolve framework identities, evaluate decorators, import target modules or infer runtime registration. Protocol-v1 and protocol-v2 response shapes and fact-budget behavior remain compatible.
+
+### Dependency declarations
+
+The host statically reads module-owned top-level requirements files matching requirements*.txt and PEP 621 dependency arrays in pyproject.toml. It records direct PyPI package declarations through the existing ArchitectureDependencyEvidence contract.
+
+- Production, test and optional-extra scopes remain distinct.
+- Test/dev/lint declarations are test-only; other optional groups remain optional.
+- Declared constraints and manifest provenance are retained.
+- No package resolution, installation, requirements include traversal or environment-marker evaluation occurs.
+- Dependency declarations do not establish framework usage or activation.
+
+### Transient syntax evidence lifecycle
+
+```mermaid
+flowchart TD
+    W["Isolated CPython worker"] --> R["PythonWorkerAnalysisResult"]
+    R --> A["Python semantic adapter"]
+    A --> M["SemanticAnalysisRun"]
+    A --> X["Python syntax artifact in execution context"]
+    X --> F["Later Python framework analyzer"]
+    E["Pipeline execution disposal"] --> C["Clear transient artifacts"]
+```
+
+The adapter registers the worker result only after successful semantic mapping. The artifact is keyed by normalized module path, is available only within the current SemanticAnalysisExecutionContext, and is cleared when that context is disposed. Raw Python worker records are not added to shared report DTOs or persisted report output.
+
+### Dependency evidence parser limitations
+
+The manifest reader is intentionally conservative and bounded. It recognizes the supported direct requirement forms and PEP 621 arrays; it does not implement a general TOML parser or full package resolver. Unsupported or dynamic declarations are not promoted into resolved dependency evidence. Inline TOML comments are excluded outside quoted strings, and optional-group classification uses complete delimiter-separated tokens.
+
+### PY-4-A acceptance
+
+- Protocol-v3 syntax facts are bounded by the existing per-file and aggregate fact budgets.
+- Protocol-v1/v2 compatibility remains covered.
+- Syntax facts survive the adapter boundary only as execution-local artifacts.
+- Dependency declarations retain module ownership, scope, version constraints and provenance.
+- Framework keyword scans no longer infer Python framework identity from arbitrary source text.
+- No target project code, package manager, setup hook or application startup is executed.

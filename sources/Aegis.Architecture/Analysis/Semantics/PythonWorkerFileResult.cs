@@ -16,6 +16,7 @@ internal sealed record PythonWorkerFileResult
     public int OmittedFactCount { get; init; }
     public IReadOnlyList<PythonWorkerDeclaration> Declarations { get; init; } = [];
     public IReadOnlyList<PythonWorkerImport> Imports { get; init; } = [];
+    public IReadOnlyList<PythonWorkerSyntaxFact> SyntaxFacts { get; init; } = [];
     public IReadOnlyList<string>? Exports { get; init; }
     public bool ExportsComplete { get; init; }
 }

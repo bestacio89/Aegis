@@ -2,6 +2,7 @@ using Aegis.Architecture.Analysis.Semantics;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Aegis.Architecture.Tests;
@@ -106,6 +107,85 @@ public sealed class PythonSemanticAnalysisAdapterTests
             symbol.Name == "Fixture" && symbol.IsTestCode);
         run.Symbols.Should().Contain(symbol =>
             symbol.Name == "Service" && !symbol.IsTestCode);
+    }
+
+    [Fact]
+    public async Task Retains_protocol_v3_syntax_facts_in_the_current_execution_context()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var sourceFile = Path.GetFullPath(workspace.WriteFile(
+            "app.py",
+            "@app.get('/items')\nclass ItemView(BaseView):\n    pass\n"));
+        var scope = new PythonModuleScope
+        {
+            ModuleName = "sample",
+            ModulePath = workspace.Root,
+            SourceFiles = [sourceFile],
+            ProductionFiles = [sourceFile],
+            TestFiles = [],
+            GeneratedFiles = [],
+            UnclassifiedFiles = [],
+            SourceRoots =
+            [
+                new PythonSourceRootScope
+                {
+                    Path = workspace.Root,
+                    Ownership = "Production",
+                    Origin = "Explicit"
+                }
+            ],
+            IsComplete = true
+        };
+        var workerFile = File(sourceFile, "@app.get('/items')\nclass ItemView(BaseView):\n    pass\n") with
+        {
+            SyntaxFacts =
+            [
+                new PythonWorkerSyntaxFact
+                {
+                    Kind = "decorator",
+                    Expression = "app.get('/items')",
+                    Scope = string.Empty,
+                    Line = 1,
+                    Column = 1
+                },
+                new PythonWorkerSyntaxFact
+                {
+                    Kind = "classBase",
+                    Expression = "BaseView",
+                    Scope = string.Empty,
+                    Line = 2,
+                    Column = 14
+                }
+            ]
+        };
+        var adapter = new PythonSemanticAnalysisAdapter(new FakePythonWorkerClient([workerFile]));
+        var request = new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [sourceFile],
+            SourceRoots = [workspace.Root],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["python.moduleScopes"] = System.Text.Json.JsonSerializer.Serialize(new[] { scope })
+            }
+        };
+
+        await using var executionContext = new SemanticAnalysisExecutionContext(
+            NullLogger<SemanticAnalysisExecutionContext>.Instance);
+        var run = await adapter.AnalyzeAsync(request, executionContext);
+
+        run.Status.Should().Be(SemanticAnalysisStatus.Completed);
+        run.Capabilities.Should().Contain("syntax-facts");
+        executionContext.TryGetArtifact<PythonWorkerAnalysisResult>(
+            PythonSemanticAnalysisAdapter.GetSyntaxEvidenceArtifactKey(workspace.Root),
+            out var syntaxEvidence).Should().BeTrue();
+        syntaxEvidence.Should().NotBeNull();
+        syntaxEvidence!.Files.Should().ContainSingle().Which.SyntaxFacts.Should().HaveCount(2);
+        syntaxEvidence.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "decorator" && fact.Expression == "app.get('/items')");
     }
 
     [Fact]

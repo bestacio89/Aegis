@@ -10,6 +10,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 public sealed class SemanticAnalysisExecutionContext : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, byte> _artifactRoots = new(PathComparer);
+    private readonly ConcurrentDictionary<string, object> _executionArtifacts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> _productionOutputs = new(PathComparer);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> _testOutputs = new(PathComparer);
     private readonly ILogger _logger;
@@ -19,6 +20,35 @@ public sealed class SemanticAnalysisExecutionContext : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
+    }
+
+    /// <summary>Registers a typed, execution-local artifact for a later analyzer in the same pipeline run.</summary>
+    internal void RegisterArtifact<TArtifact>(string key, TArtifact artifact)
+        where TArtifact : class
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(artifact);
+
+        if (!_executionArtifacts.TryAdd(key, artifact))
+            throw new InvalidOperationException($"An execution artifact is already registered for key '{key}'.");
+    }
+
+    /// <summary>Retrieves a typed artifact produced earlier in the same pipeline run.</summary>
+    internal bool TryGetArtifact<TArtifact>(string key, out TArtifact? artifact)
+        where TArtifact : class
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        if (_executionArtifacts.TryGetValue(key, out var value) && value is TArtifact typedArtifact)
+        {
+            artifact = typedArtifact;
+            return true;
+        }
+
+        artifact = null;
+        return false;
     }
 
     /// <summary>Creates and tracks a unique host-owned temporary artifact root.</summary>
@@ -203,6 +233,7 @@ public sealed class SemanticAnalysisExecutionContext : IAsyncDisposable
         }
 
         _artifactRoots.Clear();
+        _executionArtifacts.Clear();
         _productionOutputs.Clear();
         _testOutputs.Clear();
         return ValueTask.CompletedTask;

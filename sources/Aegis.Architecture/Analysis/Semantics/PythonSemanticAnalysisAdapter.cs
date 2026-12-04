@@ -11,12 +11,13 @@ namespace Aegis.Architecture.Analysis.Semantics;
 /// Converts isolated CPython syntax facts into Aegis semantic evidence. All
 /// Python protocol, AST and module-resolution details remain inside this adapter.
 /// </summary>
-internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisAdapter
+internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecutionAdapter
 {
     private const string ScopeOption = "python.moduleScopes";
+    private const string SyntaxEvidenceArtifactPrefix = "python.syntax-facts|";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlyCollection<string> Capabilities =
-        Array.AsReadOnly(new[] { "symbols", "relationships", "declarations", "imports" });
+        Array.AsReadOnly(new[] { "symbols", "relationships", "declarations", "imports", "syntax-facts" });
 
     private readonly IPythonWorkerClient _workerClient;
     private readonly PythonImportResolver _importResolver = new();
@@ -42,9 +43,27 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             && request.ProviderOptions.ContainsKey(ScopeOption);
     }
 
-    public async ValueTask<SemanticAnalysisRun> AnalyzeAsync(
+    public ValueTask<SemanticAnalysisRun> AnalyzeAsync(
         SemanticAnalysisRequest request,
+        CancellationToken cancellationToken = default) =>
+        AnalyzeCoreAsync(request, null, cancellationToken);
+
+    public ValueTask<SemanticAnalysisRun> AnalyzeAsync(
+        SemanticAnalysisRequest request,
+        SemanticAnalysisExecutionContext executionContext,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(executionContext);
+        return AnalyzeCoreAsync(request, executionContext, cancellationToken);
+    }
+
+    internal static string GetSyntaxEvidenceArtifactKey(string projectPath) =>
+        SyntaxEvidenceArtifactPrefix + Path.GetFullPath(projectPath);
+
+    private async ValueTask<SemanticAnalysisRun> AnalyzeCoreAsync(
+        SemanticAnalysisRequest request,
+        SemanticAnalysisExecutionContext? executionContext,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!CanAnalyze(request))
@@ -66,7 +85,12 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             var workerResult = await _workerClient.AnalyzeAsync(
                 request.SourceFiles, request.ProjectPath, cancellationToken).ConfigureAwait(false);
 
-            return MapResult(request, scopes, workerResult, startedAt);
+            var run = MapResult(request, scopes, workerResult, startedAt);
+            executionContext?.RegisterArtifact(
+                GetSyntaxEvidenceArtifactKey(request.ProjectPath),
+                workerResult);
+
+            return run;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

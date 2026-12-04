@@ -139,6 +139,49 @@ public sealed class PythonDependencyManifestAnalyzerTests
             diagnostic.Code == "PythonDependencyManifestUnreadable" && diagnostic.AffectsCoverage);
     }
 
+    [Fact]
+    public void Bounds_manifest_count_and_reports_uninspected_remainder()
+    {
+        using var workspace = new TemporaryWorkspace();
+        for (var index = 0; index < 40; index++)
+            workspace.WriteFile($"requirements-{index}.txt", $"package-{index}==1.0\n");
+
+        var module = new ProjectModuleContext { Name = "sample", Path = workspace.Root };
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "sample",
+            RootPath = workspace.Root,
+            Language = "Python",
+            Modules = [module]
+        };
+
+        PythonDependencyManifestAnalyzer.Analyze(context, module);
+
+        context.DependencyEvidence.Should().HaveCount(32);
+        context.DiscoveryDiagnostics.Should().ContainSingle(diagnostic =>
+            diagnostic.Code == "PythonDependencyManifestLimitExceeded" && diagnostic.AffectsCoverage);
+    }
+
+    [Fact]
+    public void Rejects_oversized_manifest_with_coverage_diagnostic()
+    {
+        using var workspace = new TemporaryWorkspace();
+        workspace.WriteFile("requirements.txt", new string('x', 256 * 1024 + 1));
+        var module = new ProjectModuleContext { Name = "sample", Path = workspace.Root };
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "sample",
+            RootPath = workspace.Root,
+            Language = "Python",
+            Modules = [module]
+        };
+
+        PythonDependencyManifestAnalyzer.Analyze(context, module);
+
+        context.DependencyEvidence.Should().BeEmpty();
+        context.DiscoveryDiagnostics.Should().ContainSingle(diagnostic =>
+            diagnostic.Code == "PythonDependencyManifestUnreadable" && diagnostic.AffectsCoverage);
+    }
     private sealed class TemporaryWorkspace : IDisposable
     {
         private readonly List<string> _externalFiles = [];

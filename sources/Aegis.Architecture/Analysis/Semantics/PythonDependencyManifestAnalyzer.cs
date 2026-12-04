@@ -12,7 +12,8 @@ namespace Aegis.Architecture.Analysis.Semantics;
 /// </summary>
 internal static partial class PythonDependencyManifestAnalyzer
 {
-    private const int MaximumManifestBytes = 2 * 1024 * 1024;
+    private const int MaximumManifestCount = 32;
+    private const int MaximumManifestBytes = 256 * 1024;
     private const int MaximumManifestLines = 20_000;
 
     [GeneratedRegex(@"^\s*(?<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*(?<version>(?:(?:===|==|~=|!=|<=|>=|<|>)\s*[^;,\s]+(?:\s*,\s*(?:===|==|~=|!=|<=|>=|<|>)\s*[^;,\s]+)*))?(?:\s*;[^\r\n]*)?\s*(?:#.*)?$", RegexOptions.CultureInvariant)]
@@ -54,14 +55,35 @@ internal static partial class PythonDependencyManifestAnalyzer
     private static IReadOnlyList<string> EnumerateManifests(ProjectArchitectureContext context, ProjectModuleContext module, string moduleRoot)
     {
         var candidates = new HashSet<string>(PathComparer);
+        var manifestLimitExceeded = false;
+
+        void AddCandidate(string candidate)
+        {
+            var fullPath = Path.GetFullPath(candidate);
+            if (candidates.Contains(fullPath))
+                return;
+
+            if (candidates.Count >= MaximumManifestCount)
+            {
+                manifestLimitExceeded = true;
+                return;
+            }
+
+            candidates.Add(fullPath);
+        }
+
         var pyProject = Path.Combine(moduleRoot, "pyproject.toml");
         if (File.Exists(pyProject))
-            candidates.Add(Path.GetFullPath(pyProject));
+            AddCandidate(pyProject);
 
         try
         {
             foreach (var path in Directory.EnumerateFiles(moduleRoot, "requirements*.txt", SearchOption.TopDirectoryOnly))
-                candidates.Add(Path.GetFullPath(path));
+            {
+                AddCandidate(path);
+                if (manifestLimitExceeded)
+                    break;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -80,6 +102,8 @@ internal static partial class PythonDependencyManifestAnalyzer
 
         foreach (var path in module.ProjectFiles.Append(module.ProjectFile ?? string.Empty))
         {
+            if (manifestLimitExceeded)
+                break;
             if (string.IsNullOrWhiteSpace(path))
                 continue;
             var fullPath = Path.GetFullPath(path);
@@ -89,8 +113,22 @@ internal static partial class PythonDependencyManifestAnalyzer
                     && Path.GetExtension(fullPath).Equals(".txt", StringComparison.OrdinalIgnoreCase))
                 && File.Exists(fullPath))
             {
-                candidates.Add(fullPath);
+                AddCandidate(fullPath);
             }
+        }
+
+        if (manifestLimitExceeded)
+        {
+            context.DiscoveryDiagnostics.Add(new AnalysisDiagnostic
+            {
+                Code = "PythonDependencyManifestLimitExceeded",
+                Component = nameof(PythonDependencyManifestAnalyzer),
+                Source = "build-model",
+                Language = "Python",
+                Message = $"Python dependency manifest discovery exceeded the limit of {MaximumManifestCount} files. Remaining manifests were not inspected.",
+                Target = moduleRoot,
+                AffectsCoverage = true
+            });
         }
 
         return candidates.OrderBy(path => path, PathComparer).ToArray();
@@ -102,11 +140,29 @@ internal static partial class PythonDependencyManifestAnalyzer
         try
         {
             var attributes = File.GetAttributes(path);
-            var info = new FileInfo(path);
-            if ((attributes & FileAttributes.ReparsePoint) != 0 || info.Length > MaximumManifestBytes)
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
                 return false;
 
-            var content = File.ReadAllText(path, Encoding.UTF8);
+            using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192,
+                FileOptions.SequentialScan);
+            if (stream.Length > MaximumManifestBytes)
+                return false;
+
+            using var buffer = new MemoryStream(
+                (int)Math.Min(stream.Length, MaximumManifestBytes));
+            var chunk = new byte[8192];
+            while (true)
+            {
+                var read = stream.Read(chunk, 0, chunk.Length);
+                if (read == 0)
+                    break;
+                if (buffer.Length + read > MaximumManifestBytes)
+                    return false;
+                buffer.Write(chunk, 0, read);
+            }
+
+            var content = new UTF8Encoding(false, true).GetString(buffer.ToArray());
             lines = content.Split('\n');
             return lines.Length <= MaximumManifestLines;
         }

@@ -13,7 +13,7 @@ public sealed class PythonDependencyManifestAnalyzerTests
     {
         using var workspace = new TemporaryWorkspace();
         workspace.WriteFile("requirements.txt", """
-            fastapi>=0.110
+            fastapi>=0.110,<1.0; python_version >= '3.10'
             SQLAlchemy~=2.0
             # pytest is intentionally only a comment
             -r requirements-extra.txt
@@ -24,7 +24,8 @@ public sealed class PythonDependencyManifestAnalyzerTests
             """);
         workspace.WriteFile("pyproject.toml", """
             [project]
-            dependencies = ["httpx>=0.27", "pydantic~=2.0"]
+            dependencies = ["httpx>=0.27", # "commented-ghost>=9"
+                "pydantic~=2.0"]
 
             [project.optional-dependencies]
             test = [
@@ -32,6 +33,7 @@ public sealed class PythonDependencyManifestAnalyzerTests
                 "pytest-asyncio>=0.23",
             ]
             docs = ["mkdocs>=1.5"]
+            contest = ["contestlib>=1.0"]
             """);
 
         var module = new ProjectModuleContext
@@ -50,9 +52,9 @@ public sealed class PythonDependencyManifestAnalyzerTests
 
         PythonDependencyManifestAnalyzer.Analyze(context, module);
 
-        context.DependencyEvidence.Should().HaveCount(9);
+        context.DependencyEvidence.Should().HaveCount(10);
         context.DependencyEvidence.Should().ContainSingle(item =>
-            item.Name == "fastapi" && item.DeclaredVersion == ">=0.110"
+            item.Name == "fastapi" && item.DeclaredVersion == ">=0.110,<1.0"
             && item.Scope == "Production" && !item.IsTestOnly);
         context.DependencyEvidence.Should().ContainSingle(item =>
             item.Name == "sqlalchemy" && item.DeclaredVersion == "~=2.0");
@@ -70,6 +72,9 @@ public sealed class PythonDependencyManifestAnalyzerTests
             item.Name == "pytest-asyncio" && item.Scope == "Test");
         context.DependencyEvidence.Should().ContainSingle(item =>
             item.Name == "mkdocs" && item.Scope == "Optional:docs" && !item.IsTestOnly);
+        context.DependencyEvidence.Should().ContainSingle(item =>
+            item.Name == "contestlib" && item.Scope == "Optional:contest" && !item.IsTestOnly);
+        context.DependencyEvidence.Should().NotContain(item => item.Name == "commented-ghost");
         context.DependencyEvidence.Should().OnlyContain(item =>
             item.Ecosystem == "PyPI"
             && item.Kind == DependencyEvidenceKind.Package

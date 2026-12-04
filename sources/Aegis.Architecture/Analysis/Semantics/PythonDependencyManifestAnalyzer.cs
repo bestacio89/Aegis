@@ -15,7 +15,7 @@ internal static partial class PythonDependencyManifestAnalyzer
     private const int MaximumManifestBytes = 2 * 1024 * 1024;
     private const int MaximumManifestLines = 20_000;
 
-    [GeneratedRegex(@"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*(?:(===|==|~=|!=|<=|>=|<|>)\s*([^;\s,]+))?", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*(?<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*(?<version>(?:(?:===|==|~=|!=|<=|>=|<|>)\s*[^;,\s]+(?:\s*,\s*(?:===|==|~=|!=|<=|>=|<|>)\s*[^;,\s]+)*))?(?:\s*;[^\r\n]*)?\s*(?:#.*)?$", RegexOptions.CultureInvariant)]
     private static partial Regex RequirementPattern();
 
     [GeneratedRegex(@"^\s*([A-Za-z0-9_-]+)\s*=\s*\[", RegexOptions.CultureInvariant)]
@@ -139,8 +139,8 @@ internal static partial class PythonDependencyManifestAnalyzer
                 context,
                 module,
                 manifest,
-                match.Groups[1].Value,
-                match.Groups[2].Success ? match.Groups[2].Value + match.Groups[3].Value : null,
+                match.Groups["name"].Value,
+                match.Groups["version"].Success ? match.Groups["version"].Value.Trim() : null,
                 testOnly ? "Test" : "Production",
                 testOnly,
                 "requirements.txt");
@@ -159,7 +159,7 @@ internal static partial class PythonDependencyManifestAnalyzer
         var pendingScope = "Production";
         foreach (var line in lines)
         {
-            var value = line.Trim();
+            var value = StripTomlComment(line).Trim();
             if (value.StartsWith('[') && value.EndsWith(']'))
             {
                 section = value;
@@ -203,6 +203,52 @@ internal static partial class PythonDependencyManifestAnalyzer
         }
     }
 
+    private static string StripTomlComment(string line)
+    {
+        var quote = '\0';
+        var escaped = false;
+        for (var index = 0; index < line.Length; index++)
+        {
+            var character = line[index];
+            if (quote == '"')
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    continue;
+                }
+
+                if (character == '\\')
+                {
+                    escaped = true;
+                    continue;
+                }
+
+                if (character == '"')
+                    quote = '\0';
+                continue;
+            }
+
+            if (quote == '\'')
+            {
+                if (character == '\'')
+                    quote = '\0';
+                continue;
+            }
+
+            if (character is '"' or '\'')
+            {
+                quote = character;
+                continue;
+            }
+
+            if (character == '#')
+                return line[..index];
+        }
+
+        return line;
+    }
+
     private static void AddTomlRequirement(
         ProjectArchitectureContext context,
         ProjectModuleContext module,
@@ -222,8 +268,8 @@ internal static partial class PythonDependencyManifestAnalyzer
                 context,
                 module,
                 manifest,
-                dependency.Groups[1].Value,
-                dependency.Groups[2].Success ? dependency.Groups[2].Value + dependency.Groups[3].Value : null,
+                dependency.Groups["name"].Value,
+                dependency.Groups["version"].Success ? dependency.Groups["version"].Value.Trim() : null,
                 scope,
                 testOnly,
                 "pyproject.toml");
@@ -276,9 +322,15 @@ internal static partial class PythonDependencyManifestAnalyzer
         Regex.Replace(name, "[-_.]+", "-", RegexOptions.CultureInvariant).ToLowerInvariant();
 
     private static bool IsTestManifest(string name) =>
-        name.Contains("test", StringComparison.OrdinalIgnoreCase)
-        || name.Contains("dev", StringComparison.OrdinalIgnoreCase)
-        || name.Contains("lint", StringComparison.OrdinalIgnoreCase);
+        name.Split(['-', '_', '.', ':'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(token =>
+                token.Equals("test", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("tests", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("testing", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("dev", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("development", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("lint", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("linting", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsWithin(string candidate, string parent)
     {

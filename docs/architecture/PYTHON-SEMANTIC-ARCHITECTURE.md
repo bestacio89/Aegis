@@ -1,10 +1,10 @@
 # Python Semantic Architecture — PY-3
 
-**Status:** Approved design; implementation is delivered incrementally through PY-3-A, PY-3-B and PY-3-C.
+**Status:** PY-3-A and PY-3-B are merged; PY-3-C is implemented in [PR #75](https://github.com/bestacio89/Aegis/pull/75), pending final repository-wide CI validation.
 **Decision record:** [PY-ADR-001](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md)
 **Foundation proof:** [PR #72 — CPython worker lifecycle](https://github.com/bestacio89/Aegis/pull/72)
 
-This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. It is an architecture decision artifact, not a claim that the PY-3 implementation is already complete.
+This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. The initial declaration/import adapter is implemented in PR #75; PY-3 is not considered complete until the PR is validated and merged, and framework/call/type parity remains future work.
 
 ## 1. End-to-end architecture
 
@@ -168,3 +168,68 @@ Mediator and Repository remain framework-neutral core patterns delivered in PY-5
 - **Cross-cutting:** no target execution; no false positives in negative fixtures; no false certainty in ambiguous fixtures; deterministic repeated output; existing C#/Java/Kotlin/TypeScript tests remain unchanged and green.
 
 Performance thresholds are not selected from the PY-2 one-file probe. Representative repository measurements are required before thresholds are enforced.
+
+
+## 9. PY-3-C production implementation record
+
+**Implementation:** [PR #75](https://github.com/bestacio89/Aegis/pull/75)
+
+### Host and worker lifecycle
+
+- `PythonSemanticAnalysisOrchestrator` consumes the existing project context and `PythonModuleDiscovery` ownership scopes, then creates one semantic request per Python module.
+- `PythonSemanticAnalysisAdapter` calls the internal `IPythonWorkerClient`; the production implementation is a one-shot `PythonWorkerClient`.
+- The worker receives source text over stdin as protocol-v2 JSON. It uses CPython AST, compiler symbol tables and tokenization. It does not open source paths or import/execute repository code.
+- The host uses absolute trusted interpreter/worker paths, `-I -S`, a restricted child environment, host-owned working directory, bounded streams, request timeout and process-tree termination. Requests are serialized; the client is asynchronously disposable.
+- The worker script is copied into application output. WPF binds `PythonWorkerOptions.InterpreterPath` from `PythonWorker:InterpreterPath`; the default template deliberately does not choose an interpreter.
+
+### Production/test import indexes
+
+```mermaid
+flowchart TD
+    SCOPE["PythonModuleScope"] --> PROD["ProductionFiles"]
+    SCOPE --> TEST["TestFiles"]
+    SCOPE --> UNKNOWN["Unclassified / generated"]
+    PROD --> PI["Production index"]
+    PROD --> TI["Combined index"]
+    TEST --> TI
+    UNKNOWN --> COVERAGE["Coverage diagnostic / incomplete scope"]
+    PI --> PIMP["Resolve production imports"]
+    TI --> TIMP["Resolve test imports"]
+    PIMP --> EVIDENCE["Normalized semantic relationships"]
+    TIMP --> EVIDENCE
+```
+
+Production imports cannot resolve to test-only declarations. Test imports may resolve to production or test declarations. Unclassified ownership makes the relevant index incomplete; it is not silently assigned to production.
+
+### Semantic mapping and evidence
+
+| CPython fact | Aegis evidence |
+|---|---|
+| Module / regular or namespace package | Module / Package symbol |
+| Class declaration | Class symbol |
+| Function / async function | Method symbol with normalized declaration kind |
+| Import / from-import | Imports relationship |
+| Unique target with complete evidence | Resolved relationship with target symbol ID |
+| Multiple viable targets | Ambiguous relationship without selected target ID |
+| Missing or incomplete facts | Unresolved / unavailable evidence and partial run |
+| Source location | Parser provenance; not part of stable identity |
+
+The adapter retains production/test ownership, syntax diagnostics, parser completeness and deterministic IDs. It does not infer framework registrations, dynamic imports, runtime dispatch, call graphs or type graphs.
+
+### Resource envelope and limitations
+
+| Bound | Default |
+|---|---:|
+| Files per request | 10,000 |
+| Source bytes per file | 8 MiB |
+| Aggregate source bytes | 16 MiB |
+| Request bytes | 16 MiB |
+| Response bytes | 32 MiB |
+| Standard error bytes | 64 KiB |
+| Request timeout | 2 minutes |
+
+These are explicit host/worker count, byte and time limits. PY-3-C does **not** claim a hard OS-level CPU or memory quota and does not constitute a complete sandbox. The safety invariant is that target-project code is never executed.
+
+### Validation
+
+The dedicated Python semantic workflow runs both the worker lifecycle harness and the real production client integration test on Windows/Linux with CPython 3.13/3.14. Adapter tests cover production/test resolution, unknown ownership, stable IDs under line shifts, worker configuration/path containment and DI registration. Existing WPF, non-WPF and architecture performance workflows remain required on the exact final PR head.

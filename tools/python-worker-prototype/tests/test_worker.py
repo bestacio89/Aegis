@@ -88,6 +88,11 @@ class WorkerProtocolTests(unittest.TestCase):
         attribute = next(fact for fact in facts if fact["kind"] == "attribute"
                          and fact.get("member") == "get")
         self.assertEqual("router", attribute["receiver"])
+        decorator_call = next(fact for fact in facts
+                              if fact["kind"] == "call"
+                              and fact.get("callee") == "router.get")
+        self.assertEqual("", decorator_call["scope"])
+        self.assertEqual("ItemView.list_items", call["scope"])
         class_base = next(fact for fact in facts if fact["kind"] == "classBase")
         self.assertEqual("BaseView", class_base["expression"])
         self.assertTrue(file_result["factsComplete"])

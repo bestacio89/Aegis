@@ -70,16 +70,47 @@ class FactCollector(ast.NodeVisitor):
             "moduleLevel": not self.scope and self.conditional_depth == 0,
             **self._location(node),
         })
-        if kind == "class":
+
+        # Decorators, bases, defaults and annotations are evaluated in the
+        # enclosing scope, not in the declaration body being introduced.
+        header_expressions: list[ast.AST] = []
+        if isinstance(node, ast.ClassDef):
             for base in node.bases:
                 self._syntax_fact("classBase", base)
-            for decorator in node.decorator_list:
-                self._syntax_fact("decorator", decorator)
+                header_expressions.append(base)
+            header_expressions.extend(keyword.value for keyword in node.keywords)
         else:
-            for decorator in node.decorator_list:
-                self._syntax_fact("decorator", decorator)
+            header_expressions.extend(node.args.defaults)
+            header_expressions.extend(
+                default for default in node.args.kw_defaults if default is not None
+            )
+            arguments = [
+                *node.args.posonlyargs,
+                *node.args.args,
+                *node.args.kwonlyargs,
+            ]
+            if node.args.vararg is not None:
+                arguments.append(node.args.vararg)
+            if node.args.kwarg is not None:
+                arguments.append(node.args.kwarg)
+            header_expressions.extend(
+                argument.annotation
+                for argument in arguments
+                if argument.annotation is not None
+            )
+            if node.returns is not None:
+                header_expressions.append(node.returns)
+
+        header_expressions.extend(getattr(node, "type_params", ()))
+        for decorator in node.decorator_list:
+            self._syntax_fact("decorator", decorator)
+            self.visit(decorator)
+        for expression in header_expressions:
+            self.visit(expression)
+
         self.scope.append(node.name)
-        self.generic_visit(node)
+        for statement in node.body:
+            self.visit(statement)
         self.scope.pop()
 
 

@@ -8,22 +8,32 @@ This prototype validates CPython as a trusted, one-shot parser process. It is no
 - The host launches CPython with -I -S and constructs a minimal environment.
 - Requests contain source text, not project-controlled paths to import or execute.
 - The worker uses only ast, symtable, and tokenize. It never imports target modules, evaluates source, invokes project scripts, or installs packages.
-- Requests, source sizes, file counts, and responses are bounded.
+- Requests, source sizes, file counts, response sizes, and extracted fact counts are bounded.
 - One process handles one request and exits; no state is shared between analysis requests.
 
 Process isolation is not an OS sandbox. The prototype proves that project code is parsed as data and that worker startup is independent of project startup hooks; it does not claim hard CPU or memory isolation.
 
 ## Protocol
 
-Protocol version 1 uses one UTF-8 JSON line per process invocation. Operations are handshake and analyze. An analyze payload contains files with path and source string fields. Paths are provenance labels only; the worker does not open them.
+The worker supports explicit protocol versions 1 and 2. Version 1 retains its original handshake capabilities and analysis response shape. Version 2 adds source-located declaration and import facts while preserving the existing parse, scope, token, and syntax-diagnostic fields.
+
+Version 2 declaration facts include classes, functions, and async functions, including nested declarations. Import facts include import and from-import statements, aliases, wildcard imports, relative-import levels, lexical scope, and source locations. A literal, unconditional module-level `__all__` list or tuple of string constants is also reported as export evidence. Dynamic, repeated, augmented, conditional, or otherwise non-literal assignments are marked incomplete; source is never evaluated to compute exports. Declarations and imports nested under conditional control-flow are marked as not unconditionally module-level and cannot silently become re-exports.
+
+Facts are syntax observations only: the worker does not resolve module identities, evaluate dynamic `__all__`, or infer runtime exports. Per-file and per-request fact budgets bound extraction. A file with omitted facts reports `factsComplete=false` and `omittedFactCount`; the run reports `factLimitExceeded`.
+
+Both versions use one UTF-8 JSON line per process invocation. An analyze payload contains files with path and source string fields. Paths are provenance labels only; the worker does not open them.
 
 ## Local verification
 
 Run Python tests with:
+```sh
 python -I -S -m unittest discover -s tools/python-worker-prototype/tests -v
+```
 
 Run the .NET-hosted lifecycle proof with:
+```sh
 dotnet run --project tools/python-worker-harness/Aegis.PythonWorker.Harness.csproj -- --python <absolute-python> --worker <absolute-worker.py> --artifacts <output-directory>
+```
 
 The CI matrix exercises CPython 3.13 and 3.14 on Ubuntu and Windows. This validates compatibility with those interpreters; it does not yet select a production runtime packaging strategy.
 

@@ -169,6 +169,12 @@ public sealed class PythonModuleDiscovery
                 TestFiles = tests,
                 GeneratedFiles = generated,
                 UnclassifiedFiles = unclassified,
+                SourceRoots = ownershipRoots.Select(root => new PythonSourceRootScope
+                {
+                    Path = root.Path,
+                    Ownership = root.Ownership.ToString(),
+                    Origin = root.Origin
+                }).ToArray(),
                 IsComplete = discovery.Diagnostics.Count == 0
                     && context.DiscoveryDiagnostics.Count == diagnosticsBeforeOwnership
                     && unclassified.Count == 0
@@ -334,7 +340,8 @@ public sealed class PythonModuleDiscovery
                     Aegis.Shared.Architecture.Enums.ProjectSourceRootOwnership.Production => SourceOwnership.Production,
                     Aegis.Shared.Architecture.Enums.ProjectSourceRootOwnership.Test => SourceOwnership.Test,
                     _ => SourceOwnership.Unknown
-                }));
+                },
+                declared.Origin.ToString()));
         }
 
         if (!module.SourceRoots.Any(root => root.ContainsLanguage("Python")))
@@ -353,7 +360,7 @@ public sealed class PythonModuleDiscovery
             .GroupBy(root => root.Path, PathComparer)
             .Select(group => group.Select(root => root.Ownership).Distinct().Count() == 1
                 ? group.First()
-                : new OwnershipRoot(group.Key, SourceOwnership.Unknown))
+                : new OwnershipRoot(group.Key, SourceOwnership.Unknown, "Conflicting"))
             .OrderByDescending(root => root.Path.Length)
             .ThenBy(root => root.Path, PathComparer)
             .ToArray();
@@ -367,7 +374,8 @@ public sealed class PythonModuleDiscovery
             {
                 roots.Add(new OwnershipRoot(
                     Path.TrimEndingDirectorySeparator(candidate),
-                    ownership));
+                    ownership,
+                    "Convention"));
             }
         }
     }
@@ -390,7 +398,7 @@ public sealed class PythonModuleDiscovery
         return SourceOwnership.Unknown;
     }
 
-    private sealed record OwnershipRoot(string Path, SourceOwnership Ownership);
+    private sealed record OwnershipRoot(string Path, SourceOwnership Ownership, string Origin);
 
     private enum SourceOwnership
     {

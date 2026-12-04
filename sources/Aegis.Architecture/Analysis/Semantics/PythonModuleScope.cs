@@ -21,5 +21,8 @@ public sealed record PythonModuleScope
     /// <summary>Source files retained as evidence but not assigned production, test, or generated ownership.</summary>
     public required IReadOnlyList<string> UnclassifiedFiles { get; init; }
 
+    /// <summary>Validated source roots retained with their ownership and discovery provenance.</summary>
+    public IReadOnlyList<PythonSourceRootScope> SourceRoots { get; init; } = [];
+
     public required bool IsComplete { get; init; }
 }

@@ -10,11 +10,14 @@ import tokenize
 from io import StringIO
 from typing import Any
 
-PROTOCOL_VERSION = 1
+SUPPORTED_PROTOCOL_VERSIONS = (1, 2)
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 10_000
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
+MAX_FACTS_PER_FILE = 10_000
+MAX_FACTS_PER_REQUEST = 50_000
+MAX_EXPORT_NAMES_PER_FILE = 10_000
 ENGINE_ID = "cpython-ast-symtable-tokenize"
 
 
@@ -22,6 +25,165 @@ class WorkerError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class FactCollector(ast.NodeVisitor):
+    """Extract bounded, source-located syntax facts without resolving or executing them."""
+
+    def __init__(self, maximum_facts: int) -> None:
+        self.maximum_facts = maximum_facts
+        self.declarations: list[dict[str, Any]] = []
+        self.imports: list[dict[str, Any]] = []
+        self.scope: list[str] = []
+        self.conditional_depth = 0
+        self.omitted_fact_count = 0
+        self.explicit_exports: list[str] | None = None
+        self.exports_complete = True
+        self._exports_assignment_seen = False
+
+    @property
+    def fact_count(self) -> int:
+        return len(self.declarations) + len(self.imports)
+
+    def _append(self, target: list[dict[str, Any]], fact: dict[str, Any]) -> None:
+        if self.fact_count < self.maximum_facts:
+            target.append(fact)
+        else:
+            self.omitted_fact_count += 1
+
+    def _location(self, node: ast.AST) -> dict[str, int | None]:
+        return {
+            "line": getattr(node, "lineno", None),
+            "column": getattr(node, "col_offset", None),
+            "endLine": getattr(node, "end_lineno", None),
+            "endColumn": getattr(node, "end_col_offset", None),
+        }
+
+    def _visit_declaration(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+                            kind: str) -> None:
+        qualified_name = ".".join([*self.scope, node.name])
+        self._append(self.declarations, {
+            "kind": kind, "name": node.name, "qualifiedName": qualified_name,
+            "scope": ".".join(self.scope),
+            "moduleLevel": not self.scope and self.conditional_depth == 0,
+            **self._location(node),
+        })
+        self.scope.append(node.name)
+        self.generic_visit(node)
+        self.scope.pop()
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._visit_declaration(node, "class")
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_declaration(node, "function")
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_declaration(node, "asyncFunction")
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            self._append(self.imports, {
+                "kind": "import", "module": alias.name, "name": None,
+                "alias": alias.asname, "level": 0, "scope": ".".join(self.scope),
+                "moduleLevel": not self.scope and self.conditional_depth == 0,
+                **self._location(node),
+            })
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            self._append(self.imports, {
+                "kind": "from", "module": node.module, "name": alias.name,
+                "alias": alias.asname, "level": node.level, "scope": ".".join(self.scope),
+                "moduleLevel": not self.scope and self.conditional_depth == 0,
+                **self._location(node),
+            })
+
+    def _visit_conditional(self, node: ast.AST) -> None:
+        self.conditional_depth += 1
+        self.generic_visit(node)
+        self.conditional_depth -= 1
+
+    def visit_If(self, node: ast.If) -> None:
+        self._visit_conditional(node)
+
+    def visit_For(self, node: ast.For) -> None:
+        self._visit_conditional(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._visit_conditional(node)
+
+    def visit_While(self, node: ast.While) -> None:
+        self._visit_conditional(node)
+
+    def visit_With(self, node: ast.With) -> None:
+        self._visit_conditional(node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
+        self._visit_conditional(node)
+
+    def visit_Try(self, node: ast.Try) -> None:
+        self._visit_conditional(node)
+
+    def visit_TryStar(self, node: ast.TryStar) -> None:
+        self._visit_conditional(node)
+
+    def visit_Match(self, node: ast.Match) -> None:
+        self._visit_conditional(node)
+
+    @staticmethod
+    def _literal_export_names(value: ast.expr) -> list[str] | None:
+        if not isinstance(value, (ast.List, ast.Tuple)):
+            return None
+        names: list[str] = []
+        for element in value.elts:
+            if not isinstance(element, ast.Constant) or not isinstance(element.value, str):
+                return None
+            names.append(element.value)
+        if len(names) > MAX_EXPORT_NAMES_PER_FILE:
+            return None
+        return names
+
+    def _record_exports_assignment(self, value: ast.expr) -> None:
+        if self.scope:
+            return
+        if self.conditional_depth > 0:
+            self._exports_assignment_seen = True
+            self.explicit_exports = None
+            self.exports_complete = False
+            return
+        if self._exports_assignment_seen:
+            self.explicit_exports = None
+            self.exports_complete = False
+            return
+        self._exports_assignment_seen = True
+        names = self._literal_export_names(value)
+        if names is None:
+            self.explicit_exports = None
+            self.exports_complete = False
+        else:
+            self.explicit_exports = names
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        if any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
+            self._record_exports_assignment(node.value)
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+            if node.value is None:
+                self._record_exports_assignment(ast.Constant(value=None))
+            else:
+                self._record_exports_assignment(node.value)
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if (isinstance(node.target, ast.Name) and node.target.id == "__all__"
+                and not self.scope):
+            self._exports_assignment_seen = True
+            self.explicit_exports = None
+            self.exports_complete = False
+        self.generic_visit(node)
 
 
 def count_scopes(table: symtable.SymbolTable) -> int:
@@ -43,7 +205,7 @@ def read_request() -> dict[str, Any]:
     return value
 
 
-def analyze(payload: Any) -> dict[str, Any]:
+def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise WorkerError("INVALID_PAYLOAD", "The analyze payload must be an object.")
     files = payload.get("files")
@@ -53,6 +215,7 @@ def analyze(payload: Any) -> dict[str, Any]:
         raise WorkerError("FILE_LIMIT_EXCEEDED", "The request contains too many source files.")
 
     total_bytes = 0
+    remaining_facts = MAX_FACTS_PER_REQUEST
     results: list[dict[str, Any]] = []
     for entry in files:
         if not isinstance(entry, dict):
@@ -69,7 +232,7 @@ def analyze(payload: Any) -> dict[str, Any]:
             table = symtable.symtable(source, path, "exec")
             tokens = list(tokenize.generate_tokens(StringIO(source).readline))
         except (SyntaxError, ValueError, tokenize.TokenError) as error:
-            results.append({
+            result = {
                 "path": path, "status": "incomplete",
                 "syntaxError": {
                     "type": type(error).__name__, "message": str(error),
@@ -77,42 +240,76 @@ def analyze(payload: Any) -> dict[str, Any]:
                     "column": getattr(error, "offset", None),
                 },
                 "nodeCount": 0, "scopeCount": 0, "tokenCount": 0,
-            })
+            }
+            if protocol_version == 2:
+                result.update({
+                    "declarations": [], "imports": [],
+                    "factsComplete": False, "omittedFactCount": 0,
+                    "exports": None, "exportsComplete": False,
+                })
+            results.append(result)
             continue
-        results.append({
+
+        result = {
             "path": path, "status": "parsed",
             "nodeCount": sum(1 for _ in ast.walk(tree)),
             "scopeCount": count_scopes(table),
             "tokenCount": len(tokens),
             "moduleName": table.get_name(),
-        })
-    return {
+        }
+        if protocol_version == 2:
+            collector = FactCollector(min(MAX_FACTS_PER_FILE, remaining_facts))
+            collector.visit(tree)
+            remaining_facts -= collector.fact_count
+            result.update({
+                "declarations": collector.declarations,
+                "imports": collector.imports,
+                "factsComplete": collector.omitted_fact_count == 0,
+                "omittedFactCount": collector.omitted_fact_count,
+                "exports": collector.explicit_exports,
+                "exportsComplete": collector.exports_complete,
+            })
+        results.append(result)
+
+    response = {
         "engineId": ENGINE_ID, "engineVersion": sys.version.split()[0],
-        "protocolVersion": PROTOCOL_VERSION, "files": results,
+        "protocolVersion": protocol_version, "files": results,
         "analyzedFileCount": sum(item["status"] == "parsed" for item in results),
         "incompleteFileCount": sum(item["status"] != "parsed" for item in results),
         "sourceBytes": total_bytes,
     }
+    if protocol_version == 2:
+        response["factLimitExceeded"] = any(
+            item.get("omittedFactCount", 0) > 0 for item in results
+        )
+    return response
 
 
 def handle(request: dict[str, Any]) -> dict[str, Any]:
     request_id = request.get("requestId")
     if not isinstance(request_id, str) or not request_id:
         raise WorkerError("INVALID_REQUEST_ID", "A non-empty requestId is required.")
-    if request.get("protocolVersion") != PROTOCOL_VERSION:
+    protocol_version = request.get("protocolVersion")
+    if protocol_version not in SUPPORTED_PROTOCOL_VERSIONS:
         raise WorkerError("UNSUPPORTED_PROTOCOL_VERSION", "The requested protocol version is unsupported.")
     operation = request.get("operation")
     if operation == "handshake":
+        capabilities = ["ast", "symtable", "tokenize"]
+        if protocol_version == 2:
+            capabilities.extend(["declarations", "imports", "sourceLocations", "boundedFacts", "literalExports"])
         result = {
-            "protocolVersion": PROTOCOL_VERSION, "engineId": ENGINE_ID,
+            "protocolVersion": protocol_version, "engineId": ENGINE_ID,
             "maxRequestBytes": MAX_REQUEST_BYTES, "maxResponseBytes": MAX_RESPONSE_BYTES,
-            "capabilities": ["ast", "symtable", "tokenize"],
+            "capabilities": capabilities,
         }
     elif operation == "analyze":
-        result = analyze(request.get("payload"))
+        result = analyze(request.get("payload"), protocol_version)
     else:
         raise WorkerError("UNSUPPORTED_OPERATION", "The requested operation is unsupported.")
-    return {"protocolVersion": PROTOCOL_VERSION, "requestId": request_id, "status": "ok", "result": result}
+    return {
+        "protocolVersion": protocol_version, "requestId": request_id,
+        "status": "ok", "result": result,
+    }
 
 
 def main() -> int:
@@ -120,22 +317,23 @@ def main() -> int:
         request = read_request()
         response = handle(request)
     except WorkerError as error:
+        request_version = request.get("protocolVersion", 1) if "request" in locals() else 1
         response = {
-            "protocolVersion": PROTOCOL_VERSION,
+            "protocolVersion": request_version,
             "requestId": request.get("requestId") if "request" in locals() else None,
             "status": "error", "error": {"code": error.code, "message": str(error)},
         }
     except Exception:
         response = {
-            "protocolVersion": PROTOCOL_VERSION, "requestId": None,
+            "protocolVersion": 1, "requestId": None,
             "status": "error",
             "error": {"code": "INTERNAL_ERROR", "message": "The worker failed unexpectedly."},
         }
     encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
     if len(encoded) > MAX_RESPONSE_BYTES:
         encoded = json.dumps({
-            "protocolVersion": PROTOCOL_VERSION, "requestId": response.get("requestId"),
-            "status": "error",
+            "protocolVersion": response.get("protocolVersion", 1),
+            "requestId": response.get("requestId"), "status": "error",
             "error": {"code": "RESPONSE_TOO_LARGE", "message": "The response exceeds the configured byte limit."},
         }, separators=(",", ":"), sort_keys=True).encode("utf-8")
     sys.stdout.buffer.write(encoded + b"\n")

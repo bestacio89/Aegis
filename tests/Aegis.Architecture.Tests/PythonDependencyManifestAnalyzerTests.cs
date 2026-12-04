@@ -58,6 +58,10 @@ public sealed class PythonDependencyManifestAnalyzerTests
             && item.Scope == "Production" && !item.IsTestOnly);
         context.DependencyEvidence.Should().ContainSingle(item =>
             item.Name == "sqlalchemy" && item.DeclaredVersion == "~=2.0");
+        context.DependencyEvidence.Single(item => item.Name == "fastapi")
+            .Provenance.Single().FilePath.Should().Be(Path.Combine(workspace.Root, "requirements.txt"));
+        context.DependencyEvidence.Single(item => item.Name == "pydantic")
+            .Provenance.Single().FilePath.Should().Be(Path.Combine(workspace.Root, "pyproject.toml"));
         context.DependencyEvidence.Should().ContainSingle(item =>
             item.Name == "httpx" && item.Scope == "Production");
         context.DependencyEvidence.Should().ContainSingle(item =>
@@ -81,7 +85,8 @@ public sealed class PythonDependencyManifestAnalyzerTests
             && item.ResolutionStatus == DependencyResolutionStatus.Declared
             && item.IsDirect
             && item.Provenance.Count == 1
-            && item.Provenance[0].Source == SemanticEvidenceSource.BuildModel);
+            && item.Provenance[0].Source == SemanticEvidenceSource.BuildModel
+            && item.Provenance[0].AnalyzerId == nameof(PythonDependencyManifestAnalyzer));
     }
 
     [Fact]

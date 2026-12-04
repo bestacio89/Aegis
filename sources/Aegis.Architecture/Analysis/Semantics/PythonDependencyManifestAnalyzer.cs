@@ -198,8 +198,7 @@ internal static partial class PythonDependencyManifestAnalyzer
                 match.Groups["name"].Value,
                 match.Groups["version"].Success ? match.Groups["version"].Value.Trim() : null,
                 testOnly ? "Test" : "Production",
-                testOnly,
-                "requirements.txt");
+                testOnly);
         }
     }
 
@@ -327,8 +326,7 @@ internal static partial class PythonDependencyManifestAnalyzer
                 dependency.Groups["name"].Value,
                 dependency.Groups["version"].Success ? dependency.Groups["version"].Value.Trim() : null,
                 scope,
-                testOnly,
-                "pyproject.toml");
+                testOnly);
         }
     }
 
@@ -339,8 +337,7 @@ internal static partial class PythonDependencyManifestAnalyzer
         string name,
         string? version,
         string scope,
-        bool testOnly,
-        string analyzerId)
+        bool testOnly)
     {
         var normalizedName = NormalizePackageName(name);
         var projectPath = Path.GetFullPath(module.Path);
@@ -365,7 +362,7 @@ internal static partial class PythonDependencyManifestAnalyzer
             [
                 new SemanticEvidenceProvenance
                 {
-                    AnalyzerId = analyzerId,
+                    AnalyzerId = nameof(PythonDependencyManifestAnalyzer),
                     Source = SemanticEvidenceSource.BuildModel,
                     FilePath = manifest,
                     Confidence = 1.0

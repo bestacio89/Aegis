@@ -1,7 +1,7 @@
 # PY-ADR-002 — Python framework evidence foundation
 
-**Status:** Accepted; PY-4-A, PY-4-B, PY-4-C and PY-4-D implemented
-**Implementation:** [PY-4-A PR #76](https://github.com/bestacio89/Aegis/pull/76) · [PY-4-B PR #77](https://github.com/bestacio89/Aegis/pull/77) · [PY-4-C PR #78](https://github.com/bestacio89/Aegis/pull/78)
+**Status:** Accepted; PY-4-A through PY-4-E implemented
+**Implementation:** [PY-4-A PR #76](https://github.com/bestacio89/Aegis/pull/76) · [PY-4-B PR #77](https://github.com/bestacio89/Aegis/pull/77) · [PY-4-C PR #78](https://github.com/bestacio89/Aegis/pull/78) · [PY-4-E PR #80](https://github.com/bestacio89/Aegis/pull/80)
 
 ## Context
 
@@ -130,3 +130,25 @@ Flask is classified only when an exact imported Flask API is correlated with a c
 - Request/session proxy access, extensions, dynamic registration and runtime application wiring remain outside this checkpoint.
 
 No worker protocol fields, shared report DTOs, package resolution or target-project execution are added.
+
+
+## PY-4-E — SQLAlchemy framework semantics
+
+**Status:** Implemented in [PR #80](https://github.com/bestacio89/Aegis/pull/80)
+
+### Recognition boundary
+
+SQLAlchemy is classified only when an exact imported SQLAlchemy ORM/Core API is correlated with a complete, unconditional call or declarative class-base fact. Supported APIs cover engine/query construction, Core table/column/foreign-key constructs, declarative bases, mapped columns, ORM relationships, session factories/sessions, registries, selected mapping helpers and eager-loading helpers.
+
+- Package declarations and unused imports do not establish SQLAlchemy.
+- Direct imports, aliases and module aliases are normalized to canonical API names.
+- A binding must be unique, prior, unconditional and unmutated in its lexical scope. Module-level bindings may be used in descendant class/function scopes only when no applicable rebinding is observed.
+- Duplicate applicable aliases, late imports, conditional imports/calls and rebound bindings do not establish framework identity.
+- Test-only usage is retained as test-only evidence and does not promote production framework identity.
+- SQLAlchemy evidence coexists with Django, FastAPI and Flask; multiple established frameworks produce Multi-Framework.
+- Receiver names such as session.add(), session.commit() and db.query() do not establish SQLAlchemy because receiver construction and object identity are not proven.
+- Legacy Base inheritance after a declarative_base() assignment is not resolved by the current facts. Annotation-only Mapped[T] declarations are not recognized because annotation expressions are not emitted as framework syntax facts.
+
+### Boundaries
+
+The analyzer consumes the execution-local worker artifact after semantic mapping. It adds no worker protocol fields, parser-specific shared DTOs, package resolution, database connections, target-project imports or runtime inspection. Framework-specific interpretation remains host-owned.

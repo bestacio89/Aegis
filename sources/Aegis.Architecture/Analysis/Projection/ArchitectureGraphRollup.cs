@@ -308,6 +308,7 @@ public static class ArchitectureGraphRollup
         private int _classifiedLeafCount;
         private int _unknownLeafCount;
         private int _conflictingLeafCount;
+        private readonly List<ArchitecturalComponentMembership> _classifiedMemberships = [];
 
         public string GroupKey { get; } = groupKey;
         public string Name { get; } = name;
@@ -395,6 +396,7 @@ public static class ArchitectureGraphRollup
             }
 
             _classifiedLeafCount++;
+            _classifiedMemberships.Add(membership);
             _architecturalComponentIds.Add(membership.ArchitecturalComponentId);
             AddArchitecturalRole(components[0].Role ?? projectedRole);
         }
@@ -443,6 +445,7 @@ public static class ArchitectureGraphRollup
                 ClassificationStatus = _membershipsByCodeComponent is null || Kind != ArchitectureGraphNodeKind.CodeComponent
                     ? ArchitectureClassificationStatus.Unknown
                     : classificationStatus,
+                ClassificationConfidence = ArchitecturalComponentConfidenceSummary.Create(_classifiedMemberships),
                 ClassifiedLeafCount = _classifiedLeafCount,
                 UnknownLeafCount = _unknownLeafCount,
                 ConflictingLeafCount = _conflictingLeafCount,

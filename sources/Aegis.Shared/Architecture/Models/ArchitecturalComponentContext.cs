@@ -20,6 +20,10 @@ public sealed class ArchitecturalComponentContext
 
     public string? Description { get; init; }
 
+    /// <summary>Descriptive confidence distribution across classified memberships.</summary>
+    public ArchitecturalComponentConfidenceSummary ClassificationConfidence { get; init; } =
+        ArchitecturalComponentConfidenceSummary.Empty;
+
     public int CodeContainerCount { get; init; }
 
     public int ProductionSymbolCount { get; init; }

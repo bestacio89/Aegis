@@ -1,10 +1,10 @@
 # Python Semantic Architecture — PY-3
 
-**Status:** PY-3-A/B/C and PY-4-A/B/C are merged. PY-4-D Flask semantics are implemented in the current checkpoint.
+**Status:** PY-3-A/B/C and PY-4-A/B/C/D are merged. PY-4-E SQLAlchemy semantics are implemented in PR #80.
 **Decision record:** [PY-ADR-001](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md)
 **Foundation proof:** [PR #72 — CPython worker lifecycle](https://github.com/bestacio89/Aegis/pull/72)
 
-This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. PY-3 declaration/import analysis is merged. PY-4-A adds framework-neutral syntax and declared package evidence; framework-specific interpretation remains in the subsequent PY-4 checkpoints.
+This document records the approved boundaries, responsibilities, evidence rules and rejected alternatives. PY-3 declaration/import analysis is merged. PY-4-A adds framework-neutral syntax and declared package evidence; PY-4-B through PY-4-E implement the initial built-in framework analyzers.
 
 ## 1. End-to-end architecture
 
@@ -156,7 +156,7 @@ Never convert incomplete discovery into a negative finding. Never treat a declar
 
 ## 7. Framework and pattern boundaries
 
-The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. PY-4-A supplies bounded syntax observations and module-owned package declarations. PY-4-B implements Django evidence and PY-4-C implements FastAPI evidence. Flask and SQLAlchemy remain subsequent framework checkpoints. Framework-specific analyzers enrich normalized evidence; they do not replace the language provider.
+The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. PY-4-A supplies bounded syntax observations and module-owned package declarations. PY-4-B implements Django evidence and PY-4-C implements FastAPI evidence. Flask and SQLAlchemy are implemented in PY-4-D and PY-4-E respectively. Framework-specific analyzers enrich normalized evidence; they do not replace the language provider.
 
 Mediator and Repository remain framework-neutral core patterns delivered in PY-5. Frameworks may strengthen evidence but are not prerequisites for identifying custom implementations.
 
@@ -345,3 +345,20 @@ The analyzer requires a unique, prior, unconditional, unmutated import binding a
 The analyzer does not infer Flask from `app.route()`, `blueprint.route()`, `app.add_url_rule()`, request/session proxy names, extension packages, dynamic registration or runtime application wiring. Receiver construction and object identity are not established by the current worker facts. Package declarations and unused imports do not establish framework identity.
 
 No worker protocol, shared report contract, package resolution or target-project execution changes are introduced.
+
+
+## 14. PY-4-E SQLAlchemy framework evidence
+
+**Implementation:** [PR #80 — Add conservative SQLAlchemy framework semantics](https://github.com/bestacio89/Aegis/pull/80)
+
+SQLAlchemy analysis runs after Python semantic mapping and the Django, FastAPI and Flask analyzers. It consumes the same execution-local CPython syntax artifact and maps exact imported ORM/Core APIs to existing persistence framework evidence.
+
+Supported observations include create_engine, select, text, Table, Column, ForeignKey, declarative_base, DeclarativeBase, mapped_column, relationship, sessionmaker, Session, scoped_session, registry, selected ORM property helpers and eager-loading helpers. Direct imports, aliases and module aliases are normalized to canonical API names.
+
+Import bindings are applicable to their lexical scope and descendant scopes. This permits a module-level SQLAlchemy import to support a class-body mapped_column() or relationship() call while retaining conservative binding checks. Duplicate applicable bindings, conditional or late imports, and observed rebinding in an applicable scope are not promoted.
+
+Production and test ownership remain separate. Test-only evidence is retained without promoting production framework identity. SQLAlchemy coexists with Django, FastAPI and Flask and yields Multi-Framework when multiple frameworks are established.
+
+The analyzer does not infer SQLAlchemy from dependency declarations, unused imports, familiar receiver calls such as session.add() or session.commit(), or unresolved legacy declarative base names. Annotation-only Mapped[T] declarations are not recognized because the current syntax facts do not expose annotation expressions as framework observations. It does not connect to databases, import target modules, inspect runtime sessions or claim persistence behavior.
+
+No worker protocol fields, shared report DTOs, package resolution or target-project execution are introduced.

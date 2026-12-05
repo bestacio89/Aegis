@@ -25,4 +25,7 @@ public sealed class ArchitecturalComponentMembership
 
     /// <summary>Matched package, namespace, module, or other provider-native identity.</summary>
     public string? MatchedIdentity { get; init; }
+
+    /// <summary>Stable occurrence identifiers for semantic declarations supporting this membership.</summary>
+    public List<string> EvidenceIds { get; init; } = [];
 }

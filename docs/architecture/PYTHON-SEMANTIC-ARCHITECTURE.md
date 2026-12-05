@@ -427,7 +427,7 @@ PythonMediatorContractIndexBuilder is separate from the C# MediatorContractIndex
 
 ### PY-5-B acceptance
 
-- Tests cover local inheritance, project-owned from-import aliases, module aliases to nested class declarations, module-qualified generic arguments, external alias binding, missing and mismatched PyPI provenance, lexical-scope/source-order rejection, exact Python policy matching, C# policy exclusion, conflicting policy definitions and incomplete inheritance.
+- Tests cover local inheritance, project-owned from-import aliases, module aliases to nested class declarations, module-qualified generic arguments, external alias binding, missing and mismatched PyPI provenance, lexical-scope/source-order and binding-mutation rejection, exact Python policy matching, local contracts, C# policy exclusion, conflicting policy definitions, nested generic message identities and incomplete inheritance.
 - External type binding requires unique static import evidence plus exact direct PyPI provenance and respects production/test ownership.
 - Mediator policy matching is exact and language-qualified; C# definitions cannot match Python evidence.
 - No runtime dispatch, handler registration, package installation, target execution or dynamic introspection is inferred.

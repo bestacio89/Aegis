@@ -1,7 +1,7 @@
 # PY-ADR-002 — Python framework evidence foundation
 
-**Status:** Accepted; PY-4-A, PY-4-B and PY-4-C implemented
-**Implementation:** [PY-4-A PR #76](https://github.com/bestacio89/Aegis/pull/76) · [PY-4-B PR #77](https://github.com/bestacio89/Aegis/pull/77)
+**Status:** Accepted; PY-4-A, PY-4-B, PY-4-C and PY-4-D implemented
+**Implementation:** [PY-4-A PR #76](https://github.com/bestacio89/Aegis/pull/76) · [PY-4-B PR #77](https://github.com/bestacio89/Aegis/pull/77) · [PY-4-C PR #78](https://github.com/bestacio89/Aegis/pull/78)
 
 ## Context
 
@@ -112,3 +112,21 @@ FastAPI is classified only when a complete, unconditional source call is correla
 ### Boundaries
 
 The analyzer consumes the execution-local worker artifact after semantic mapping, alongside the existing Django analyzer. It adds no worker protocol fields, parser-specific shared DTOs, package resolution, target-project execution or runtime inspection. Framework-specific interpretation remains host-owned.
+
+ 
+## PY-4-D — Flask framework semantics
+
+**Status:** Implemented in PY-4-D
+
+### Recognition boundary
+
+Flask is classified only when an exact imported Flask API is correlated with a complete, unconditional call, class-base or supported decorator fact in the same lexical scope. Supported API families include Flask and Blueprint construction, selected response/rendering/URL/file helpers, abort/flash helpers, and the imported `flask.views.MethodView` base.
+
+- Package declarations and unused imports do not establish Flask.
+- Direct imports, aliases and module aliases resolve only when unique, prior, unconditional and unmutated in the same lexical scope.
+- Incomplete worker facts, conditional constructs and test-only usage cannot promote production framework identity.
+- Flask evidence coexists with Django and FastAPI; multiple established frameworks produce `Multi-Framework`.
+- Familiar receiver names such as `app.route()`, `blueprint.route()` and `app.add_url_rule()` are not used to infer Flask identity because receiver construction and object identity are not established.
+- Request/session proxy access, extensions, dynamic registration and runtime application wiring remain outside this checkpoint.
+
+No worker protocol fields, shared report DTOs, package resolution or target-project execution are added.

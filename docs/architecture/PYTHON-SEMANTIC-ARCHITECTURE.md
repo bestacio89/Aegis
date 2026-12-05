@@ -1,6 +1,6 @@
 # Python Semantic Architecture — PY-3
 
-**Status:** PY-3-A/B/C and PY-4-A/B are merged. PY-4-C FastAPI semantics are implemented in the current checkpoint.
+**Status:** PY-3-A/B/C and PY-4-A/B/C are merged. PY-4-D Flask semantics are implemented in the current checkpoint.
 **Decision record:** [PY-ADR-001](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md)
 **Foundation proof:** [PR #72 — CPython worker lifecycle](https://github.com/bestacio89/Aegis/pull/72)
 
@@ -311,7 +311,7 @@ flowchart TD
 The initial scope covers URL routing, ORM model bases, class-based views, AppConfig, middleware, authentication decorators/mixins and admin model bases. Django REST Framework, dynamic registration, package installation and runtime behavior are excluded.
 
 
-## 10. PY-4-C FastAPI framework evidence
+## 12. PY-4-C FastAPI framework evidence
 
 FastAPI analysis runs after Python semantic mapping, consuming the execution-local syntax artifact alongside Django analysis. It correlates exact imported API names with complete, unconditional call facts in the same lexical scope.
 
@@ -332,3 +332,16 @@ Supported evidence includes `FastAPI`, `APIRouter`, dependency/security helpers,
 The analyzer deliberately does not infer framework identity from `app.get()`, `router.get()` or `include_router()` receiver names. The current syntax provider does not establish that those receivers were constructed by FastAPI. This avoids turning a naming convention into semantic resolution.
 
 Production and test evidence remain separate. Test-only calls retain test-only provenance and do not promote production framework identity. FastAPI and Django evidence coexist and produce `Multi-Framework` when both are established. Dependency declarations and unused imports remain declarations/observations, not framework identity.
+
+ 
+## 13. PY-4-D Flask framework evidence
+
+Flask analysis runs after Python semantic mapping and the existing Django/FastAPI analyzers, consuming the same execution-local syntax artifact. It correlates exact imported Flask API names with complete, unconditional call, class-base or supported decorator facts in the same lexical scope.
+
+Supported evidence includes application and Blueprint construction, selected response/rendering/URL/file helpers, abort/flash helpers, and the imported `flask.views.MethodView` base. Direct imports, aliases and module aliases are normalized to canonical API names.
+
+The analyzer requires a unique, prior, unconditional, unmutated import binding and complete source facts. Production and test ownership remain separate; test-only evidence is retained without promoting production framework identity. Flask coexists with Django and FastAPI and yields `Multi-Framework` when multiple frameworks are established.
+
+The analyzer does not infer Flask from `app.route()`, `blueprint.route()`, `app.add_url_rule()`, request/session proxy names, extension packages, dynamic registration or runtime application wiring. Receiver construction and object identity are not established by the current worker facts. Package declarations and unused imports do not establish framework identity.
+
+No worker protocol, shared report contract, package resolution or target-project execution changes are introduced.

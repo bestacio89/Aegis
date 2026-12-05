@@ -1,20 +1,7 @@
 name: Kotlin semantic worker
 
 on:
-  pull_request:
-    paths:
-      - 'docs/architecture/**'
-      - 'tools/kotlin-worker-prototype/**'
-      - '.github/workflows/kotlin-semantic-worker.yml'
-      - 'docs/roadmaps/KOTLIN-FIRST-CLASS-SUPPORT.md'
-      - 'sources/Aegis.Architecture/Analysis/Semantics/**'
-      - 'sources/Aegis.Architecture/Bootstrap/DependencyInjection.cs'
-      - 'sources/Aegis.Shared/Architecture/Models/SemanticAnalysisRequest.cs'
-      - 'tests/Aegis.Architecture.Tests/**'
-      - '.github/actions/package-java-worker/**'
-      - '.github/workflows/architecture-tests.yml'
-      - '.github/workflows/wpf-build.yml'
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

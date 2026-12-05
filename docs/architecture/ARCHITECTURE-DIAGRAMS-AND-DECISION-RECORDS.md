@@ -386,3 +386,31 @@ flowchart LR
 - No shared semantic DTO or enum expansion was required. Framework analysis remains PY-4; Mediator/Repository integration remains PY-5; no public plugin API is introduced.
 
 **Implementation and validation reference:** [PR #75 — Implement Python production semantic analysis integration](https://github.com/bestacio89/Aegis/pull/75). The dedicated Python workflow validates the production worker client and lifecycle on Windows/Linux with CPython 3.13/3.14. Full WPF, non-WPF and architecture performance gates remain mandatory on the exact final PR head.
+
+
+## 9. CI orchestration and change-impact governance — approved target
+
+Aegis CI uses one event-owning orchestrator that conditionally invokes reusable validation workflows. The orchestrator computes a conservative change-impact plan and publishes one aggregate result. Individual gates retain their own execution boundaries, matrix jobs, diagnostics and artifacts.
+
+```mermaid
+flowchart TB
+    EVENT["Pull request / push / manual dispatch"] --> ORCHESTRATOR["Aegis CI orchestrator"]
+    ORCHESTRATOR --> RESOLVER["Changed-file impact resolver"]
+    RESOLVER --> PLAN["Validation plan"]
+    PLAN --> DOTNET["Non-WPF quality gates"]
+    PLAN --> WPF["WPF build and ViewModel tests"]
+    PLAN --> JAVA["Java / JDT worker"]
+    PLAN --> KOTLIN["Kotlin / K2 worker"]
+    PLAN --> PYTHON["Python / CPython worker"]
+    PLAN --> PERF["Architecture performance"]
+    DOTNET --> AGGREGATE["Mandatory aggregate result"]
+    WPF --> AGGREGATE
+    JAVA --> AGGREGATE
+    KOTLIN --> AGGREGATE
+    PYTHON --> AGGREGATE
+    PERF --> AGGREGATE
+```
+
+**Status:** Approved target; implementation is tracked separately. This diagram is not evidence that the migration is complete until reusable-workflow execution and validation are green.
+
+**Detailed design:** [CI topology and change-impact governance](CI-TOPOLOGY-AND-CHANGE-IMPACT.md).

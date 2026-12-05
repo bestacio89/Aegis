@@ -117,6 +117,53 @@ public sealed class PythonSemanticAnalysisOrchestratorTests
             && evidence.Provenance.Single().FilePath == sourceFile);
     }
 
+    [Fact]
+    public async Task Standalone_analysis_consumes_execution_local_fastapi_syntax_evidence()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var productionRoot = workspace.CreateDirectory("src");
+        var sourceFile = Path.GetFullPath(workspace.WriteFile(
+            "src/application.py",
+            "from fastapi import FastAPI\\napp = FastAPI()\\n"));
+        var module = new ProjectModuleContext
+        {
+            Name = "sample",
+            Path = workspace.Root,
+            Languages = ["Python"],
+            Framework = "Python Standard",
+            SourceRoots =
+            [
+                SourceRoot(productionRoot, ProjectSourceRootOwnership.Production)
+            ]
+        };
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "sample",
+            RootPath = workspace.Root,
+            Language = "Python",
+            Framework = "Python Standard",
+            Modules = [module]
+        };
+        var orchestrator = new PythonSemanticAnalysisOrchestrator(
+            new SemanticAnalysisCoordinator([new PythonSemanticAnalysisAdapter(new FakeFastApiWorkerClient(sourceFile))]),
+            new PythonModuleDiscovery(),
+            NullLogger<PythonSemanticAnalysisOrchestrator>.Instance);
+
+        await orchestrator.AnalyzeAsync(context);
+
+        context.SemanticAnalysisRuns.Should().ContainSingle()
+            .Which.Status.Should().BeOneOf(
+                SemanticAnalysisStatus.Completed,
+                SemanticAnalysisStatus.PartiallyCompleted);
+        context.Framework.Should().Be("FastAPI");
+        module.Framework.Should().Be("FastAPI");
+        context.FrameworkEvidence.Should().ContainSingle(evidence =>
+            evidence.Name == "FastAPI"
+            && evidence.Kind == FrameworkEvidenceKind.Application
+            && !evidence.IsTestOnly
+            && evidence.Provenance.Single().FilePath == sourceFile);
+    }
+
     private static ProjectSourceRoot SourceRoot(
         string path,
         ProjectSourceRootOwnership ownership) =>
@@ -205,6 +252,62 @@ public sealed class PythonSemanticAnalysisOrchestratorTests
                                 Callee = "path",
                                 Line = 2,
                                 Column = 15
+                            }
+                        ]
+                    }
+                ],
+                AnalyzedFileCount = 1,
+                IncompleteFileCount = 0,
+                FactLimitExceeded = false
+            });
+        }
+    }
+
+    private sealed class FakeFastApiWorkerClient(string sourceFile) : IPythonWorkerClient
+    {
+        public bool IsConfigured => true;
+
+        public ValueTask<PythonWorkerAnalysisResult> AnalyzeAsync(
+            IReadOnlyList<string> sourceFiles,
+            string projectPath,
+            CancellationToken cancellationToken = default)
+        {
+            sourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
+            return ValueTask.FromResult(new PythonWorkerAnalysisResult
+            {
+                EngineId = "cpython-ast-symtable-tokenize",
+                EngineVersion = "3.14.0",
+                Files =
+                [
+                    new PythonWorkerFileResult
+                    {
+                        Path = sourceFile,
+                        SourceText = "from fastapi import FastAPI\\napp = FastAPI()\\n",
+                        Status = "parsed",
+                        FactsComplete = true,
+                        ExportsComplete = true,
+                        Imports =
+                        [
+                            new PythonWorkerImport
+                            {
+                                Kind = "from",
+                                Module = "fastapi",
+                                Name = "FastAPI",
+                                Level = 0,
+                                ModuleLevel = true,
+                                Line = 1,
+                                Column = 0
+                            }
+                        ],
+                        SyntaxFacts =
+                        [
+                            new PythonWorkerSyntaxFact
+                            {
+                                Kind = "call",
+                                Expression = "FastAPI()",
+                                Callee = "FastAPI",
+                                Line = 2,
+                                Column = 6
                             }
                         ]
                     }

@@ -1,6 +1,6 @@
 # Python Semantic Architecture — PY-3
 
-**Status:** PY-3-A, PY-3-B and PY-3-C are merged. PY-4-A is implemented in [PR #76](https://github.com/bestacio89/Aegis/pull/76), pending final CI validation.
+**Status:** PY-3-A/B/C and PY-4-A/B are merged. PY-4-C FastAPI semantics are implemented in the current checkpoint.
 **Decision record:** [PY-ADR-001](PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md)
 **Foundation proof:** [PR #72 — CPython worker lifecycle](https://github.com/bestacio89/Aegis/pull/72)
 
@@ -156,7 +156,7 @@ Never convert incomplete discovery into a negative finding. Never treat a declar
 
 ## 7. Framework and pattern boundaries
 
-The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. PY-4-A supplies bounded syntax observations and module-owned package declarations. Framework-specific analyzers enrich normalized evidence; they do not replace the language provider.
+The initial built-in framework scope is Django, FastAPI, Flask and SQLAlchemy, delivered in PY-4. PY-4-A supplies bounded syntax observations and module-owned package declarations. PY-4-B implements Django evidence and PY-4-C implements FastAPI evidence. Flask and SQLAlchemy remain subsequent framework checkpoints. Framework-specific analyzers enrich normalized evidence; they do not replace the language provider.
 
 Mediator and Repository remain framework-neutral core patterns delivered in PY-5. Frameworks may strengthen evidence but are not prerequisites for identifying custom implementations.
 
@@ -309,3 +309,26 @@ flowchart TD
 ```
 
 The initial scope covers URL routing, ORM model bases, class-based views, AppConfig, middleware, authentication decorators/mixins and admin model bases. Django REST Framework, dynamic registration, package installation and runtime behavior are excluded.
+
+
+## 10. PY-4-C FastAPI framework evidence
+
+FastAPI analysis runs after Python semantic mapping, consuming the execution-local syntax artifact alongside Django analysis. It correlates exact imported API names with complete, unconditional call facts in the same lexical scope.
+
+```mermaid
+flowchart TD
+    A["Execution-local Python syntax artifact"] --> B["Exact import and alias index"]
+    B --> C["Unconditional call facts"]
+    C --> D{"Unique, prior, unmutated binding?"}
+    D -- "No" --> E["No framework promotion"]
+    D -- "Yes" --> F["Canonical FastAPI API"]
+    F --> G["FrameworkEvidence + parser provenance"]
+    G --> H["Production / test ownership"]
+    H --> I["FastAPI or Multi-Framework"]
+```
+
+Supported evidence includes `FastAPI`, `APIRouter`, dependency/security helpers, HTTP exceptions, request parameter helpers and selected response constructors. Direct imports, aliases and module aliases are normalized to exact canonical API names.
+
+The analyzer deliberately does not infer framework identity from `app.get()`, `router.get()` or `include_router()` receiver names. The current syntax provider does not establish that those receivers were constructed by FastAPI. This avoids turning a naming convention into semantic resolution.
+
+Production and test evidence remain separate. Test-only calls retain test-only provenance and do not promote production framework identity. FastAPI and Django evidence coexist and produce `Multi-Framework` when both are established. Dependency declarations and unused imports remain declarations/observations, not framework identity.

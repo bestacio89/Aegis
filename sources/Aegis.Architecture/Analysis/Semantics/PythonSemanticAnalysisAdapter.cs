@@ -18,7 +18,7 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecution
     private const string SyntaxEvidenceArtifactPrefix = "python.syntax-facts|";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlyCollection<string> Capabilities =
-        Array.AsReadOnly(new[] { "symbols", "relationships", "declarations", "imports", "syntax-facts" });
+        Array.AsReadOnly(new[] { "symbols", "relationships", "declarations", "imports", "syntax-facts", "constructor-parameter-annotations" });
 
     private readonly IPythonWorkerClient _workerClient;
     private readonly PythonImportResolver _importResolver = new();
@@ -237,6 +237,20 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecution
         AddImportRelationships(testResolutions, true, moduleSymbolByFile, moduleSymbolIds,
             declarationSymbolIds, worker.Files, relationships, diagnostics);
         PythonInheritanceResolver.AddRelationships(
+            worker.Files,
+            declarations,
+            imports,
+            productionResolutions.Concat(testResolutions).ToArray(),
+            ownershipByPath,
+            moduleSymbolByFile,
+            moduleSymbolIds,
+            declarationSymbolIds,
+            dependencies,
+            symbols,
+            relationships,
+            diagnostics);
+
+        PythonInheritanceResolver.AddConstructorParameterRelationships(
             worker.Files,
             declarations,
             imports,

@@ -3,6 +3,7 @@
 using Aegis.Architecture.Evaluators;
 using Aegis.Architecture.Evaluators.Analysis;
 using Aegis.Architecture.Evaluators.DesignPatterns.Abstractions;
+using Aegis.Architecture.Evaluators.DesignPatterns.Repository;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
@@ -386,7 +387,23 @@ public sealed class RepositoryPatternEvaluator
             }
         }
 
-        var repositoryResults = results.ToArray();
+
+        var pythonRepositoryIndex = PythonRepositoryContractIndexBuilder.Build(
+            Context?.SemanticAnalysisRuns ?? [],
+            _policy.PythonRepositoryContracts);
+        var pythonPersistenceEvidence = Context?.DataAccessEvidenceRegistry?.Evidence
+            .Where(evidence =>
+                StringComparer.OrdinalIgnoreCase.Equals(evidence.Language, "Python")
+                && (evidence.Operation is DataIntegrationOperation.Read or DataIntegrationOperation.Write))
+            .ToArray() ?? [];
+        var repositoryCandidateCount = results.Count;
+        results.AddRange(PythonRepositorySemanticResultProjector.Build(
+            pythonRepositoryIndex,
+            pythonPersistenceEvidence,
+            Name,
+            projectPath));
+
+        var repositoryResults = results.Take(repositoryCandidateCount).ToArray();
         var completeComplianceResults = repositoryResults
             .Where(result => result.Metrics.ContainsKey("RepositoryComplianceScore"))
             .ToArray();
@@ -413,6 +430,16 @@ public sealed class RepositoryPatternEvaluator
         summary.Metrics["AnalyzedFiles"] = analyzedFiles;
         summary.Metrics["UnreadableFiles"] = unreadableFiles;
         summary.Metrics["RepositoryCount"] = repositoryCount;
+        summary.Metrics["PythonRepositoryImplementationCount"] = pythonRepositoryIndex.Matches.Count;
+        summary.Metrics["PythonRepositoryConsumerDependencyCount"] = pythonRepositoryIndex.Consumers.Count;
+        summary.Metrics["PythonRepositoryContractAmbiguityCount"] = pythonRepositoryIndex.Ambiguities.Count;
+        summary.Metrics["PythonRepositoryConsumerAmbiguityCount"] = pythonRepositoryIndex.ConsumerAmbiguities.Count;
+        summary.Metrics["PythonRepositoryPersistenceOperationCount"] = pythonPersistenceEvidence.Length;
+        summary.Metrics["PythonRepositoryPersistenceResolvedOperationCount"] =
+            pythonPersistenceEvidence.Count(evidence =>
+                evidence.ResolutionStatus == IntegrationEvidenceResolutionStatus.Resolved);
+        summary.Metrics["PythonRepositorySemanticIndexComplete"] = pythonRepositoryIndex.IsComplete ? 1d : 0d;
+
         if (repositoryCount == 0 || completeComplianceResults.Length > 0)
             summary.Metrics["AverageComplianceScore"] = averageCompliance;
         summary.Metrics["AverageComplexity"] = averageComplexity;
@@ -426,7 +453,23 @@ public sealed class RepositoryPatternEvaluator
             BaseArchitectureEvaluator.ProjectScope;
         summary.Metadata["Evaluator"] = Name;
         summary.Metadata["PolicyEnabled"] = _policy.EnforceRepositoryPattern.ToString();
-        summary.Metadata["SemanticAnalysisPerformed"] = bool.FalseString;
+        var pythonSemanticRunAvailable = Context?.SemanticAnalysisRuns.Any(run =>
+            StringComparer.OrdinalIgnoreCase.Equals(run.Language, "Python")) == true;
+        summary.Metadata["SemanticAnalysisPerformed"] = pythonSemanticRunAvailable.ToString();
+        summary.Metadata["PythonRepositorySemanticAnalysisPerformed"] = pythonSemanticRunAvailable.ToString();
+        summary.Metadata["PythonRepositorySemanticIndexComplete"] = pythonRepositoryIndex.IsComplete.ToString();
+        summary.Metadata["PythonRepositoryContractPolicyConfigured"] =
+            (_policy.PythonRepositoryContracts.Count > 0).ToString();
+        summary.Metadata["PythonRepositorySemanticAnalysisStatus"] =
+            !pythonSemanticRunAvailable ? "Unavailable"
+            : _policy.PythonRepositoryContracts.Count == 0 ? "InsufficientPolicy"
+            : pythonRepositoryIndex.IsComplete ? "Completed"
+            : "CompletedWithDiagnostics";
+        summary.Metadata["PythonRepositoryPersistenceEvidenceScope"] =
+            "Project-level Python data-access observations; not attributed to a repository class without resolved ownership evidence.";
+        summary.Metadata["PythonRepositoryRuntimeSelectionEstablished"] = bool.FalseString;
+        summary.Metadata["PythonRepositoryDependencyInjectionEstablished"] = bool.FalseString;
+
         summary.Metadata["ComplexityMeasure"] =
             "Normalized method-and-field count; not cyclomatic complexity.";
         summary.Metadata["EmptyRepositorySet"] = (repositoryCount == 0).ToString();

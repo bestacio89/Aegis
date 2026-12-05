@@ -432,3 +432,50 @@ PythonMediatorContractIndexBuilder is separate from the C# MediatorContractIndex
 - Mediator policy matching is exact and language-qualified; C# definitions cannot match Python evidence.
 - No runtime dispatch, handler registration, package installation, target execution or dynamic introspection is inferred.
 - Existing C#/Java/Kotlin/TypeScript behavior and quality/performance gates remain required on the final PR head.
+
+
+## 17. PY-5-C Python repository pattern semantics
+
+Python repository analysis consumes the shared semantic model and the explicit `DesignPatternPolicy.PythonRepositoryContracts` catalog. Names such as `Repository`, `IRepository` or `Protocol` do not independently establish a repository contract.
+
+### Contract and implementation classification
+
+A repository implementation match requires:
+- A Python semantic run with resolved evidence.
+- A resolved `Inherits` relationship with unique source and target symbols.
+- A resolved named target type identity, including recursively resolved generic arguments.
+- Exact fully qualified contract identity and generic arity.
+- Exactly one matching configured contract definition.
+- A project-owned Python implementation symbol.
+
+Duplicate policy definitions remain explicit ambiguity. Unresolved inheritance, duplicate symbol identities and unresolved nested generic arguments make the index incomplete. External contract declarations are not classified as project implementations. Structural Protocol conformance is not inferred from syntax resemblance.
+
+### Consumer dependency evidence
+
+The Python adapter correlates constructor parameter annotations from `__init__` declarations to class symbols and configured repository contracts. It reuses existing module ownership, lexical scope, import binding, shadowing and type-identity resolution.
+
+Resolved dependencies are emitted as shared `UsesAnnotation` relationships. Only a uniquely resolved annotation matching one configured repository contract enters the consumer index. Unsupported or unresolved annotations remain unresolved evidence and reduce index completeness.
+
+This establishes a declared static dependency only. It does not establish that the dependency is registered in a container, that a constructor is invoked, or that a particular implementation is selected at runtime. Arbitrary function parameters and method names are not promoted to repository consumers.
+
+### Persistence API evidence
+
+The evaluator projects Python data-access observations from the existing `DataAccessEvidenceRegistry`, restricted to read/write operations. It preserves provider, technology, source location and resolution status. These observations are reported independently from repository implementation matches: they are not attributed to a repository class unless a separate ownership correlation can establish that relationship.
+
+Partially resolved, dynamic, unresolved and unsupported persistence observations remain distinguishable from resolved operations. Imports, package metadata and method names alone do not prove persistence access.
+
+### Evaluator reporting and evidence limits
+
+`RepositoryPatternEvaluator` now emits additive semantic facts for configured repository implementations, declared consumers and Python persistence operations. Its pre-existing lexical candidate aggregates retain their original denominator; semantic facts do not inflate repository-candidate compliance calculations.
+
+The project summary exposes implementation, consumer, ambiguity, persistence-operation and semantic-index completeness metrics. The evaluator explicitly reports that dependency injection and runtime selection are not established by these observations. Existing C#/Java/TypeScript lexical evaluation and the C# semantic path remain unchanged.
+
+### PY-5-C acceptance
+
+- Exact configured contract identity and generic arity determine implementation and consumer matches.
+- Constructor annotations must resolve through existing Python semantic binding and ownership evidence.
+- Duplicate policy matches and unresolved relationships remain visible as ambiguity or incomplete evidence.
+- Python read/write data-access observations retain their source provenance and resolution state.
+- Evaluator aggregates keep lexical repository candidates separate from additional semantic facts.
+- No structural Protocol conformance, DI registration, runtime construction, implementation selection, or execution of target code is inferred.
+- Existing C#/Java/Kotlin/TypeScript behavior and quality/performance gates remain required on the final PR head.

@@ -34,14 +34,18 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
 
     public int ExecutionOrder => 250;
 
-    public Task AnalyzeAsync(
+    public async Task AnalyzeAsync(
         ProjectArchitectureContext context,
-        CancellationToken cancellationToken = default) =>
-        AnalyzeCoreAsync(context, null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        await using var executionContext = new SemanticAnalysisExecutionContext(_logger);
+        await AnalyzeCoreAsync(context, executionContext, cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task AnalyzeCoreAsync(
         ProjectArchitectureContext context,
-        SemanticAnalysisExecutionContext? executionContext,
+        SemanticAnalysisExecutionContext executionContext,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -52,18 +56,16 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             cancellationToken.ThrowIfCancellationRequested();
 
             var modulePath = Path.GetFullPath(scope.ModulePath);
+            var module = context.Modules.FirstOrDefault(candidate =>
+                PathComparer.Equals(Path.GetFullPath(candidate.Path), modulePath))
+                ?? new ProjectModuleContext
+                {
+                    Name = scope.ModuleName,
+                    Path = modulePath,
+                    Languages = [Language]
+                };
             if (analyzedDependencyModules.Add(modulePath))
-            {
-                var module = context.Modules.FirstOrDefault(candidate =>
-                    PathComparer.Equals(Path.GetFullPath(candidate.Path), modulePath))
-                    ?? new ProjectModuleContext
-                    {
-                        Name = scope.ModuleName,
-                        Path = modulePath,
-                        Languages = [Language]
-                    };
                 PythonDependencyManifestAnalyzer.Analyze(context, module);
-            }
             var sourceFiles = scope.ProductionFiles
                 .Concat(scope.TestFiles)
                 .Distinct(PathComparer)
@@ -116,10 +118,22 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 }
             };
 
-            var run = executionContext is null
-                ? await _coordinator.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false)
-                : await _coordinator.AnalyzeAsync(request, executionContext, cancellationToken).ConfigureAwait(false);
+            var run = await _coordinator.AnalyzeAsync(
+                request,
+                executionContext,
+                cancellationToken).ConfigureAwait(false);
             context.SemanticAnalysisRuns.Add(run);
+            if (executionContext.TryGetArtifact<PythonWorkerAnalysisResult>(
+                    PythonSemanticAnalysisAdapter.GetSyntaxEvidenceArtifactKey(modulePath),
+                    out var syntaxEvidence)
+                && syntaxEvidence is not null)
+            {
+                if (!context.Modules.Contains(module))
+                    context.Modules.Add(module);
+
+                PythonDjangoFrameworkAnalyzer.Analyze(context, module, scope, syntaxEvidence);
+            }
+
             _logger.LogInformation(
                 "Python semantic analysis for module {ModuleName} completed with status {Status}: {SymbolCount} symbols, {RelationshipCount} relationships, {DiagnosticCount} diagnostics.",
                 scope.ModuleName,

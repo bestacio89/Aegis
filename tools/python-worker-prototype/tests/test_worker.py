@@ -95,6 +95,8 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertEqual("ItemView.list_items", call["scope"])
         class_base = next(fact for fact in facts if fact["kind"] == "classBase")
         self.assertEqual("BaseView", class_base["expression"])
+        self.assertNotIn("declarationIdentity", class_base)
+        self.assertNotIn("declarationKind", class_base)
         self.assertTrue(file_result["factsComplete"])
 
     def test_v3_handshake_advertises_framework_neutral_syntax_facts(self) -> None:
@@ -144,6 +146,26 @@ class WorkerProtocolTests(unittest.TestCase):
         return_annotation = next(fact for fact in facts if fact["kind"] == "returnAnnotation")
         self.assertEqual("handle", return_annotation["declarationIdentity"])
         self.assertEqual("Result", return_annotation["expression"])
+
+    def test_v4_correlates_class_bases_to_the_owning_declaration(self) -> None:
+        source = (
+            "class Envelope(\n"
+            "    contracts.Message[CreateOrder],\n"
+            "    mixins.Auditable,\n"
+            "):\n"
+            "    class Nested(InnerContract):\n"
+            "        pass\n"
+        )
+        facts = invoke(analyze_request(source, 4))["result"]["files"][0]["syntaxFacts"]
+        class_bases = [fact for fact in facts if fact["kind"] == "classBase"]
+        self.assertEqual(
+            [("Envelope", "class", "contracts.Message[CreateOrder]"),
+             ("Envelope", "class", "mixins.Auditable"),
+             ("Envelope.Nested", "class", "InnerContract")],
+            [(fact["declarationIdentity"], fact["declarationKind"], fact["expression"])
+             for fact in class_bases],
+        )
+        self.assertEqual([2, 3, 5], [fact["line"] for fact in class_bases])
 
     def test_v4_preserves_call_argument_kinds_and_parent_call_location(self) -> None:
         source = (

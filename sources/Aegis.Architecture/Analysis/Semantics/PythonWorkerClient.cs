@@ -13,7 +13,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 /// </summary>
 internal sealed class PythonWorkerClient : IPythonWorkerClient, IAsyncDisposable
 {
-    private const int ProtocolVersion = 3;
+    private const int ProtocolVersion = 4;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOptionsMonitor<PythonWorkerOptions> _options;
     private readonly ILogger<PythonWorkerClient> _logger;

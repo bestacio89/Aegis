@@ -107,6 +107,86 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertIn("literalArguments", capabilities)
         self.assertIn("bindingMutations", capabilities)
 
+    def test_v4_handshake_advertises_structured_architecture_evidence(self) -> None:
+        response = invoke({"protocolVersion": 4, "requestId": "handshake-v4", "operation": "handshake"})
+        capabilities = response["result"]["capabilities"]
+        for capability in (
+            "functionParameters", "returnAnnotations", "callArguments",
+            "declarationDecorators", "assignments",
+        ):
+            self.assertIn(capability, capabilities)
+
+    def test_v4_correlates_parameters_return_annotations_and_decorators_to_declarations(self) -> None:
+        source = (
+            "@route\\n"
+            "def handle(command: CreateOrder, /, correlation_id: str = 'x', "
+            "*items: Item, timeout: float, **options: object) -> Result:\\n"
+            "    return Result()\\n"
+        )
+        file_result = invoke(analyze_request(source, 4))["result"]["files"][0]
+        facts = file_result["syntaxFacts"]
+        decorator = next(fact for fact in facts if fact["kind"] == "decorator")
+        self.assertEqual("handle", decorator["declarationIdentity"])
+        self.assertEqual("function", decorator["declarationKind"])
+        parameters = {
+            fact["name"]: fact
+            for fact in facts
+            if fact["kind"] == "parameter"
+        }
+        self.assertEqual("positionalOnly", parameters["command"]["parameterKind"])
+        self.assertEqual("CreateOrder", parameters["command"]["annotationExpression"])
+        self.assertFalse(parameters["command"]["hasDefault"])
+        self.assertEqual("positionalOrKeyword", parameters["correlation_id"]["parameterKind"])
+        self.assertTrue(parameters["correlation_id"]["hasDefault"])
+        self.assertEqual("varPositional", parameters["items"]["parameterKind"])
+        self.assertEqual("keywordOnly", parameters["timeout"]["parameterKind"])
+        self.assertEqual("varKeyword", parameters["options"]["parameterKind"])
+        return_annotation = next(fact for fact in facts if fact["kind"] == "returnAnnotation")
+        self.assertEqual("handle", return_annotation["declarationIdentity"])
+        self.assertEqual("Result", return_annotation["expression"])
+
+    def test_v4_preserves_call_argument_kinds_and_parent_call_location(self) -> None:
+        source = (
+            "def handle(command, *items, correlation_id=None, **options):\\n"
+            "    return dispatcher.send(command, *items, correlation_id=correlation_id, **options)\\n"
+        )
+        facts = invoke(analyze_request(source, 4))["result"]["files"][0]["syntaxFacts"]
+        arguments = [fact for fact in facts if fact["kind"] == "callArgument"]
+        self.assertEqual(
+            ["positional", "starred", "keyword", "keywordExpansion"],
+            [fact["argumentKind"] for fact in arguments],
+        )
+        self.assertEqual("correlation_id", arguments[2]["keywordName"])
+        self.assertTrue(all(fact["callee"] == "dispatcher.send" for fact in arguments))
+        self.assertEqual(2, arguments[0]["callLine"])
+        self.assertEqual(arguments[0]["callColumn"], arguments[-1]["callColumn"])
+
+    def test_v4_emits_bounded_assignment_observations_without_resolving_targets(self) -> None:
+        source = (
+            "class Handler:\\n"
+            "    def __init__(self, repository):\\n"
+            "        self.repository = repository\\n"
+            "        self.cache: Cache = build_cache()\\n"
+            "        self.retries += 1\\n"
+        )
+        facts = invoke(analyze_request(source, 4))["result"]["files"][0]["syntaxFacts"]
+        assignments = [fact for fact in facts if fact["kind"] == "assignment"]
+        self.assertEqual(
+            [("self.repository", "repository", "="),
+             ("self.cache", "build_cache()", ":"),
+             ("self.retries", "1", "Add")],
+            [(fact["targetExpression"], fact["valueExpression"], fact["operator"])
+             for fact in assignments],
+        )
+        self.assertTrue(all(fact["scope"] == "Handler.__init__" for fact in assignments))
+
+    def test_v3_does_not_emit_v4_structured_architecture_facts(self) -> None:
+        source = "def handle(command: Command) -> Result:\\n    return dispatch(command)\\n"
+        facts = invoke(analyze_request(source, 3))["result"]["files"][0]["syntaxFacts"]
+        self.assertNotIn("parameter", [fact["kind"] for fact in facts])
+        self.assertNotIn("callArgument", [fact["kind"] for fact in facts])
+        self.assertNotIn("assignment", [fact["kind"] for fact in facts])
+
     def test_v3_marks_syntax_facts_inside_control_flow_blocks(self) -> None:
         source = (
             "@router.get('/always')\n"

@@ -532,6 +532,98 @@ public sealed class ArchitectureGraphRollupTests
             && node.LeafComponentIds.Contains("billing-package"));
     }
 
+    [Fact]
+    public void Apply_aggregates_classification_state_and_role_composition_without_selecting_a_first_leaf_role()
+    {
+        var context = new ProjectArchitectureContext
+        {
+            ArchitectureGraphProjection = CreateProjection(
+                [
+                    Package("web", "shop.orders.web"),
+                    Package("persistence", "shop.orders.persistence"),
+                    Package("unknown", "shop.orders.unknown"),
+                    Package("conflict", "shop.billing.api"),
+                    Package("shipping", "shop.shipping.api"),
+                    Package("catalog-api", "shop.catalog.api"),
+                    Package("catalog-consumer", "shop.catalog.consumer")
+                ],
+                []),
+            ArchitecturalComponents =
+            [
+                new ArchitecturalComponentContext { Id = "presentation", Name = "Presentation", Role = "Presentation" },
+                new ArchitecturalComponentContext { Id = "infrastructure", Name = "Infrastructure", Role = "Infrastructure" },
+                new ArchitecturalComponentContext { Id = "app-a", Name = "Application A", Role = "Application" },
+                new ArchitecturalComponentContext { Id = "app-b", Name = "Application B", Role = "Application" }
+            ],
+            ArchitecturalComponentMemberships =
+            [
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "web", ArchitecturalComponentId = "presentation",
+                    ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "persistence", ArchitecturalComponentId = "infrastructure",
+                    ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "unknown", ClassificationSource = ArchitectureClassificationSource.Unclassified
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "conflict", ArchitecturalComponentId = "presentation",
+                    ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "conflict", ArchitecturalComponentId = "infrastructure",
+                    ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "shipping", ClassificationSource = ArchitectureClassificationSource.Unclassified
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "catalog-api", ArchitecturalComponentId = "app-a",
+                    ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "catalog-consumer", ArchitecturalComponentId = "app-b",
+                    ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+                }
+            ]
+        };
+
+        var result = ArchitectureGraphRollup.Apply(context, "shop", 1);
+        var orders = result.Nodes.Should().ContainSingle(node => node.Name == "orders").Subject;
+
+        orders.ClassificationStatus.Should().Be(ArchitectureClassificationStatus.Mixed);
+        orders.ArchitecturalComponentIds.Should().Equal("infrastructure", "presentation");
+        orders.ArchitecturalRoles.Should().Equal("Infrastructure", "Presentation");
+        orders.ArchitecturalRole.Should().Be("Infrastructure · Presentation");
+        orders.ClassifiedLeafCount.Should().Be(2);
+        orders.UnknownLeafCount.Should().Be(1);
+        orders.ConflictingLeafCount.Should().Be(0);
+
+        var billing = result.Nodes.Should().ContainSingle(node => node.Name == "billing").Subject;
+        billing.ClassificationStatus.Should().Be(ArchitectureClassificationStatus.Conflicting);
+        billing.ConflictingLeafCount.Should().Be(1);
+
+        var shipping = result.Nodes.Should().ContainSingle(node => node.Name == "shipping").Subject;
+        shipping.ClassificationStatus.Should().Be(ArchitectureClassificationStatus.Unknown);
+        shipping.UnknownLeafCount.Should().Be(1);
+
+        var catalog = result.Nodes.Should().ContainSingle(node => node.Name == "catalog").Subject;
+        catalog.ClassificationStatus.Should().Be(ArchitectureClassificationStatus.Mixed);
+        catalog.ArchitecturalComponentIds.Should().Equal("app-a", "app-b");
+        catalog.ArchitecturalRoles.Should().Equal("Application");
+        catalog.ArchitecturalRole.Should().Be("Application");
+    }
+
     private static SemanticAnalysisRun SpringBootRun(
         string runId,
         string projectPath,

@@ -155,6 +155,50 @@ public sealed class SystemLandscapeViewModelTests
         Assert.Contains(viewModel.ProjectionDiagnostics, message => message.Contains("missing parent", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Update_RepresentsMixedOwnershipWithoutAssigningTheGroupToOneRegion()
+    {
+        var context = CreateContext(
+            [
+                Logical("presentation", "Presentation"),
+                Logical("infrastructure", "Infrastructure"),
+                Code("web", "shop.orders.web", "Java"),
+                Code("persistence", "shop.orders.persistence", "Java"),
+                Code("other", "shop.billing.api", "Java")
+            ],
+            [],
+            []);
+        context.ArchitecturalComponents =
+        [
+            new ArchitecturalComponentContext { Id = "presentation", Name = "Presentation", Role = "Presentation" },
+            new ArchitecturalComponentContext { Id = "infrastructure", Name = "Infrastructure", Role = "Infrastructure" }
+        ];
+        context.ArchitecturalComponentMemberships =
+        [
+            new ArchitecturalComponentMembership
+            {
+                CodeComponentId = "web", ArchitecturalComponentId = "presentation",
+                ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+            },
+            new ArchitecturalComponentMembership
+            {
+                CodeComponentId = "persistence", ArchitecturalComponentId = "infrastructure",
+                ClassificationSource = ArchitectureClassificationSource.Evidence, Confidence = 0.9
+            }
+        ];
+
+        var viewModel = new SystemLandscapeViewModel();
+        viewModel.Update(context);
+
+        var mixedGroup = Assert.Single(viewModel.TopologyNodes.Where(node =>
+            !node.IsRegion && node.LeafComponentIds.Count == 2));
+        Assert.Equal("Mixed ownership", mixedGroup.Category);
+        Assert.Equal(ArchitectureClassificationStatus.Mixed, mixedGroup.ClassificationStatus);
+        Assert.Null(mixedGroup.ParentRegionId);
+        Assert.Equal(2, mixedGroup.ContributingRegionIds.Count);
+        Assert.False(mixedGroup.IsUnclassified);
+    }
+
     private static ProjectArchitectureContext CreateContext(
         IEnumerable<ArchitectureGraphNode> nodes,
         IEnumerable<ArchitectureGraphEdge> edges,

@@ -423,52 +423,53 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
             .OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(node => node.GroupKey, StringComparer.Ordinal))
         {
-            var validOwnerIds = new HashSet<string>(StringComparer.Ordinal);
-            var valid = group.LeafComponentIds.Count > 0
+            var validOwnerIds = group.ArchitecturalComponentIds.ToHashSet(StringComparer.Ordinal);
+            var valid = group.ClassificationStatus == ArchitectureClassificationStatus.Classified
+                && validOwnerIds.Count == 1
+                && group.LeafComponentIds.Count > 0
                 && group.LeafComponentIds.Distinct(StringComparer.Ordinal).Count() == group.LeafComponentIds.Count;
             foreach (var leafId in group.LeafComponentIds)
             {
                 if (!sourceNodes.ContainsKey(leafId))
-                {
                     valid = false;
-                    break;
-                }
 
                 var records = memberships.GetValueOrDefault(leafId) ?? [];
-                if (records.Length != 1)
-                {
-                    valid = false;
-                    break;
-                }
-
-                var membership = records[0];
-                if (membership.ClassificationSource == ArchitectureClassificationSource.Unclassified
-                    || string.IsNullOrWhiteSpace(membership.ArchitecturalComponentId)
-                    || !double.IsFinite(membership.Confidence)
-                    || membership.Confidence is < 0 or > 1
-                    || !regions.ContainsKey(membership.ArchitecturalComponentId))
-                {
-                    valid = false;
-                    break;
-                }
-
-                validOwnerIds.Add(membership.ArchitecturalComponentId);
+                if (records.Length == 1
+                    && !string.IsNullOrWhiteSpace(records[0].ArchitecturalComponentId)
+                    && regions.ContainsKey(records[0].ArchitecturalComponentId))
+                    validOwnerIds.Add(records[0].ArchitecturalComponentId);
             }
 
-            valid &= validOwnerIds.Count == 1;
+            var contributingRegionIds = validOwnerIds
+                .Where(regionGroupByLeafId.ContainsKey)
+                .Select(regionId => regionGroupByLeafId[regionId])
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(regionId => regionId, StringComparer.Ordinal)
+                .ToArray();
             var ownerId = valid ? validOwnerIds.Single() : null;
             var ownerGroupId = ownerId is not null && regionGroupByLeafId.TryGetValue(ownerId, out var groupId)
                 ? groupId
                 : null;
+            var classificationStatus = group.ClassificationStatus;
+            var category = classificationStatus switch
+            {
+                ArchitectureClassificationStatus.Mixed => "Mixed ownership",
+                ArchitectureClassificationStatus.Conflicting => "Conflicting classification",
+                ArchitectureClassificationStatus.Classified when ownerGroupId is not null => group.ComponentKind ?? "Code container",
+                _ => "Unclassified code container"
+            };
             var detail = string.Join(", ", group.Languages);
             var node = new SystemLandscapeTopologyNodeViewModel
             {
                 Id = group.GroupKey,
                 Name = group.Name,
-                Category = valid && ownerGroupId is not null ? group.ComponentKind ?? "Code container" : "Unclassified code container",
+                Category = category,
                 Detail = detail,
                 ParentRegionId = ownerGroupId,
-                IsUnclassified = !valid || ownerGroupId is null,
+                ContributingRegionIds = contributingRegionIds,
+                ClassificationStatus = classificationStatus,
+                IsUnclassified = classificationStatus is ArchitectureClassificationStatus.Unknown or ArchitectureClassificationStatus.Conflicting
+                    || classificationStatus == ArchitectureClassificationStatus.Classified && ownerGroupId is null,
                 LeafComponentIds = group.LeafComponentIds
             };
             TopologyNodes.Add(node);

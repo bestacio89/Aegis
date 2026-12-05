@@ -52,20 +52,21 @@ public static class ArchitectureGraphRollup
                         applicationPackage);
                 });
 
-        return Apply(projection, policyOverride, depth, partitionBasePackages);
+        return Apply(projection, policyOverride, depth, partitionBasePackages, context);
     }
 
     public static ArchitectureGraphRollupResult Apply(
         ArchitectureGraphProjection projection,
         string? basePackage,
         int depth) =>
-        Apply(projection, basePackage, depth, null);
+        Apply(projection, basePackage, depth, null, null);
 
     private static ArchitectureGraphRollupResult Apply(
         ArchitectureGraphProjection projection,
         string? basePackage,
         int depth,
-        IReadOnlyDictionary<PackagePartition, string>? partitionBasePackages)
+        IReadOnlyDictionary<PackagePartition, string>? partitionBasePackages,
+        ProjectArchitectureContext? context)
     {
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentOutOfRangeException.ThrowIfLessThan(depth, 1);
@@ -99,6 +100,19 @@ public static class ArchitectureGraphRollup
             ? $"Base package: resolved per module/language partition ({resolvedBasePackagesByPartition.Count})"
             : $"Base package: {(string.IsNullOrWhiteSpace(resolvedBasePackage) ? "package root" : resolvedBasePackage)}";
 
+        var membershipsByCodeComponent = context?.ArchitecturalComponentMemberships
+            .Where(item => !string.IsNullOrWhiteSpace(item.CodeComponentId))
+            .GroupBy(item => item.CodeComponentId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        var diagnosticsByCodeComponent = context?.ArchitectureClassificationDiagnostics
+            .Where(item => !string.IsNullOrWhiteSpace(item.CodeComponentId))
+            .GroupBy(item => item.CodeComponentId!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        var componentsById = context?.ArchitecturalComponents
+            .Where(item => !string.IsNullOrWhiteSpace(item.Id))
+            .GroupBy(item => item.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+
         var groupedNodes = new Dictionary<string, NodeBuilder>(StringComparer.Ordinal);
         var nodeGroupByLeafId = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -125,11 +139,15 @@ public static class ArchitectureGraphRollup
                     node.ResourceProvider,
                     node.ResourceIdentity,
                     node.ResourceKind,
-                    node.IsTestScoped);
+                    node.IsTestScoped,
+                    membershipsByCodeComponent,
+                    diagnosticsByCodeComponent,
+                    componentsById);
                 groupedNodes.Add(grouping.GroupKey, builder);
             }
 
             builder.AddLanguage(node.Language);
+            builder.AddClassification(node.Id, node.ArchitecturalRole);
             builder.LeafComponentIds.Add(node.Id);
             nodeGroupByLeafId[node.Id] = grouping.GroupKey;
         }
@@ -277,8 +295,20 @@ public static class ArchitectureGraphRollup
         string? resourceProvider,
         string? resourceIdentity,
         string? resourceKind,
-        bool isTestScoped)
+        bool isTestScoped,
+        IReadOnlyDictionary<string, ArchitecturalComponentMembership[]>? membershipsByCodeComponent,
+        IReadOnlyDictionary<string, ArchitectureClassificationDiagnostic[]>? diagnosticsByCodeComponent,
+        IReadOnlyDictionary<string, ArchitecturalComponentContext[]>? componentsById)
     {
+        private readonly IReadOnlyDictionary<string, ArchitecturalComponentMembership[]>? _membershipsByCodeComponent = membershipsByCodeComponent;
+        private readonly IReadOnlyDictionary<string, ArchitectureClassificationDiagnostic[]>? _diagnosticsByCodeComponent = diagnosticsByCodeComponent;
+        private readonly IReadOnlyDictionary<string, ArchitecturalComponentContext[]>? _componentsById = componentsById;
+        private readonly HashSet<string> _architecturalComponentIds = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _architecturalRoles = new(StringComparer.Ordinal);
+        private int _classifiedLeafCount;
+        private int _unknownLeafCount;
+        private int _conflictingLeafCount;
+
         public string GroupKey { get; } = groupKey;
         public string Name { get; } = name;
         public int Depth { get; } = depth;
@@ -301,6 +331,80 @@ public static class ArchitectureGraphRollup
                 _languages.Add(language);
         }
 
+        public void AddClassification(string codeComponentId, string? projectedRole)
+        {
+            if (Kind != ArchitectureGraphNodeKind.CodeComponent)
+                return;
+
+            if (_membershipsByCodeComponent is null)
+            {
+                AddArchitecturalRole(projectedRole);
+                return;
+            }
+
+            var memberships = _membershipsByCodeComponent.GetValueOrDefault(codeComponentId) ?? [];
+            if (memberships.Length > 1)
+            {
+                _conflictingLeafCount++;
+                return;
+            }
+
+            if (memberships.Length == 0)
+            {
+                _unknownLeafCount++;
+                AddArchitecturalRole(projectedRole);
+                return;
+            }
+
+            var membership = memberships[0];
+            if (!double.IsFinite(membership.Confidence)
+                || membership.Confidence is < 0 or > 1)
+            {
+                _unknownLeafCount++;
+                AddArchitecturalRole(projectedRole);
+                return;
+            }
+
+            if (membership.ClassificationSource == ArchitectureClassificationSource.Unclassified
+                || string.IsNullOrWhiteSpace(membership.ArchitecturalComponentId))
+            {
+                var hasConflictDiagnostic = (_diagnosticsByCodeComponent?.GetValueOrDefault(codeComponentId) ?? [])
+                    .Any(diagnostic =>
+                        diagnostic.Code.Contains("Conflicting", StringComparison.OrdinalIgnoreCase)
+                        || diagnostic.Code.Contains("Ambiguous", StringComparison.OrdinalIgnoreCase));
+                if (hasConflictDiagnostic)
+                    _conflictingLeafCount++;
+                else
+                    _unknownLeafCount++;
+                AddArchitecturalRole(projectedRole);
+                return;
+            }
+
+            var components = _componentsById?.GetValueOrDefault(membership.ArchitecturalComponentId) ?? [];
+            if (components.Length == 0)
+            {
+                _unknownLeafCount++;
+                AddArchitecturalRole(projectedRole);
+                return;
+            }
+
+            if (components.Length > 1)
+            {
+                _conflictingLeafCount++;
+                return;
+            }
+
+            _classifiedLeafCount++;
+            _architecturalComponentIds.Add(membership.ArchitecturalComponentId);
+            AddArchitecturalRole(components[0].Role ?? projectedRole);
+        }
+
+        private void AddArchitecturalRole(string? role)
+        {
+            if (!string.IsNullOrWhiteSpace(role))
+                _architecturalRoles.Add(role.Trim());
+        }
+
         public void AddInternalRelationship(string scope, int count)
         {
             _internalRelationshipCounts[scope] = checked(_internalRelationshipCounts.GetValueOrDefault(scope) + count);
@@ -312,6 +416,15 @@ public static class ArchitectureGraphRollup
             var language = languages.Length > 1
                 ? GetLanguageFamily(Language)
                 : languages.FirstOrDefault() ?? Language;
+            var roles = _architecturalRoles.OrderBy(role => role, StringComparer.Ordinal).ToArray();
+            var componentIds = _architecturalComponentIds.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            var classificationStatus = _conflictingLeafCount > 0
+                ? ArchitectureClassificationStatus.Conflicting
+                : _classifiedLeafCount == 0
+                    ? ArchitectureClassificationStatus.Unknown
+                    : _unknownLeafCount > 0 || componentIds.Length > 1
+                        ? ArchitectureClassificationStatus.Mixed
+                        : ArchitectureClassificationStatus.Classified;
 
             return new ArchitectureGraphRollupNode
             {
@@ -321,14 +434,24 @@ public static class ArchitectureGraphRollup
                 Kind = Kind,
                 Language = language,
                 Languages = Array.AsReadOnly(languages),
-            ComponentKind = ComponentKind,
-            ArchitecturalRole = ArchitecturalRole,
-            ModulePath = ModulePath,
-            ResourceProvider = ResourceProvider,
-            ResourceIdentity = ResourceIdentity,
-            ResourceKind = ResourceKind,
-            IsTestScoped = IsTestScoped,
-            LeafComponentIds = Array.AsReadOnly(LeafComponentIds.OrderBy(id => id, StringComparer.Ordinal).ToArray()),
+                ComponentKind = ComponentKind,
+                ArchitecturalRole = Kind == ArchitectureGraphNodeKind.CodeComponent && _membershipsByCodeComponent is not null
+                    ? (roles.Length == 0 ? null : string.Join(" · ", roles))
+                    : ArchitecturalRole,
+                ArchitecturalRoles = Array.AsReadOnly(roles),
+                ArchitecturalComponentIds = Array.AsReadOnly(componentIds),
+                ClassificationStatus = _membershipsByCodeComponent is null || Kind != ArchitectureGraphNodeKind.CodeComponent
+                    ? ArchitectureClassificationStatus.Unknown
+                    : classificationStatus,
+                ClassifiedLeafCount = _classifiedLeafCount,
+                UnknownLeafCount = _unknownLeafCount,
+                ConflictingLeafCount = _conflictingLeafCount,
+                ModulePath = ModulePath,
+                ResourceProvider = ResourceProvider,
+                ResourceIdentity = ResourceIdentity,
+                ResourceKind = ResourceKind,
+                IsTestScoped = IsTestScoped,
+                LeafComponentIds = Array.AsReadOnly(LeafComponentIds.OrderBy(id => id, StringComparer.Ordinal).ToArray()),
                 InternalRelationshipCounts = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(
                     new Dictionary<string, int>(_internalRelationshipCounts, StringComparer.Ordinal))
             };

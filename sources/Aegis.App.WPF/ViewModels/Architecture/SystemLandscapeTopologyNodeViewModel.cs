@@ -1,3 +1,4 @@
+using Aegis.Shared.Architecture.Enums;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -11,6 +12,8 @@ public sealed partial class SystemLandscapeTopologyNodeViewModel : ObservableObj
     public string Category { get; init; } = string.Empty;
     public string Detail { get; init; } = string.Empty;
     public string? ParentRegionId { get; init; }
+    public IReadOnlyList<string> ContributingRegionIds { get; init; } = Array.Empty<string>();
+    public ArchitectureClassificationStatus ClassificationStatus { get; init; } = ArchitectureClassificationStatus.Unknown;
     public int HierarchyDepth { get; init; }
     public bool IsRegion { get; init; }
     public bool IsUnclassified { get; init; }

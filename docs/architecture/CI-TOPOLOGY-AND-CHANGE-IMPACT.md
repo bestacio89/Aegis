@@ -46,6 +46,9 @@ The six validation groups are reusable workflows invoked through workflow_call. 
 | Kotlin semantic adapter, K2 worker, or Kotlin/Gradle detector | Non-WPF and WPF for .NET host changes; Kotlin for Kotlin host/worker integration |
 | Python semantic adapter or worker | Non-WPF and WPF for .NET host changes; Python for Python worker integration |
 | Shared semantic model/contract or semantic enum | Non-WPF, WPF, Java, Kotlin and Python |
+| Gradle build models and Android/JVM classpath contracts | Non-WPF, WPF, Java and Kotlin |
+| Maven build models | Non-WPF, WPF and Java |
+| Kotlin Multiplatform build models | Non-WPF, WPF and Kotlin |
 | Shared JVM packaging action | WPF, Java and Kotlin |
 | Java or Kotlin worker implementation | Its worker gate and WPF, because the WPF application packages the shared JVM worker artifact |
 | Python worker or lifecycle harness | Python |

@@ -15,9 +15,12 @@ function Enable-SemanticWorkerImpact {
         [Parameter(Mandatory)][System.Collections.IDictionary] $Impact,
         [Parameter(Mandatory)][string] $FileName
     )
-    if ($FileName -match '^(JavaSemantic|JavaWorker|JavaSemanticFramework|IJavaWorker|Jvm)' -or $FileName -match 'KotlinJavaInterop') { $Impact.java = $true }
+    if ($FileName -match '^(JavaSemantic|JavaWorker|JavaSemanticFramework|IJavaWorker)' -or $FileName -match 'KotlinJavaInterop') { $Impact.java = $true }
     if ($FileName -match '^Kotlin|KotlinJavaInterop|^IKotlinWorker') { $Impact.kotlin = $true }
     if ($FileName -match '^Python|^IPythonWorker') { $Impact.python = $true }
+    if ($FileName -match '^(Android|AarArtifactExtractor|LocalJvmClasspathResolver|IJvmClasspathResolver|Jvm|Gradle)') {
+        $Impact.java = $true; $Impact.kotlin = $true
+    }
     if ($FileName -match '^(ISemanticAnalysis|SemanticAnalysisCoordinator|SemanticAnalysisExecutionContext|SemanticAnalysisPipeline)') {
         $Impact.java = $true; $Impact.kotlin = $true; $Impact.python = $true
     }
@@ -103,9 +106,12 @@ function Get-CiImpact {
         }
         if ($path.StartsWith('sources/Aegis.Shared/Architecture/Models/', [System.StringComparison]::OrdinalIgnoreCase)) {
             $impact.non_wpf = $true; $impact.wpf = $true
-            if ($fileName -match '^(Semantic|ArchitectureComponentContext|ProjectArchitectureContext|ProjectModuleContext|ProjectSourceRoot|Gradle|Maven|KotlinMultiplatform)') {
+            if ($fileName -match '^(Semantic|ArchitectureComponentContext|ProjectArchitectureContext|ProjectModuleContext|ProjectSourceRoot)') {
                 $impact.java = $true; $impact.kotlin = $true; $impact.python = $true
             }
+            if ($fileName -match '^Gradle') { $impact.java = $true; $impact.kotlin = $true }
+            if ($fileName -match '^Maven') { $impact.java = $true }
+            if ($fileName -match '^KotlinMultiplatform') { $impact.kotlin = $true }
             continue
         }
         if ($path.StartsWith('sources/Aegis.Shared/Architecture/Enums/', [System.StringComparison]::OrdinalIgnoreCase)) {

@@ -5,12 +5,12 @@ permissions:
   contents: read
 jobs:
   kotlin-semantic-worker:
-    name: Kotlin K2 semantic extraction (${ matrix.os }})
+    name: Kotlin K2 semantic extraction (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${ matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -30,19 +30,19 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aegis-kotlin-worker-${ matrix.os }}
+          name: aegis-kotlin-worker-${{ matrix.os }}
           path: |
             tools/kotlin-worker-prototype/target/runtime/**
             tools/kotlin-worker-prototype/target/bom.json
           if-no-files-found: warn
           retention-days: 14
   kotlin-host-integration:
-    name: .NET host and packaged Kotlin worker (${ matrix.os }})
+    name: .NET host and packaged Kotlin worker (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${ matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -58,5 +58,5 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Run production Kotlin host integration
         env:
-          AEGIS_JAVA_WORKER_PACKAGE: ${ github.workspace }}/artifacts/java-worker-package/Java
+          AEGIS_JAVA_WORKER_PACKAGE: ${{ github.workspace }}/artifacts/java-worker-package/Java
         run: dotnet test tests/Aegis.Architecture.Tests/Aegis.Architecture.Tests.csproj --configuration Release --filter "FullyQualifiedName~KotlinSemanticAnalysisEndToEndTests"

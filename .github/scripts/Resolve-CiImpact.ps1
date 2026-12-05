@@ -92,7 +92,7 @@ function Get-CiImpact {
         }
         if ($path.StartsWith('sources/Aegis.Architecture/Analysis/Detectors/', [System.StringComparison]::OrdinalIgnoreCase)) {
             $impact.non_wpf = $true; $impact.wpf = $true
-            if ($fileName -match 'Java|Maven') { $impact.java = $true }
+            if ($fileName -match 'Java|Maven|Gradle|Android') { $impact.java = $true }
             if ($fileName -match 'Kotlin|Gradle|Android') { $impact.kotlin = $true }
             continue
         }

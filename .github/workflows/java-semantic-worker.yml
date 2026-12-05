@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: java-semantic-worker-${ github.event.pull_request.number || github.ref }}
+  group: java-semantic-worker-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   worker-tests:
@@ -31,9 +31,9 @@ jobs:
           path: tools/java-worker-prototype/target/surefire-reports/
           if-no-files-found: warn
   private-runtime-probe:
-    name: Probe private JDT runtime (${ matrix.os }})
+    name: Probe private JDT runtime (${{ matrix.os }})
     needs: worker-tests
-    runs-on: ${ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -64,21 +64,21 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
-          docker run --rm -v "${ github.workspace }}:/src" ghcr.io/google/osv-scanner:v2.7.1 scan -L /src/artifacts/java-worker-package/Java/worker/sbom.cdx.json --format json --output-file /src/artifacts/java-worker-package/worker-osv-report.json
+          docker run --rm -v "${{ github.workspace }}:/src" ghcr.io/google/osv-scanner:v2.7.1 scan -L /src/artifacts/java-worker-package/Java/worker/sbom.cdx.json --format json --output-file /src/artifacts/java-worker-package/worker-osv-report.json
       - name: Upload private runtime and process evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: java-worker-private-runtime-${ matrix.os }}
+          name: java-worker-private-runtime-${{ matrix.os }}
           path: artifacts/java-worker-package/
           if-no-files-found: warn
   host-integration:
-    name: .NET host and packaged JDT worker (${ matrix.os }})
+    name: .NET host and packaged JDT worker (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -99,5 +99,5 @@ jobs:
           dotnet-version: 10.0.x
       - name: Run production Java host integration
         env:
-          AEGIS_JAVA_WORKER_PACKAGE: ${ github.workspace }}/artifacts/java-worker-package/Java
+          AEGIS_JAVA_WORKER_PACKAGE: ${{ github.workspace }}/artifacts/java-worker-package/Java
         run: dotnet test tests/Aegis.Architecture.Tests/Aegis.Architecture.Tests.csproj --configuration Release --filter "FullyQualifiedName~JavaSemanticAnalysisEndToEndTests"

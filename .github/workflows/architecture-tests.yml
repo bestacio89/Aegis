@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: non-wpf-quality-gates-${ github.event.pull_request.number || github.ref }}
+  group: non-wpf-quality-gates-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   non-wpf-quality-gates:

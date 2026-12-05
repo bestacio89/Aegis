@@ -78,7 +78,14 @@ class FactCollector(ast.NodeVisitor):
         header_expressions: list[ast.AST] = []
         if isinstance(node, ast.ClassDef):
             for base in node.bases:
-                self._syntax_fact("classBase", base)
+                self._syntax_fact(
+                    "classBase",
+                    base,
+                    **({
+                        "declarationIdentity": qualified_name,
+                        "declarationKind": kind,
+                    } if self.capture_structured else {}),
+                )
                 header_expressions.append(base)
             header_expressions.extend(keyword.value for keyword in node.keywords)
         else:

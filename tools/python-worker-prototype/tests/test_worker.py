@@ -145,6 +145,26 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertEqual("handle", return_annotation["declarationIdentity"])
         self.assertEqual("Result", return_annotation["expression"])
 
+    def test_v4_correlates_class_bases_to_the_owning_declaration(self) -> None:
+        source = (
+            "class Envelope(\\n"
+            "    contracts.Message[CreateOrder],\\n"
+            "    mixins.Auditable,\\n"
+            "):\\n"
+            "    class Nested(InnerContract):\\n"
+            "        pass\\n"
+        )
+        facts = invoke(analyze_request(source, 4))["result"]["files"][0]["syntaxFacts"]
+        class_bases = [fact for fact in facts if fact["kind"] == "classBase"]
+        self.assertEqual(
+            [("Envelope", "class", "contracts.Message[CreateOrder]"),
+             ("Envelope", "class", "mixins.Auditable"),
+             ("Envelope.Nested", "class", "InnerContract")],
+            [(fact["declarationIdentity"], fact["declarationKind"], fact["expression"])
+             for fact in class_bases],
+        )
+        self.assertEqual([2, 3, 6], [fact["line"] for fact in class_bases])
+
     def test_v4_preserves_call_argument_kinds_and_parent_call_location(self) -> None:
         source = (
             "def handle(command, *items, correlation_id=None, **options):\n"

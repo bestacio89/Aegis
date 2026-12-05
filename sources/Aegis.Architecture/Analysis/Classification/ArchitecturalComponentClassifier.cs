@@ -38,6 +38,13 @@ public static class ArchitecturalComponentClassifier
         context.ArchitecturalComponents.Clear();
         context.ArchitecturalComponentMemberships.Clear();
 
+        var symbolIndex = context.SemanticSymbolIndex
+            ?? SemanticSymbolIndex.Create(context.SemanticAnalysisRuns);
+        context.SemanticSymbolIndex = symbolIndex;
+        context.ClassificationEvidenceRegistry = ArchitecturalClassificationEvidenceRegistry.Create(
+            symbolIndex,
+            context.ArchitectureComponents);
+
         var diagnostics = context.ArchitectureClassificationDiagnostics
             .Where(diagnostic => diagnostic.Code.StartsWith("ModuleLayer", StringComparison.Ordinal))
             .ToList();
@@ -71,6 +78,7 @@ public static class ArchitecturalComponentClassifier
                 });
 
                 context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
                     codeComponent,
                     "Conflicting explicit mappings prevent a deterministic classification."));
                 continue;
@@ -114,6 +122,7 @@ public static class ArchitecturalComponentClassifier
                     });
 
                     context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                        context,
                         codeComponent,
                         "Conflicting Java package responsibility signals require an explicit architecture mapping."));
                     continue;
@@ -140,6 +149,7 @@ public static class ArchitecturalComponentClassifier
                 }
 
                 context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
                     codeComponent,
                     "No reliable responsibility convention was found in the Java package identity."));
 
@@ -171,6 +181,7 @@ public static class ArchitecturalComponentClassifier
                 });
 
                 context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
                     codeComponent,
                     "Conflicting convention signals require an explicit architecture mapping."));
                 continue;
@@ -201,6 +212,7 @@ public static class ArchitecturalComponentClassifier
             }
 
             context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                context,
                 codeComponent,
                 "No explicit mapping or sufficiently strong architectural convention was found."));
 
@@ -671,11 +683,13 @@ public static class ArchitecturalComponentClassifier
             Confidence = confidence,
             ClassificationRuleId = ruleId,
             MatchedIdentity = matchedIdentity,
+            EvidenceIds = GetEvidenceIds(context, codeComponent.Id),
             Explanation = explanation
         });
     }
 
     private static ArchitecturalComponentMembership CreateUnclassifiedMembership(
+        ProjectArchitectureContext context,
         ArchitectureComponentContext component,
         string explanation) =>
         new()
@@ -685,8 +699,16 @@ public static class ArchitecturalComponentClassifier
             ClassificationSource = ArchitectureClassificationSource.Unclassified,
             Confidence = 0,
             MatchedIdentity = component.QualifiedName,
+            EvidenceIds = GetEvidenceIds(context, component.Id),
             Explanation = explanation
         };
+
+    private static List<string> GetEvidenceIds(
+        ProjectArchitectureContext context,
+        string codeComponentId) =>
+        context.ClassificationEvidenceRegistry?.ForCodeComponent(codeComponentId)
+            .Select(evidence => evidence.EvidenceId)
+            .ToList() ?? [];
 
     private static string CreateConventionComponentId(
         ArchitectureComponentContext component,

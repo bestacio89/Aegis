@@ -290,6 +290,10 @@ public sealed class ProjectArchitectureContext
     [System.Text.Json.Serialization.JsonIgnore]
     public SemanticSymbolIndex? SemanticSymbolIndex { get; set; }
 
+    /// <summary>Lossless classification evidence index derived from the current semantic declaration snapshot.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ArchitecturalClassificationEvidenceRegistry? ClassificationEvidenceRegistry { get; set; }
+
     /// <summary>
     /// Snapshot-scoped normalized view of native semantic relationship evidence.
     /// Derived from the relationship registry and symbol index; excluded from

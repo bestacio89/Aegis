@@ -1,19 +1,7 @@
 name: Python semantic worker
 
 on:
-  pull_request:
-    branches:
-      - develop
-    paths:
-      - 'tools/python-worker-prototype/**'
-      - 'tools/python-worker-harness/**'
-      - 'sources/Aegis.Architecture/**'
-      - 'sources/Aegis.App.WPF/App.xaml.cs'
-      - 'sources/Aegis.App.WPF/config/appsettings.json'
-      - 'tests/Aegis.Architecture.Tests/**'
-      - '.github/workflows/python-semantic-worker.yml'
-      - 'docs/architecture/PYTHON-SEMANTIC-FOUNDATION-DECISION-RECORD.md'
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

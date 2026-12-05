@@ -16,6 +16,8 @@ public static class ArchitecturalComponentClassifier
     [
         "api",
         "application",
+        "business",
+        "services",
         "client",
         "consumer",
         "contracts",
@@ -102,6 +104,54 @@ public static class ArchitecturalComponentClassifier
                     mapping.Id,
                     mapping.Value,
                     $"Explicit {mapping.MatchKind} mapping '{mapping.Id}' matched '{mapping.Value}'.");
+                continue;
+            }
+
+            var taxonomyInference = ArchitecturalRoleTaxonomy.Infer(
+                codeComponent.Language,
+                [codeComponent.QualifiedName, codeComponent.Name, codeComponent.BuildModuleName]);
+
+            if (taxonomyInference.IsApplicable)
+            {
+                if (taxonomyInference.IsAmbiguous)
+                {
+                    diagnostics.Add(new ArchitectureClassificationDiagnostic
+                    {
+                        Code = "ArchitectureClassificationConflictingConventions",
+                        Severity = "Warning",
+                        Message = $"Code container '{codeComponent.QualifiedName}' contains conflicting canonical taxonomy signals.",
+                        CodeComponentId = codeComponent.Id,
+                        Language = codeComponent.Language,
+                        ModulePath = codeComponent.BuildModulePath,
+                        AffectsCoverage = true
+                    });
+
+                    context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                        context,
+                        codeComponent,
+                        "Conflicting cross-language taxonomy signals require an explicit architecture mapping."));
+                    continue;
+                }
+
+                var taxonomyRole = taxonomyInference.Role!;
+                var taxonomyComponentId = CreateConventionComponentId(
+                    codeComponent,
+                    context.RootPath,
+                    taxonomyRole.ToLowerInvariant());
+                AddMembership(
+                    context,
+                    componentMembers,
+                    componentMetadata,
+                    codeComponent,
+                    taxonomyComponentId,
+                    taxonomyRole,
+                    taxonomyRole,
+                    null,
+                    ArchitectureClassificationSource.Convention,
+                    ConventionConfidence,
+                    $"taxonomy:{codeComponent.Language.ToLowerInvariant()}:{taxonomyRole.ToLowerInvariant()}",
+                    codeComponent.QualifiedName,
+                    $"The {codeComponent.Language} code-container identity maps to canonical role '{taxonomyRole}'.");
                 continue;
             }
 

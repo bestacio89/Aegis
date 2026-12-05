@@ -147,7 +147,9 @@ All providers must retain the distinction between semantic target ambiguity and 
 - **PY-2:** Prove the host-managed CPython worker lifecycle and security boundary.
 - **PY-3:** Implement module/import ownership and semantic facts, then turn the applicable module, import, declaration, type and call matrix into executable fixtures.
 - **PY-4:** Add framework fixture families for Django, FastAPI, Flask and SQLAlchemy.
-- **PY-5:** Integrate Mediator and Repository evaluators against positive, negative, ambiguous and incomplete fixtures.
+- **PY-5-A:** Extend the worker fact corpus with declaration-correlated parameters/annotations/decorators, structured call arguments and assignment observations. Execute positive, negative, conditional and fact-budget fixtures while preserving protocol v1–v3 compatibility.
+- **PY-5-B:** Integrate Mediator semantics against positive, negative, ambiguous and incomplete fixtures.
+- **PY-5-C:** Integrate Repository semantics against positive, negative, ambiguous and incomplete fixtures.
 - **PY-6:** Run security, determinism, performance and cross-language regression acceptance on the exact final PR head.
 
 No fixture family is considered complete until its positive, negative, ambiguous and incomplete boundaries are executable and passing.

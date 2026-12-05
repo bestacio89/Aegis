@@ -15,11 +15,13 @@ Process isolation is not an OS sandbox. The prototype proves that project code i
 
 ## Protocol
 
-The worker supports explicit protocol versions 1 and 2. Version 1 retains its original handshake capabilities and analysis response shape. Version 2 adds source-located declaration and import facts while preserving the existing parse, scope, token, and syntax-diagnostic fields.
+The worker supports explicit protocol versions 1 through 4. Each protocol version preserves the response shape and capabilities of earlier versions; newer syntax facts are emitted only when requested. Version 1 retains the original handshake capabilities and analysis response shape. Version 2 adds source-located declaration and import facts. Version 3 adds bounded syntax observations for decorators, calls, attributes, class bases, literal arguments, and binding mutations. Version 4 adds structured function-signature, call-argument, decorator-association, and assignment observations.
 
 Version 2 declaration facts include classes, functions, and async functions, including nested declarations. Import facts include import and from-import statements, aliases, wildcard imports, relative-import levels, lexical scope, and source locations. A literal, unconditional module-level `__all__` list or tuple of string constants is also reported as export evidence. Dynamic, repeated, augmented, conditional, or otherwise non-literal assignments are marked incomplete; source is never evaluated to compute exports. Declarations and imports nested under conditional control-flow are marked as not unconditionally module-level and cannot silently become re-exports.
 
-Facts are syntax observations only: the worker does not resolve module identities, evaluate dynamic `__all__`, or infer runtime exports. Per-file and per-request fact budgets bound extraction. A file with omitted facts reports `factsComplete=false` and `omittedFactCount`; the run reports `factLimitExceeded`.
+Version 4 emits parameter facts with declaration identity, parameter kind, optional annotation expression, and default-presence metadata; return-annotation facts are correlated to their declaration. Decorator observations carry the declaration identity they decorate. Each call argument is emitted separately with positional, starred, keyword, or keyword-expansion kind and the parent call source location. Assignment observations retain target and value expressions and the syntactic operator; they do not resolve the target or infer a resulting value.
+
+Facts are syntax observations only: the worker does not resolve module identities, evaluate dynamic `__all__`, infer runtime exports, bind a call receiver, or classify architecture patterns. Per-file and per-request fact budgets bound extraction. A file with omitted facts reports `factsComplete=false` and `omittedFactCount`; the run reports `factLimitExceeded`.
 
 Both versions use one UTF-8 JSON line per process invocation. An analyze payload contains files with path and source string fields. Paths are provenance labels only; the worker does not open them.
 

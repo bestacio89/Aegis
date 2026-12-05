@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Aegis.Shared.Architecture.Enums;
 
 namespace Aegis.Shared.Architecture.Models;
@@ -8,6 +9,7 @@ namespace Aegis.Shared.Architecture.Models;
 /// </summary>
 public sealed class ArchitecturalComponentConfidenceSummary
 {
+    [JsonConstructor]
     private ArchitecturalComponentConfidenceSummary(
         int classifiedMembershipCount,
         double? minimumConfidence,

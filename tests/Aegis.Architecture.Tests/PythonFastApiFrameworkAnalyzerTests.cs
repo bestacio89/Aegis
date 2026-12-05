@@ -24,8 +24,8 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
                 Import("from", "fastapi", "APIRouter", null, 1)
             ],
             [
-                Fact("call", "Api()", "Api", 2),
-                Fact("call", "APIRouter()", "APIRouter", 3)
+                Fact("call", "Api()", null, 2),
+                Fact("call", "APIRouter()", null, 3)
             ]);
         var context = Context(workspace.Root, "Python Standard");
 
@@ -61,9 +61,9 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
                 Import("from", "fastapi", "Query", null, 2)
             ],
             [
-                Fact("call", "fa.FastAPI()", "fa.FastAPI", 3),
-                Fact("call", "Inject(provider)", "Inject", 4),
-                Fact("call", "Query(default=1)", "Query", 5)
+                Fact("call", "fa.FastAPI()", null, 3),
+                Fact("call", "Inject(provider)", null, 4),
+                Fact("call", "Query(default=1)", null, 5)
             ]);
         var context = Context(workspace.Root);
 
@@ -105,7 +105,7 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
         var file = ParsedFile(
             source,
             [Import("from", "fastapi", "FastAPI", null, 2, isConditional: true)],
-            [Fact("call", "FastAPI()", "FastAPI", 3, isConditional: true)]);
+            [Fact("call", "FastAPI()", null, 3, isConditional: true)]);
         var context = Context(workspace.Root, "Python Standard");
 
         PythonFastApiFrameworkAnalyzer.Analyze(context, context.Modules.Single(), scope, Result(file));
@@ -128,8 +128,8 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
             source,
             [Import("from", "fastapi", "FastAPI", "Api", 1)],
             [
-                Fact("call", "Api()", "Api", 3),
-                Fact("bindingMutation", "Api = custom_factory", "Api", 2, name: "Api")
+                Fact("call", "Api()", null, 3),
+                Fact("bindingMutation", "Api = custom_factory", null, 2, name: "Api")
             ]);
         var context = Context(workspace.Root);
 
@@ -148,7 +148,7 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
         var file = ParsedFile(
             source,
             [Import("from", "fastapi", "FastAPI", null, 1)],
-            [Fact("call", "FastAPI()", "FastAPI", 2)]) with
+            [Fact("call", "FastAPI()", null, 2)]) with
         {
             FactsComplete = false
         };
@@ -181,7 +181,7 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
         var file = ParsedFile(
             test,
             [Import("from", "fastapi", "FastAPI", null, 1)],
-            [Fact("call", "FastAPI()", "FastAPI", 2)]);
+            [Fact("call", "FastAPI()", null, 2)]);
         var context = Context(workspace.Root, "Python Standard");
 
         PythonFastApiFrameworkAnalyzer.Analyze(context, context.Modules.Single(), scope, Result(file));
@@ -203,13 +203,59 @@ public sealed class PythonFastApiFrameworkAnalyzerTests
         var file = ParsedFile(
             source,
             [Import("from", "fastapi", "FastAPI", null, 1)],
-            [Fact("call", "FastAPI()", "FastAPI", 2)]);
+            [Fact("call", "FastAPI()", null, 2)]);
 
         PythonFastApiFrameworkAnalyzer.Analyze(context, context.Modules.Single(), scope, Result(file));
 
         context.Modules.Single().Framework.Should().Be("Multi-Framework");
         context.Framework.Should().Be("Multi-Framework");
         context.Modules.Single().Frameworks.Should().Contain("Django").And.Contain("FastAPI");
+    }
+
+    [Fact]
+    public void Duplicate_local_import_aliases_are_not_resolved()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var source = Path.GetFullPath(workspace.WriteFile(
+            "src/application.py",
+            "from fastapi import FastAPI as Api\\n"
+            + "from other_package import Factory as Api\\n"
+            + "app = Api()\\n"));
+        var scope = Scope(workspace.Root, source);
+        var file = ParsedFile(
+            source,
+            [
+                Import("from", "fastapi", "FastAPI", "Api", 1),
+                Import("from", "other_package", "Factory", "Api", 2)
+            ],
+            [Fact("call", "Api()", null, 3)]);
+        var context = Context(workspace.Root);
+
+        PythonFastApiFrameworkAnalyzer.Analyze(context, context.Modules.Single(), scope, Result(file));
+
+        context.FrameworkEvidence.Should().BeEmpty();
+        context.Framework.Should().BeNull();
+    }
+
+    [Fact]
+    public void Import_declared_after_call_cannot_resolve_that_call()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var source = Path.GetFullPath(workspace.WriteFile(
+            "src/application.py",
+            "app = Api()\\n"
+            + "from fastapi import FastAPI as Api\\n"));
+        var scope = Scope(workspace.Root, source);
+        var file = ParsedFile(
+            source,
+            [Import("from", "fastapi", "FastAPI", "Api", 2)],
+            [Fact("call", "Api()", null, 1)]);
+        var context = Context(workspace.Root);
+
+        PythonFastApiFrameworkAnalyzer.Analyze(context, context.Modules.Single(), scope, Result(file));
+
+        context.FrameworkEvidence.Should().BeEmpty();
+        context.Framework.Should().BeNull();
     }
 
     private static ProjectArchitectureContext Context(string root, string? moduleFramework = null)

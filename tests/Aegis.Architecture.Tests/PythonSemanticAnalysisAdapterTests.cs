@@ -663,6 +663,96 @@ public sealed class PythonSemanticAnalysisAdapterTests
             .Which.ResolutionStatus.Should().Be(SemanticResolutionStatus.Unresolved);
     }
 
+
+    [Fact]
+    public async Task Resolves_constructor_parameter_annotation_as_repository_consumer_evidence()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var source = """
+            class IOrderRepository:
+                pass
+
+            class OrderService:
+                def __init__(self, repository: IOrderRepository):
+                    self.repository = repository
+            """;
+        var sourceFile = Path.GetFullPath(workspace.WriteFile("app.py", source));
+        var scope = new PythonModuleScope
+        {
+            ModuleName = "sample",
+            ModulePath = workspace.Root,
+            SourceFiles = [sourceFile],
+            ProductionFiles = [sourceFile],
+            TestFiles = [],
+            GeneratedFiles = [],
+            UnclassifiedFiles = [],
+            SourceRoots = [new PythonSourceRootScope
+            {
+                Path = workspace.Root,
+                Ownership = "Production",
+                Origin = "Explicit"
+            }],
+            IsComplete = true
+        };
+        var workerFile = File(sourceFile, source) with
+        {
+            Declarations =
+            [
+                new PythonWorkerDeclaration
+                {
+                    Kind = "class", Name = "IOrderRepository",
+                    QualifiedName = "IOrderRepository", ModuleLevel = true, Line = 1, Column = 0
+                },
+                new PythonWorkerDeclaration
+                {
+                    Kind = "class", Name = "OrderService",
+                    QualifiedName = "OrderService", ModuleLevel = true, Line = 4, Column = 0
+                },
+                new PythonWorkerDeclaration
+                {
+                    Kind = "function", Name = "__init__",
+                    QualifiedName = "OrderService.__init__", Scope = "OrderService",
+                    ModuleLevel = false, Line = 5, Column = 4
+                }
+            ],
+            SyntaxFacts =
+            [
+                new PythonWorkerSyntaxFact
+                {
+                    Kind = "parameter", Expression = "IOrderRepository",
+                    Scope = "OrderService", DeclarationIdentity = "OrderService.__init__",
+                    DeclarationKind = "function", Name = "repository",
+                    ParameterKind = "positionalOrKeyword", HasAnnotation = true,
+                    AnnotationExpression = "IOrderRepository", Line = 5, Column = 25
+                }
+            ]
+        };
+        var request = new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [sourceFile],
+            SourceRoots = [workspace.Root],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["python.moduleScopes"] = System.Text.Json.JsonSerializer.Serialize(new[] { scope })
+            }
+        };
+
+        var run = await new PythonSemanticAnalysisAdapter(
+            new FakePythonWorkerClient([workerFile])).AnalyzeAsync(request);
+
+        var relationship = run.Relationships.Should().ContainSingle(item =>
+            item.Kind == SemanticRelationshipKind.UsesAnnotation).Subject;
+        relationship.ResolutionStatus.Should().Be(SemanticResolutionStatus.Resolved);
+        relationship.SourceSymbolId.Should().Be(run.Symbols.Single(item => item.Name == "OrderService").Id);
+        relationship.TargetSymbolId.Should().Be(run.Symbols.Single(item => item.Name == "IOrderRepository").Id);
+        relationship.TargetTypeIdentity!.DefinitionName.Should().Be("app.IOrderRepository");
+        run.Capabilities.Should().Contain("constructor-parameter-annotations");
+    }
+
     [Fact]
     public async Task Returns_unsupported_when_trusted_cpython_is_not_configured()
     {

@@ -43,6 +43,9 @@ public sealed class DesignPatternPolicy
     public bool RequireAsyncMethods { get; set; } = false;
     public string RepositorySuffix { get; set; } = "Repository";
 
+    /// <summary>Exact Python repository abstractions recognized by semantic analysis.</summary>
+    public List<PythonRepositoryContractDefinition> PythonRepositoryContracts { get; set; } = [];
+
     // =========================================================================================================
     // 🔁 SINGLETON PATTERN
     // =========================================================================================================

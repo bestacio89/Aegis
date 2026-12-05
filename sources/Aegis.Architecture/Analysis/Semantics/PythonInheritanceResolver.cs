@@ -163,6 +163,195 @@ internal static class PythonInheritanceResolver
         }
     }
 
+
+    /// <summary>
+    /// Resolves constructor parameter annotations into declared consumer-to-contract
+    /// relationships. This is static declaration evidence, not proof of DI registration
+    /// or runtime selection.
+    /// </summary>
+    public static void AddConstructorParameterRelationships(
+        IReadOnlyList<PythonWorkerFileResult> files,
+        IReadOnlyList<PythonDeclarationFact> declarations,
+        IReadOnlyList<PythonImportFact> imports,
+        IReadOnlyList<PythonImportResolution> importResolutions,
+        IReadOnlyDictionary<string, bool> ownershipByPath,
+        IReadOnlyDictionary<string, string> moduleSymbolByFile,
+        IReadOnlyDictionary<(string Module, string Identity), string> moduleSymbolIds,
+        IReadOnlyDictionary<PythonDeclarationFact, string> declarationSymbolIds,
+        IReadOnlyList<ArchitectureDependencyEvidence> dependencies,
+        ICollection<SemanticSymbol> symbols,
+        ICollection<SemanticRelationship> relationships,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(declarations);
+        ArgumentNullException.ThrowIfNull(imports);
+        ArgumentNullException.ThrowIfNull(importResolutions);
+        ArgumentNullException.ThrowIfNull(ownershipByPath);
+        ArgumentNullException.ThrowIfNull(moduleSymbolByFile);
+        ArgumentNullException.ThrowIfNull(moduleSymbolIds);
+        ArgumentNullException.ThrowIfNull(declarationSymbolIds);
+        ArgumentNullException.ThrowIfNull(dependencies);
+        ArgumentNullException.ThrowIfNull(symbols);
+        ArgumentNullException.ThrowIfNull(relationships);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+
+        var filesByPath = files.ToDictionary(file => Path.GetFullPath(file.Path), PathComparer);
+        var resolutionsByImport = importResolutions
+            .GroupBy(item => item.Import)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var importsByFile = imports.GroupBy(item => item.SourceFilePath, PathComparer)
+            .ToDictionary(group => group.Key, group => group.ToArray(), PathComparer);
+        var declarationsByFile = declarations.GroupBy(item => item.SourceFilePath, PathComparer)
+            .ToDictionary(group => group.Key, group => group.ToArray(), PathComparer);
+
+        foreach (var file in files.Where(item => item.Status == "parsed"))
+        {
+            var path = Path.GetFullPath(file.Path);
+            if (!moduleSymbolByFile.ContainsKey(path) || !filesByPath.ContainsKey(path))
+                continue;
+
+            var fileDeclarations = declarationsByFile.TryGetValue(path, out var declared)
+                ? declared
+                : Array.Empty<PythonDeclarationFact>();
+            var fileImports = importsByFile.TryGetValue(path, out var imported)
+                ? imported
+                : Array.Empty<PythonImportFact>();
+
+            foreach (var fact in file.SyntaxFacts.Where(item =>
+                         item.Kind == "parameter"
+                         && item.HasAnnotation == true
+                         && !string.IsNullOrWhiteSpace(item.AnnotationExpression)
+                         && !string.IsNullOrWhiteSpace(item.DeclarationIdentity)
+                         && item.Name is not ("self" or "cls")))
+            {
+                if (fact.IsConditional)
+                {
+                    diagnostics.Add(new AnalysisDiagnostic
+                    {
+                        Code = "PythonConditionalRepositoryConstructor",
+                        Component = nameof(PythonInheritanceResolver),
+                        Source = "semantic-analysis",
+                        Language = "Python",
+                        Message = "A conditional constructor parameter annotation cannot establish an unconditional repository consumer dependency.",
+                        Target = path,
+                        Line = fact.Line,
+                        AffectsCoverage = true
+                    });
+                    continue;
+                }
+
+                if (fact.DeclarationKind is not ("function" or "asyncFunction"))
+                    continue;
+
+                var methods = fileDeclarations.Where(item =>
+                        (item.Kind is "function" or "asyncFunction")
+                        && StringComparer.Ordinal.Equals(
+                            QualifiedIdentity(item),
+                            fact.DeclarationIdentity))
+                    .Take(2).ToArray();
+                if (methods.Length != 1)
+                {
+                    diagnostics.Add(new AnalysisDiagnostic
+                    {
+                        Code = "PythonRepositoryConstructorUnavailable",
+                        Component = nameof(PythonInheritanceResolver),
+                        Source = "semantic-analysis",
+                        Language = "Python",
+                        Message = "A constructor parameter annotation could not be correlated to exactly one function declaration.",
+                        Target = path,
+                        Line = fact.Line,
+                        AffectsCoverage = true
+                    });
+                    continue;
+                }
+
+                if (methods[0].Name != "__init__")
+                    continue;
+
+                var constructor = methods[0];
+                var owners = fileDeclarations.Where(item =>
+                        item.Kind == "class" && QualifiedIdentity(item) == constructor.Scope)
+                    .Take(2).ToArray();
+                if (owners.Length != 1
+                    || !declarationSymbolIds.TryGetValue(owners[0], out var consumerId))
+                {
+                    diagnostics.Add(new AnalysisDiagnostic
+                    {
+                        Code = "PythonRepositoryConsumerOwnerUnavailable",
+                        Component = nameof(PythonInheritanceResolver),
+                        Source = "semantic-analysis",
+                        Language = "Python",
+                        Message = "A constructor parameter annotation could not be correlated to exactly one owning class symbol.",
+                        Target = path,
+                        Line = fact.Line,
+                        AffectsCoverage = true
+                    });
+                    continue;
+                }
+
+                var annotation = fact.AnnotationExpression!;
+                var provenance = new SemanticEvidenceProvenance
+                {
+                    AnalyzerId = AnalyzerId,
+                    Source = SemanticEvidenceSource.Parser,
+                    FilePath = path,
+                    StartLine = fact.Line,
+                    StartColumn = fact.Column is int column ? column + 1 : null,
+                    Confidence = 1.0
+                };
+
+                var parsed = PythonTypeExpressionParser.TryParse(annotation, out var expression);
+                if (!parsed || expression is null)
+                {
+                    relationships.Add(CreateAnnotationRelationship(
+                        consumerId, annotation, null, null, fact, path, ownershipByPath, provenance,
+                        SemanticResolutionStatus.Unresolved));
+                    continue;
+                }
+
+                var resolution = ResolveType(
+                    expression, path, constructor, fileDeclarations, fileImports, file.SyntaxFacts,
+                    resolutionsByImport, filesByPath, declarations, declarationSymbolIds,
+                    moduleSymbolIds, moduleSymbolByFile, dependencies,
+                    ownershipByPath.TryGetValue(path, out var isTestSource) && isTestSource, symbols);
+
+                relationships.Add(CreateAnnotationRelationship(
+                    consumerId, annotation, resolution.Symbol, resolution.Identity, fact, path,
+                    ownershipByPath, provenance, resolution.Status));
+            }
+        }
+    }
+
+    private static SemanticRelationship CreateAnnotationRelationship(
+        string consumerId,
+        string expression,
+        SemanticSymbol? target,
+        SemanticTypeIdentity? identity,
+        PythonWorkerSyntaxFact fact,
+        string path,
+        IReadOnlyDictionary<string, bool> ownershipByPath,
+        SemanticEvidenceProvenance provenance,
+        SemanticResolutionStatus status)
+    {
+        var resolved = status == SemanticResolutionStatus.Resolved
+            && target is not null && identity is not null;
+        return new SemanticRelationship
+        {
+            Id = StableId(resolved ? "uses-annotation" : "uses-annotation-unresolved",
+                consumerId, resolved ? target!.Id : expression,
+                fact.Line?.ToString(CultureInfo.InvariantCulture) ?? string.Empty),
+            SourceSymbolId = consumerId,
+            TargetSymbolId = resolved ? target!.Id : null,
+            TargetTypeIdentity = resolved ? identity : null,
+            UnresolvedTarget = resolved ? null : expression,
+            Kind = SemanticRelationshipKind.UsesAnnotation,
+            ResolutionStatus = resolved ? SemanticResolutionStatus.Resolved : status,
+            IsTestCode = ownershipByPath.TryGetValue(path, out var isTest) && isTest,
+            Provenance = [provenance]
+        };
+    }
+
     private static TypeResolution ResolveType(
         PythonTypeExpression expression,
         string sourcePath,

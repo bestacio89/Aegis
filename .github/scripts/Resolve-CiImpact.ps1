@@ -3,13 +3,34 @@ param([switch] $TestMode)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$script:AllGateNames = @('non_wpf', 'wpf', 'java', 'kotlin', 'python', 'performance')
+
+function Enable-FullValidation {
+    param([Parameter(Mandatory)][System.Collections.IDictionary] $Impact)
+    foreach ($key in $script:AllGateNames) { $Impact[$key] = $true }
+}
+
+function Enable-SemanticWorkerImpact {
+    param(
+        [Parameter(Mandatory)][System.Collections.IDictionary] $Impact,
+        [Parameter(Mandatory)][string] $FileName
+    )
+    if ($FileName -match '^(JavaSemantic|JavaWorker|JavaSemanticFramework|IJavaWorker)' -or $FileName -match 'KotlinJavaInterop') { $Impact.java = $true }
+    if ($FileName -match '^Kotlin|KotlinJavaInterop|^IKotlinWorker') { $Impact.kotlin = $true }
+    if ($FileName -match '^Python|^IPythonWorker') { $Impact.python = $true }
+    if ($FileName -match '^(Android|AarArtifactExtractor|LocalJvmClasspathResolver|IJvmClasspathResolver|Jvm|Gradle)') {
+        $Impact.java = $true; $Impact.kotlin = $true
+    }
+    if ($FileName -match '^(ISemanticAnalysis|SemanticAnalysisCoordinator|SemanticAnalysisExecutionContext|SemanticAnalysisPipeline)') {
+        $Impact.java = $true; $Impact.kotlin = $true; $Impact.python = $true
+    }
+}
 
 function Get-CiImpact {
     param(
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]] $ChangedFiles,
         [Parameter(Mandatory)][bool] $ForceFull
     )
-
     $impact = [ordered]@{
         non_wpf = $false
         wpf = $false
@@ -19,9 +40,8 @@ function Get-CiImpact {
         performance = $false
         summary = ''
     }
-
     if ($ForceFull -or $ChangedFiles.Count -eq 0) {
-        foreach ($key in @('non_wpf', 'wpf', 'java', 'kotlin', 'python', 'performance')) { $impact[$key] = $true }
+        Enable-FullValidation -Impact $impact
         $impact.summary = if ($ForceFull) { 'Full validation requested by event policy.' } else { 'Changed paths unavailable; conservative full validation selected.' }
         return $impact
     }
@@ -31,56 +51,109 @@ function Get-CiImpact {
         $path = $rawPath.Replace([char]92, [char]47)
         if ($path.StartsWith('./', [System.StringComparison]::Ordinal)) { $path = $path.Substring(2) }
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        $fileName = [System.IO.Path]::GetFileName($path)
 
         if ($path.StartsWith('.github/actions/package-java-worker/', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $impact.java = $true; $impact.kotlin = $true; $impact.non_wpf = $true; $impact.wpf = $true
+            $impact.java = $true; $impact.kotlin = $true; $impact.wpf = $true
             continue
         }
         if ($path.StartsWith('.github/', [System.StringComparison]::OrdinalIgnoreCase) -or
             $path -in @('global.json', 'NuGet.Config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props')) {
-            foreach ($key in @('non_wpf', 'wpf', 'java', 'kotlin', 'python', 'performance')) { $impact[$key] = $true }
+            Enable-FullValidation -Impact $impact
             continue
         }
         if ($path.StartsWith('docs/', [System.StringComparison]::OrdinalIgnoreCase) -or
             $path -in @('README.md', 'CHANGELOG.md', 'LICENSE')) { continue }
-        if ($path.StartsWith('tools/java-worker-prototype/', [System.StringComparison]::OrdinalIgnoreCase)) { $impact.java = $true; continue }
-        if ($path.StartsWith('tools/kotlin-worker-prototype/', [System.StringComparison]::OrdinalIgnoreCase)) { $impact.kotlin = $true; continue }
+
+        if ($path.StartsWith('tools/java-worker-prototype/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.java = $true; $impact.wpf = $true
+            continue
+        }
+        if ($path.StartsWith('tools/kotlin-worker-prototype/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.kotlin = $true; $impact.wpf = $true
+            continue
+        }
         if ($path.StartsWith('tools/python-worker-prototype/', [System.StringComparison]::OrdinalIgnoreCase) -or
-            $path.StartsWith('tools/python-worker-harness/', [System.StringComparison]::OrdinalIgnoreCase)) { $impact.python = $true; continue }
+            $path.StartsWith('tools/python-worker-harness/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.python = $true
+            continue
+        }
         if ($path.StartsWith('benchmarks/', [System.StringComparison]::OrdinalIgnoreCase)) {
             $impact.non_wpf = $true; $impact.performance = $true
             continue
         }
         if ($path.StartsWith('sources/Aegis.App.WPF/', [System.StringComparison]::OrdinalIgnoreCase) -or
-            $path.StartsWith('tests/Aegis.Wpf.Tests/', [System.StringComparison]::OrdinalIgnoreCase)) { $impact.wpf = $true; continue }
-        if ($path.StartsWith('sources/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $path.StartsWith('tests/Aegis.Wpf.Tests/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.wpf = $true
+            continue
+        }
+
+        if ($path.StartsWith('sources/Aegis.Architecture/Analysis/Semantics/', [System.StringComparison]::OrdinalIgnoreCase)) {
             $impact.non_wpf = $true; $impact.wpf = $true
-            if ($path.StartsWith('sources/Aegis.Architecture/', [System.StringComparison]::OrdinalIgnoreCase)) {
-                $impact.python = $true; $impact.performance = $true
-                if ($path -match '^sources/Aegis\.Architecture/Analysis/(Detectors|Semantics)/' -or
-                    $path -match '^sources/Aegis\.Architecture/Bootstrap/DependencyInjection\.cs$') {
-                    $impact.java = $true; $impact.kotlin = $true
-                }
-            }
-            if ($path.StartsWith('sources/Aegis.Shared/Architecture/Models/', [System.StringComparison]::OrdinalIgnoreCase)) {
-                $impact.java = $true; $impact.kotlin = $true
-            }
+            Enable-SemanticWorkerImpact -Impact $impact -FileName $fileName
             continue
         }
+        if ($path.StartsWith('sources/Aegis.Architecture/Analysis/Detectors/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true; $impact.wpf = $true
+            if ($fileName -match 'Java|Maven|Gradle|Android') { $impact.java = $true }
+            if ($fileName -match 'Kotlin|Gradle|Android') { $impact.kotlin = $true }
+            continue
+        }
+        if ($path.StartsWith('sources/Aegis.Architecture/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true; $impact.wpf = $true
+            if ($fileName -in @('ProjectArchitectureContextDetector.cs', 'FileDiscoveryService.cs', 'UnifiedArchitectureGraphProjector.cs', 'ArchitectureGraphRollup.cs')) { $impact.performance = $true }
+            continue
+        }
+        if ($path.StartsWith('sources/Aegis.Shared/Architecture/Models/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true; $impact.wpf = $true
+            if ($fileName -match '^(Semantic|ArchitectureComponentContext|ProjectArchitectureContext|ProjectModuleContext|ProjectSourceRoot)') {
+                $impact.java = $true; $impact.kotlin = $true; $impact.python = $true
+            }
+            if ($fileName -match '^Gradle') { $impact.java = $true; $impact.kotlin = $true }
+            if ($fileName -match '^Maven') { $impact.java = $true }
+            if ($fileName -match '^KotlinMultiplatform') { $impact.kotlin = $true }
+            continue
+        }
+        if ($path.StartsWith('sources/Aegis.Shared/Architecture/Enums/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true; $impact.wpf = $true
+            if ($fileName -match '^Semantic') { $impact.java = $true; $impact.kotlin = $true; $impact.python = $true }
+            continue
+        }
+
+        if ($path.StartsWith('sources/Aegis.Cli/', [System.StringComparison]::OrdinalIgnoreCase) -or
+            $path.StartsWith('sources/Aegis.Infrastructure/', [System.StringComparison]::OrdinalIgnoreCase) -or
+            $path.StartsWith('sources/Aegis.Sdk/', [System.StringComparison]::OrdinalIgnoreCase) -or
+            $path.StartsWith('sources/Aegis.Security/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true; $impact.wpf = $true
+            continue
+        }
+        if ($path.StartsWith('sources/Aegis.Installer/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true
+            continue
+        }
+        if ($path.StartsWith('sources/Aegis.Shared/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true; $impact.wpf = $true
+            continue
+        }
+
         if ($path.StartsWith('tests/Aegis.Architecture.Tests/', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $impact.non_wpf = $true; $impact.java = $true; $impact.kotlin = $true; $impact.python = $true
+            $impact.non_wpf = $true
+            Enable-SemanticWorkerImpact -Impact $impact -FileName $fileName
             continue
         }
-        if ($path.StartsWith('tests/', [System.StringComparison]::OrdinalIgnoreCase)) { $impact.non_wpf = $true; continue }
+        if ($path.StartsWith('tests/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $impact.non_wpf = $true
+            continue
+        }
         if ($path -match '(^|/)[^/]+\.(sln|slnx|csproj|props|targets|config)$') {
-            foreach ($key in @('non_wpf', 'wpf', 'java', 'kotlin', 'python', 'performance')) { $impact[$key] = $true }
+            Enable-FullValidation -Impact $impact
             continue
         }
         $unknown.Add($path)
     }
 
     if ($unknown.Count -gt 0) {
-        foreach ($key in @('non_wpf', 'wpf', 'java', 'kotlin', 'python', 'performance')) { $impact[$key] = $true }
+        Enable-FullValidation -Impact $impact
         $impact.summary = "Unknown paths forced full validation: $($unknown -join ', ')"
     }
     else {
@@ -99,7 +172,6 @@ function Write-GitHubOutput {
 }
 
 if ($TestMode) { return }
-
 $forceFull = $false
 $baseSha = $null
 $headSha = $env:CURRENT_SHA
@@ -112,7 +184,6 @@ switch ($env:EVENT_NAME) {
     }
     default { $forceFull = $true }
 }
-
 $changedFiles = @()
 if (-not $forceFull) {
     if ([string]::IsNullOrWhiteSpace($baseSha) -or [string]::IsNullOrWhiteSpace($headSha)) { $forceFull = $true }

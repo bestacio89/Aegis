@@ -188,6 +188,481 @@ public sealed class PythonSemanticAnalysisAdapterTests
             fact.Kind == "decorator" && fact.Expression == "app.get('/items')");
     }
 
+
+    [Fact]
+    public async Task Resolves_local_class_base_to_a_structural_inheritance_relationship()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var sourceFile = Path.GetFullPath(workspace.WriteFile("app.py", """
+            class Base:
+                pass
+            class Child(Base):
+                pass
+            """));
+        var scope = new PythonModuleScope
+        {
+            ModuleName = "sample",
+            ModulePath = workspace.Root,
+            SourceFiles = [sourceFile],
+            ProductionFiles = [sourceFile],
+            TestFiles = [],
+            GeneratedFiles = [],
+            UnclassifiedFiles = [],
+            SourceRoots = [new PythonSourceRootScope { Path = workspace.Root, Ownership = "Production", Origin = "Explicit" }],
+            IsComplete = true
+        };
+        var workerFile = File(sourceFile, """
+            class Base:
+                pass
+            class Child(Base):
+                pass
+            """, declarations: [Declaration("Base", "class", 1), Declaration("Child", "class", 3)]) with
+        {
+            SyntaxFacts =
+            [
+                new PythonWorkerSyntaxFact
+                {
+                    Kind = "classBase",
+                    Expression = "Base",
+                    DeclarationIdentity = "Child",
+                    DeclarationKind = "class",
+                    Line = 3,
+                    Column = 12
+                }
+            ]
+        };
+        var request = new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [sourceFile],
+            SourceRoots = [workspace.Root],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["python.moduleScopes"] = System.Text.Json.JsonSerializer.Serialize(new[] { scope })
+            }
+        };
+
+        var run = await new PythonSemanticAnalysisAdapter(new FakePythonWorkerClient([workerFile])).AnalyzeAsync(request);
+
+        run.Status.Should().Be(SemanticAnalysisStatus.Completed);
+        var relationship = run.Relationships.Should().ContainSingle(item =>
+            item.Kind == SemanticRelationshipKind.Inherits).Subject;
+        relationship.ResolutionStatus.Should().Be(SemanticResolutionStatus.Resolved);
+        relationship.TargetSymbolId.Should().Be(run.Symbols.Single(item => item.Name == "Base").Id);
+        relationship.TargetTypeIdentity.Should().NotBeNull();
+        relationship.TargetTypeIdentity!.Kind.Should().Be(SemanticTypeIdentityKind.NamedType);
+        relationship.TargetTypeIdentity.DefinitionName.Should().Be("app.Base");
+        relationship.TargetTypeIdentity.TypeArguments.Should().BeEmpty();
+    }
+
+
+    [Fact]
+    public async Task Resolves_external_imported_base_only_with_unique_binding_and_direct_production_pypi_evidence()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var source = """
+            from mediator import BaseHandler as HandlerBase
+            class Command:
+                pass
+            class Handler(HandlerBase[Command]):
+                pass
+            """;
+        var sourceFile = Path.GetFullPath(workspace.WriteFile("app.py", source));
+        var scope = new PythonModuleScope
+        {
+            ModuleName = "sample",
+            ModulePath = workspace.Root,
+            SourceFiles = [sourceFile],
+            ProductionFiles = [sourceFile],
+            TestFiles = [],
+            GeneratedFiles = [],
+            UnclassifiedFiles = [],
+            SourceRoots = [new PythonSourceRootScope { Path = workspace.Root, Ownership = "Production", Origin = "Explicit" }],
+            IsComplete = true
+        };
+        var workerFile = File(sourceFile, source,
+            declarations: [Declaration("Command", "class", 2), Declaration("Handler", "class", 4)],
+            imports:
+            [
+                new PythonWorkerImport
+                {
+                    Kind = "from",
+                    Module = "mediator",
+                    Name = "BaseHandler",
+                    Alias = "HandlerBase",
+                    ModuleLevel = true,
+                    Line = 1,
+                    Column = 0
+                }
+            ]) with
+        {
+            SyntaxFacts =
+            [
+                new PythonWorkerSyntaxFact
+                {
+                    Kind = "classBase",
+                    Expression = "HandlerBase[Command]",
+                    DeclarationIdentity = "Handler",
+                    DeclarationKind = "class",
+                    Line = 4,
+                    Column = 14
+                }
+            ]
+        };
+        var providerOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["python.moduleScopes"] = System.Text.Json.JsonSerializer.Serialize(new[] { scope })
+        };
+        var adapter = new PythonSemanticAnalysisAdapter(new FakePythonWorkerClient([workerFile]));
+
+        var withoutDependency = await adapter.AnalyzeAsync(new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [sourceFile],
+            SourceRoots = [workspace.Root],
+            SourceSetNames = ["production"],
+            ProviderOptions = providerOptions
+        });
+
+        withoutDependency.Relationships.Should().ContainSingle(item => item.Kind == SemanticRelationshipKind.Inherits)
+            .Which.ResolutionStatus.Should().Be(SemanticResolutionStatus.Unresolved);
+        withoutDependency.Symbols.Should().NotContain(item => item.Origin == SemanticSymbolOrigin.External);
+
+        var mismatchedDependency = new ArchitectureDependencyEvidence
+        {
+            Id = "pypi:medi-ator",
+            Name = "medi-ator",
+            Ecosystem = "PyPI",
+            Kind = DependencyEvidenceKind.Package,
+            Scope = "Production",
+            SourceProjectPath = workspace.Root,
+            IsDirect = true,
+            IsTestOnly = false,
+            ResolutionStatus = DependencyResolutionStatus.Declared
+        };
+        var mismatchedPackage = await adapter.AnalyzeAsync(new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [sourceFile],
+            SourceRoots = [workspace.Root],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(providerOptions, StringComparer.Ordinal)
+            {
+                ["python.dependencyEvidence"] = System.Text.Json.JsonSerializer.Serialize(new[] { mismatchedDependency })
+            }
+        });
+        mismatchedPackage.Relationships.Should().ContainSingle(item => item.Kind == SemanticRelationshipKind.Inherits)
+            .Which.ResolutionStatus.Should().Be(SemanticResolutionStatus.Unresolved);
+
+        var dependency = new ArchitectureDependencyEvidence
+        {
+            Id = "pypi:mediator",
+            Name = "mediator",
+            Ecosystem = "PyPI",
+            Kind = DependencyEvidenceKind.Package,
+            Scope = "Production",
+            SourceProjectPath = workspace.Root,
+            IsDirect = true,
+            IsTestOnly = false,
+            ResolutionStatus = DependencyResolutionStatus.Declared
+        };
+        var withDependency = await adapter.AnalyzeAsync(new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [sourceFile],
+            SourceRoots = [workspace.Root],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(providerOptions, StringComparer.Ordinal)
+            {
+                ["python.dependencyEvidence"] = System.Text.Json.JsonSerializer.Serialize(new[] { dependency })
+            }
+        });
+
+        var relationship = withDependency.Relationships.Should().ContainSingle(item =>
+            item.Kind == SemanticRelationshipKind.Inherits).Subject;
+        relationship.ResolutionStatus.Should().Be(SemanticResolutionStatus.Resolved);
+        relationship.TargetTypeIdentity!.DefinitionName.Should().Be("mediator.BaseHandler");
+        relationship.TargetTypeIdentity.GenericArity.Should().Be(1);
+        relationship.TargetTypeIdentity.TypeArguments.Should().ContainSingle()
+            .Which.DefinitionName.Should().Be("app.Command");
+        withDependency.Symbols.Should().ContainSingle(item => item.Origin == SemanticSymbolOrigin.External);
+    }
+
+
+    [Fact]
+    public async Task Resolves_project_import_aliases_and_nested_module_alias_class_bases()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var sourceRoot = workspace.CreateDirectory("src");
+        var baseFile = Path.GetFullPath(workspace.WriteFile("src/base.py", """
+            class Base:
+                pass
+            class Outer:
+                class InnerBase:
+                    pass
+            """));
+        var appSource = """
+            from base import Base as ImportedBase
+            import base as base_module
+            class DirectChild(ImportedBase):
+                pass
+            class ModuleChild(base_module.Outer.InnerBase):
+                pass
+            """;
+        var appFile = Path.GetFullPath(workspace.WriteFile("src/app.py", appSource));
+        var scope = new PythonModuleScope
+        {
+            ModuleName = "sample",
+            ModulePath = workspace.Root,
+            SourceFiles = [baseFile, appFile],
+            ProductionFiles = [baseFile, appFile],
+            TestFiles = [],
+            GeneratedFiles = [],
+            UnclassifiedFiles = [],
+            SourceRoots = [new PythonSourceRootScope { Path = sourceRoot, Ownership = "Production", Origin = "Explicit" }],
+            IsComplete = true
+        };
+        var workerFiles = new PythonWorkerFileResult[]
+        {
+            File(baseFile, """
+                class Base:
+                    pass
+                class Outer:
+                    class InnerBase:
+                        pass
+                """,
+                declarations:
+                [
+                    Declaration("Base", "class", 1),
+                    Declaration("Outer", "class", 3),
+                    new PythonWorkerDeclaration
+                    {
+                        Kind = "class",
+                        Name = "InnerBase",
+                        QualifiedName = "Outer.InnerBase",
+                        Scope = "Outer",
+                        ModuleLevel = false,
+                        Line = 4,
+                        Column = 4
+                    }
+                ]),
+            File(appFile, appSource,
+                declarations:
+                [
+                    Declaration("DirectChild", "class", 3),
+                    Declaration("ModuleChild", "class", 5)
+                ],
+                imports:
+                [
+                    new PythonWorkerImport
+                    {
+                        Kind = "from",
+                        Module = "base",
+                        Name = "Base",
+                        Alias = "ImportedBase",
+                        ModuleLevel = true,
+                        Line = 1,
+                        Column = 0
+                    },
+                    new PythonWorkerImport
+                    {
+                        Kind = "import",
+                        Module = "base",
+                        Alias = "base_module",
+                        ModuleLevel = true,
+                        Line = 2,
+                        Column = 0
+                    }
+                ]) with
+            {
+                SyntaxFacts =
+                [
+                    new PythonWorkerSyntaxFact
+                    {
+                        Kind = "classBase",
+                        Expression = "ImportedBase",
+                        DeclarationIdentity = "DirectChild",
+                        DeclarationKind = "class",
+                        Line = 3,
+                        Column = 18
+                    },
+                    new PythonWorkerSyntaxFact
+                    {
+                        Kind = "classBase",
+                        Expression = "base_module.Outer.InnerBase",
+                        DeclarationIdentity = "ModuleChild",
+                        DeclarationKind = "class",
+                        Line = 5,
+                        Column = 18
+                    }
+                ]
+            }
+        };
+        var request = new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [baseFile, appFile],
+            SourceRoots = [sourceRoot],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["python.moduleScopes"] = System.Text.Json.JsonSerializer.Serialize(new[] { scope })
+            }
+        };
+
+        var run = await new PythonSemanticAnalysisAdapter(new FakePythonWorkerClient(workerFiles)).AnalyzeAsync(request);
+
+        run.Status.Should().Be(SemanticAnalysisStatus.Completed);
+        var inheritance = run.Relationships.Where(item => item.Kind == SemanticRelationshipKind.Inherits).ToArray();
+        inheritance.Should().HaveCount(2);
+        inheritance.Should().OnlyContain(item => item.ResolutionStatus == SemanticResolutionStatus.Resolved);
+        inheritance.Select(item => item.TargetSymbolId).Should().BeEquivalentTo(
+        [
+            run.Symbols.Single(item => item.Name == "Base").Id,
+            run.Symbols.Single(item => item.Name == "InnerBase").Id
+        ]);
+        inheritance.Select(item => item.TargetTypeIdentity!.DefinitionName)
+            .Should().BeEquivalentTo(["base.Base", "base.Outer.InnerBase"]);
+    }
+
+
+    [Fact]
+    public async Task Does_not_bind_class_bases_to_imports_outside_the_lexical_scope_or_after_the_class_header()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var sourceRoot = workspace.CreateDirectory("src");
+        var baseFile = Path.GetFullPath(workspace.WriteFile("src/base.py", "class Base:\n    pass\n"));
+        var appSource = """
+            from base import Base as Parent
+            Parent = LocalBase
+            def configure():
+                from base import Base as Parent
+            class Child(Parent):
+                pass
+            from base import Base as Parent
+            """;
+        var appFile = Path.GetFullPath(workspace.WriteFile("src/app.py", appSource));
+        var scope = new PythonModuleScope
+        {
+            ModuleName = "sample",
+            ModulePath = workspace.Root,
+            SourceFiles = [baseFile, appFile],
+            ProductionFiles = [baseFile, appFile],
+            TestFiles = [],
+            GeneratedFiles = [],
+            UnclassifiedFiles = [],
+            SourceRoots = [new PythonSourceRootScope { Path = sourceRoot, Ownership = "Production", Origin = "Explicit" }],
+            IsComplete = true
+        };
+        var workerFiles = new PythonWorkerFileResult[]
+        {
+            File(baseFile, "class Base:\n    pass\n",
+                declarations: [Declaration("Base", "class", 1)]),
+            File(appFile, appSource,
+                declarations:
+                [
+                    Declaration("configure", "function", 3),
+                    Declaration("Child", "class", 5)
+                ],
+                imports:
+                [
+                    new PythonWorkerImport
+                    {
+                        Kind = "from",
+                        Module = "base",
+                        Name = "Base",
+                        Alias = "Parent",
+                        ModuleLevel = true,
+                        Line = 1,
+                        Column = 0
+                    },
+                    new PythonWorkerImport
+                    {
+                        Kind = "from",
+                        Module = "base",
+                        Name = "Base",
+                        Alias = "Parent",
+                        Scope = "configure",
+                        ModuleLevel = false,
+                        Line = 4,
+                        Column = 4
+                    },
+                    new PythonWorkerImport
+                    {
+                        Kind = "from",
+                        Module = "base",
+                        Name = "Base",
+                        Alias = "Parent",
+                        ModuleLevel = true,
+                        Line = 7,
+                        Column = 0
+                    }
+                ]) with
+            {
+                SyntaxFacts =
+                [
+                    new PythonWorkerSyntaxFact
+                    {
+                        Kind = "classBase",
+                        Expression = "Parent",
+                        DeclarationIdentity = "Child",
+                        DeclarationKind = "class",
+                        Line = 5,
+                        Column = 12
+                    },
+                    new PythonWorkerSyntaxFact
+                    {
+                        Kind = "bindingMutation",
+                        Expression = "Parent = LocalBase",
+                        Name = "Parent",
+                        Scope = string.Empty,
+                        Line = 2,
+                        Column = 0
+                    },
+                    new PythonWorkerSyntaxFact
+                    {
+                        Kind = "assignment",
+                        Expression = "Parent = LocalBase",
+                        TargetExpression = "Parent",
+                        ValueExpression = "LocalBase",
+                        Scope = string.Empty,
+                        Line = 2,
+                        Column = 0
+                    }
+                ]
+            }
+        };
+        var request = new SemanticAnalysisRequest
+        {
+            Language = "Python",
+            ProjectPath = workspace.Root,
+            WorkspaceRoot = workspace.Root,
+            SourceFiles = [baseFile, appFile],
+            SourceRoots = [sourceRoot],
+            SourceSetNames = ["production"],
+            ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["python.moduleScopes"] = System.Text.Json.JsonSerializer.Serialize(new[] { scope })
+            }
+        };
+
+        var run = await new PythonSemanticAnalysisAdapter(new FakePythonWorkerClient(workerFiles)).AnalyzeAsync(request);
+
+        run.Relationships.Should().ContainSingle(item => item.Kind == SemanticRelationshipKind.Inherits)
+            .Which.ResolutionStatus.Should().Be(SemanticResolutionStatus.Unresolved);
+    }
+
     [Fact]
     public async Task Returns_unsupported_when_trusted_cpython_is_not_configured()
     {

@@ -14,6 +14,7 @@ namespace Aegis.Architecture.Analysis.Semantics;
 internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecutionAdapter
 {
     private const string ScopeOption = "python.moduleScopes";
+    private const string DependencyOption = "python.dependencyEvidence";
     private const string SyntaxEvidenceArtifactPrefix = "python.syntax-facts|";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlyCollection<string> Capabilities =
@@ -114,6 +115,9 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecution
         DateTimeOffset startedAt)
     {
         var diagnostics = new List<AnalysisDiagnostic>();
+        var dependencies = request.ProviderOptions.TryGetValue(DependencyOption, out var dependencyJson)
+            ? JsonSerializer.Deserialize<ArchitectureDependencyEvidence[]>(dependencyJson, JsonOptions) ?? []
+            : [];
         var ownershipByPath = new Dictionary<string, bool>(PathComparer);
         foreach (var scope in scopes)
         {
@@ -152,6 +156,7 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecution
                 RelativeLevel = import.Level,
                 Scope = import.Scope,
                 IsModuleLevel = import.ModuleLevel,
+                IsConditional = import.IsConditional,
                 Line = import.Line,
                 Column = import.Column
             })).ToArray();
@@ -231,6 +236,19 @@ internal sealed class PythonSemanticAnalysisAdapter : ISemanticAnalysisExecution
             declarationSymbolIds, worker.Files, relationships, diagnostics);
         AddImportRelationships(testResolutions, true, moduleSymbolByFile, moduleSymbolIds,
             declarationSymbolIds, worker.Files, relationships, diagnostics);
+        PythonInheritanceResolver.AddRelationships(
+            worker.Files,
+            declarations,
+            imports,
+            productionResolutions.Concat(testResolutions).ToArray(),
+            ownershipByPath,
+            moduleSymbolByFile,
+            moduleSymbolIds,
+            declarationSymbolIds,
+            dependencies,
+            symbols,
+            relationships,
+            diagnostics);
 
         var incompleteScopes = scopes.Any(scope => !scope.IsComplete);
         var incompleteWorkerFiles = worker.IncompleteFileCount > 0;

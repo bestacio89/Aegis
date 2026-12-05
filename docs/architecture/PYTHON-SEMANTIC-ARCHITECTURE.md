@@ -387,3 +387,48 @@ The worker remains a syntax extractor. It does not import target modules, execut
 The host adapter owns all subsequent resolution and promotion decisions. Existing provider-neutral semantic models remain the destination contract. No shared semantic DTO, report schema, evaluator behavior, or non-Python provider changes are part of PY-5-A.
 
 The next checkpoints consume this evidence separately: PY-5-B correlates message/handler/dispatcher declarations and call sites; PY-5-C correlates repository contracts, implementations, persistence dependencies and consumers. Both must retain declared, observed, resolved, ambiguous and incomplete states rather than promoting names or syntax resemblance.
+
+## 16. PY-5-B Python type binding and Mediator contract correlation
+
+**Implementation checkpoint:** PY-5-B — declaration-correlated class inheritance and Python Mediator contract indexing.
+
+### Python type binding
+
+Protocol-v4 classBase facts carry the owning declaration identity and declaration kind. The host-side PythonInheritanceResolver consumes those facts after the existing module/import resolver has produced its project-owned resolutions.
+
+- Local class bases are bound through lexical scope, preferring the nearest enclosing scope and then module scope.
+- from-import bindings preserve the imported name and alias; module aliases are followed only when the target module and member declaration are unique.
+- Generic base expressions are parsed structurally. A relationship is promoted only when its base and every represented type argument have unique identities.
+- Resolved bases emit the shared Inherits relationship and SemanticTypeIdentity. Type identities include the owning module plus lexical declaration identity; Python inheritance is not rewritten as Implements.
+- Static imports must be unconditional, applicable to the owning class's lexical scope, and earlier than the class header. Local declarations must also precede the class header. Worker binding-mutation facts are checked for shadowing, including assignments, parameters, loop/with targets, deletes, exception bindings and pattern captures. Function-local imports that shadow an outer module binding are also considered even when they appear after the class header. Unsupported expressions, duplicate declarations, conflicting imports, incomplete imports and unresolved generic arguments remain unresolved or ambiguous. A protocol-v4 class-base fact that cannot be correlated to one owning declaration affects run coverage; protocol-v3 facts without owner identity remain syntax-only for compatibility.
+
+### External package provenance gate
+
+An external from-import base is eligible only when all of the following hold:
+
+1. Exactly one static import binding in the source file matches the base expression, including its alias.
+2. The import resolver has conclusively established that the imported module is not a project-owned module; incomplete module discovery is not accepted as external proof.
+3. A matching direct PyPI package declaration exists for the same Python module owner.
+4. Production source uses a production dependency declaration. Test source may use production or test declarations; optional extras are not treated as production dependencies.
+5. The normalized top-level import module and normalized distribution name match exactly.
+
+The implementation uses PEP 503 normalization (lowercase and collapse runs of hyphen, underscore and period to one hyphen) for exact distribution-name comparison. It does not guess import-module/distribution-name mappings such as PIL to Pillow. Such cases remain unresolved until explicit mapping evidence exists. A manifest declaration proves package intent only; it does not prove installation, version resolution or runtime availability. No package is installed and no target code is imported or executed.
+
+### Mediator contract correlation
+
+PythonMediatorContractIndexBuilder is separate from the C# MediatorContractIndexBuilder. It consumes resolved Inherits relationships and their structural type identities, then matches exact Language == Python, fully qualified contract name and generic arity policy entries.
+
+- Message, handler, dispatcher and pipeline roles are correlated only when exactly one policy definition matches.
+- A configured handled-message generic argument is projected only when that argument is itself resolved. The index retains its full SemanticTypeIdentity, including nested generic arguments, alongside the legacy display-name projection.
+- Conflicting policy definitions remain explicit ambiguity.
+- Local project contracts can be matched through resolved local inheritance; external contracts can enter the graph only through the package provenance gate above.
+- Python dispatch-call and registration correlation remain intentionally unavailable. Arbitrary send(), dispatch() or handle() calls are not promoted.
+- The existing C# constructed-contract parser and C# call-correlation path remain unchanged. Mixed C#/Python projects combine their separate indexes without sharing provider-specific parsing.
+
+### PY-5-B acceptance
+
+- Tests cover local inheritance, project-owned from-import aliases, module aliases to nested class declarations, module-qualified generic arguments, external alias binding, missing and mismatched PyPI provenance, lexical-scope/source-order and binding-mutation rejection, exact Python policy matching, local contracts, C# policy exclusion, conflicting policy definitions, nested generic message identities and incomplete inheritance.
+- External type binding requires unique static import evidence plus exact direct PyPI provenance and respects production/test ownership.
+- Mediator policy matching is exact and language-qualified; C# definitions cannot match Python evidence.
+- No runtime dispatch, handler registration, package installation, target execution or dynamic introspection is inferred.
+- Existing C#/Java/Kotlin/TypeScript behavior and quality/performance gates remain required on the final PR head.

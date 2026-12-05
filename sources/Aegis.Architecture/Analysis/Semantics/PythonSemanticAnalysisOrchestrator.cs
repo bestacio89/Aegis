@@ -114,7 +114,15 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 IncludeGeneratedCode = false,
                 ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [ScopeOption] = JsonSerializer.Serialize(new[] { scope }, JsonOptions)
+                    [ScopeOption] = JsonSerializer.Serialize(new[] { scope }, JsonOptions),
+                    ["python.dependencyEvidence"] = JsonSerializer.Serialize(
+                        context.DependencyEvidence.Where(evidence =>
+                            evidence.IsDirect
+                            && evidence.Kind == DependencyEvidenceKind.Package
+                            && evidence.Ecosystem.Equals("PyPI", StringComparison.OrdinalIgnoreCase)
+                            && PathComparer.Equals(Path.GetFullPath(evidence.SourceProjectPath), modulePath))
+                        .ToArray(),
+                        JsonOptions)
                 }
             };
 

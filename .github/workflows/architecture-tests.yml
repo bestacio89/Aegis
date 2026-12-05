@@ -1,15 +1,11 @@
 name: non-WPF quality gates
-
 on:
   workflow_call:
-
 permissions:
   contents: read
-
 concurrency:
-  group: non-wpf-quality-gates-${{ github.event.pull_request.number || github.ref }}
+  group: non-wpf-quality-gates-${ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
-
 jobs:
   non-wpf-quality-gates:
     runs-on: windows-latest
@@ -17,77 +13,50 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v4
-
       - name: setup dotnet
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-
       - name: setup node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Package Eclipse JDT worker and private runtime
-        uses: ./.github/actions/package-java-worker
-
       - name: run all non-WPF test projects
         shell: pwsh
         timeout-minutes: 16
-        env:
-          AEGIS_JAVA_WORKER_PACKAGE: ${{ github.workspace }}/artifacts/java-worker-package/Java
         run: |
           $projects = Get-ChildItem tests -Recurse -Filter *.csproj |
             Where-Object { $_.Name -ne 'Aegis.Wpf.Tests.csproj' } |
             Sort-Object FullName
-
-          if (-not $projects) {
-            throw "No non-WPF test projects were discovered under tests/."
-          }
-
+          if (-not $projects) { throw "No non-WPF test projects were discovered under tests/." }
           $resultsRoot = Join-Path $PWD 'artifacts/test-results'
           New-Item -ItemType Directory -Path $resultsRoot -Force | Out-Null
-
           foreach ($project in $projects) {
             $projectResults = Join-Path $resultsRoot $project.BaseName
             New-Item -ItemType Directory -Path $projectResults -Force | Out-Null
-
             Write-Host "::group::Testing $($project.FullName)"
             try {
               dotnet test $project.FullName --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=$($project.BaseName).trx" --results-directory $projectResults --collect "XPlat Code Coverage" --blame-hang-timeout 14m --blame-hang-dump-type mini --diag (Join-Path $projectResults 'vstest-diag.log')
-              if ($LASTEXITCODE -ne 0) {
-                throw "Tests failed or exceeded the hang threshold for $($project.FullName). Exit code: $LASTEXITCODE"
-              }
+              if ($LASTEXITCODE -ne 0) { throw "Tests failed or exceeded the hang threshold for $($project.FullName). Exit code: $LASTEXITCODE" }
             }
-            finally {
-              Write-Host "::endgroup::"
-            }
+            finally { Write-Host "::endgroup::" }
           }
-
       - name: build all non-WPF production projects
         shell: pwsh
         run: |
           $projects = Get-ChildItem sources -Recurse -Filter *.csproj |
             Where-Object { $_.FullName -notmatch '[\\/]Aegis\.App\.WPF[\\/]' } |
             Sort-Object FullName
-
-          if (-not $projects) {
-            throw "No non-WPF production projects were discovered under sources/."
-          }
-
+          if (-not $projects) { throw "No non-WPF production projects were discovered under sources/." }
           foreach ($project in $projects) {
             Write-Host "::group::Building $($project.FullName)"
             dotnet build $project.FullName --configuration Release
-            if ($LASTEXITCODE -ne 0) {
-              throw "Build failed for $($project.FullName)."
-            }
+            if ($LASTEXITCODE -ne 0) { throw "Build failed for $($project.FullName)." }
             Write-Host "::endgroup::"
           }
-
       - name: build architecture benchmark project
         shell: pwsh
         run: dotnet build benchmarks/Aegis.Architecture.Benchmarks/Aegis.Architecture.Benchmarks.csproj --configuration Release
-
       - name: upload test, coverage, and diagnostic results
         if: always()
         uses: actions/upload-artifact@v4

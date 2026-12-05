@@ -22,6 +22,12 @@ public sealed record ArchitectureGraphRollupNode
     public IReadOnlyList<string> Languages { get; init; } = Array.Empty<string>();
     public string? ComponentKind { get; init; }
     public string? ArchitecturalRole { get; init; }
+    public IReadOnlyList<string> ArchitecturalRoles { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> ArchitecturalComponentIds { get; init; } = Array.Empty<string>();
+    public ArchitectureClassificationStatus ClassificationStatus { get; init; } = ArchitectureClassificationStatus.Unknown;
+    public int ClassifiedLeafCount { get; init; }
+    public int UnknownLeafCount { get; init; }
+    public int ConflictingLeafCount { get; init; }
     public string? ModulePath { get; init; }
     public string? ResourceProvider { get; init; }
     public string? ResourceIdentity { get; init; }

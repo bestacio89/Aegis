@@ -28,7 +28,14 @@ public sealed class ArchitecturalComponentClassificationTests
         Assert.Equal("core-domain", membership.ArchitecturalComponentId);
         Assert.Equal(ArchitectureClassificationSource.ExplicitMapping, membership.ClassificationSource);
         Assert.Equal("domain-exact", membership.ClassificationRuleId);
-        Assert.Equal("Core Domain", Assert.Single(context.ArchitecturalComponents).Name);
+        var component = Assert.Single(context.ArchitecturalComponents);
+        Assert.Equal("Core Domain", component.Name);
+        Assert.Equal(1, component.ClassificationConfidence.ClassifiedMembershipCount);
+        Assert.Equal(1.0, component.ClassificationConfidence.MinimumConfidence);
+        Assert.Equal(1.0, component.ClassificationConfidence.MaximumConfidence);
+        Assert.Equal(1.0, component.ClassificationConfidence.MeanConfidence);
+        Assert.Equal(1, component.ClassificationConfidence.MembershipsBySource[
+            ArchitectureClassificationSource.ExplicitMapping]);
         Assert.Empty(context.ArchitectureClassificationDiagnostics);
     }
 

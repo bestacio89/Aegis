@@ -25,6 +25,8 @@ public sealed record ArchitectureGraphRollupNode
     public IReadOnlyList<string> ArchitecturalRoles { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> ArchitecturalComponentIds { get; init; } = Array.Empty<string>();
     public ArchitectureClassificationStatus ClassificationStatus { get; init; } = ArchitectureClassificationStatus.Unknown;
+    public ArchitecturalComponentConfidenceSummary ClassificationConfidence { get; init; } =
+        ArchitecturalComponentConfidenceSummary.Empty;
     public int ClassifiedLeafCount { get; init; }
     public int UnknownLeafCount { get; init; }
     public int ConflictingLeafCount { get; init; }

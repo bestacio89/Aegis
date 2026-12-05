@@ -716,4 +716,60 @@ public sealed class ArchitectureGraphRollupTests
             ProviderId = "Java",
             FilePaths = [$"/repo/src/File{occurrence}.java"]
         };
+    [Fact]
+    public void Apply_preserves_membership_confidence_distribution_and_provenance_in_rollup()
+    {
+        var projection = CreateProjection(
+            [
+                Package("web", "shop.orders.web"),
+                Package("persistence", "shop.orders.persistence")
+            ],
+            []);
+        var context = new ProjectArchitectureContext
+        {
+            ArchitectureGraphProjection = projection,
+            ArchitecturalComponents =
+            [
+                new ArchitecturalComponentContext
+                {
+                    Id = "orders",
+                    Name = "Orders",
+                    Role = "Application",
+                    CodeContainerCount = 2
+                }
+            ],
+            ArchitecturalComponentMemberships =
+            [
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "web",
+                    ArchitecturalComponentId = "orders",
+                    ClassificationSource = ArchitectureClassificationSource.ExplicitMapping,
+                    Confidence = 1.0
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "persistence",
+                    ArchitecturalComponentId = "orders",
+                    ClassificationSource = ArchitectureClassificationSource.Convention,
+                    Confidence = 0.8
+                }
+            ]
+        };
+
+        var result = ArchitectureGraphRollup.Apply(context, "shop", 1);
+
+        var rollup = result.Nodes.Should().ContainSingle(node => node.Name == "orders").Subject;
+        rollup.ClassificationConfidence.ClassifiedMembershipCount.Should().Be(2);
+        rollup.ClassificationConfidence.MinimumConfidence.Should().Be(0.8);
+        rollup.ClassificationConfidence.MaximumConfidence.Should().Be(1.0);
+        rollup.ClassificationConfidence.MeanConfidence.Should().BeApproximately(0.9, 0.000001);
+        rollup.ClassificationConfidence.MembershipsBySource.Should().BeEquivalentTo(
+            new Dictionary<ArchitectureClassificationSource, int>
+            {
+                [ArchitectureClassificationSource.ExplicitMapping] = 1,
+                [ArchitectureClassificationSource.Convention] = 1
+            });
+    }
+
 }

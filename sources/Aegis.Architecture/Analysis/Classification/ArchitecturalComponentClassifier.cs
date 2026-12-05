@@ -242,6 +242,12 @@ public static class ArchitecturalComponentClassifier
                 Role = metadata.Role,
                 Description = metadata.Description,
                 CodeContainerCount = members.Count,
+                ClassificationConfidence = ArchitecturalComponentConfidenceSummary.Create(
+                    context.ArchitecturalComponentMemberships.Where(
+                        membership => string.Equals(
+                            membership.ArchitecturalComponentId,
+                            pair.Key,
+                            StringComparison.Ordinal))),
                 ProductionSymbolCount = members.Sum(component => component.ProductionSymbolCount),
                 TestSymbolCount = members.Sum(component => component.TestSymbolCount)
             });

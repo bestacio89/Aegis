@@ -16,6 +16,8 @@ internal sealed record PythonWorkerSyntaxFact
 
     public bool IsConditional { get; init; }
 
+    public string? Name { get; init; }
+
     public string? Callee { get; init; }
 
     public string? Receiver { get; init; }

@@ -70,6 +70,7 @@ class FactCollector(ast.NodeVisitor):
             "moduleLevel": not self.scope and self.conditional_depth == 0,
             **self._location(node),
         })
+        self._syntax_fact("bindingMutation", node, name=node.name)
 
         # Decorators, bases, defaults and annotations are evaluated in the
         # enclosing scope, not in the declaration body being introduced.
@@ -109,6 +110,18 @@ class FactCollector(ast.NodeVisitor):
             self.visit(expression)
 
         self.scope.append(node.name)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            arguments = [
+                *node.args.posonlyargs,
+                *node.args.args,
+                *node.args.kwonlyargs,
+            ]
+            if node.args.vararg is not None:
+                arguments.append(node.args.vararg)
+            if node.args.kwarg is not None:
+                arguments.append(node.args.kwarg)
+            for argument in arguments:
+                self._syntax_fact("bindingMutation", argument, name=argument.arg)
         for statement in node.body:
             self.visit(statement)
         self.scope.pop()
@@ -177,12 +190,65 @@ class FactCollector(ast.NodeVisitor):
         )
         self.generic_visit(node)
 
+    @staticmethod
+    def _bound_names(target: ast.AST) -> list[str]:
+        if isinstance(target, ast.Name):
+            return [target.id]
+        if isinstance(target, (ast.Tuple, ast.List)):
+            return [
+                name
+                for element in target.elts
+                for name in FactCollector._bound_names(element)
+            ]
+        if isinstance(target, ast.Starred):
+            return FactCollector._bound_names(target.value)
+        return []
+
+    def _record_binding_mutations(self, target: ast.AST) -> None:
+        for name in self._bound_names(target):
+            self._syntax_fact("bindingMutation", target, name=name)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        for target in node.targets:
+            self._record_binding_mutations(target)
+        if any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
+            self._record_exports_assignment(node.value)
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self._record_binding_mutations(node.target)
+        if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+            if node.value is None:
+                self._record_exports_assignment(ast.Constant(value=None))
+            else:
+                self._record_exports_assignment(node.value)
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        self._record_binding_mutations(node.target)
+        if (isinstance(node.target, ast.Name) and node.target.id == "__all__"
+                and not self.scope):
+            self._exports_assignment_seen = True
+            self.explicit_exports = None
+            self.exports_complete = False
+        self.generic_visit(node)
+
+    def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
+        self._record_binding_mutations(node.target)
+        self.generic_visit(node)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.name is not None:
+            self._syntax_fact("bindingMutation", node, name=node.name)
+        self.generic_visit(node)
+
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self._append(self.imports, {
                 "kind": "import", "module": alias.name, "name": None,
                 "alias": alias.asname, "level": 0, "scope": ".".join(self.scope),
                 "moduleLevel": not self.scope and self.conditional_depth == 0,
+                **({"isConditional": self.conditional_depth > 0} if self.capture_syntax else {}),
                 **self._location(node),
             })
 
@@ -192,6 +258,7 @@ class FactCollector(ast.NodeVisitor):
                 "kind": "from", "module": node.module, "name": alias.name,
                 "alias": alias.asname, "level": node.level, "scope": ".".join(self.scope),
                 "moduleLevel": not self.scope and self.conditional_depth == 0,
+                **({"isConditional": self.conditional_depth > 0} if self.capture_syntax else {}),
                 **self._location(node),
             })
 
@@ -204,18 +271,26 @@ class FactCollector(ast.NodeVisitor):
         self._visit_conditional(node)
 
     def visit_For(self, node: ast.For) -> None:
+        self._record_binding_mutations(node.target)
         self._visit_conditional(node)
 
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._record_binding_mutations(node.target)
         self._visit_conditional(node)
 
     def visit_While(self, node: ast.While) -> None:
         self._visit_conditional(node)
 
     def visit_With(self, node: ast.With) -> None:
+        for item in node.items:
+            if item.optional_vars is not None:
+                self._record_binding_mutations(item.optional_vars)
         self._visit_conditional(node)
 
     def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
+        for item in node.items:
+            if item.optional_vars is not None:
+                self._record_binding_mutations(item.optional_vars)
         self._visit_conditional(node)
 
     def visit_Try(self, node: ast.Try) -> None:
@@ -225,7 +300,55 @@ class FactCollector(ast.NodeVisitor):
         self._visit_conditional(node)
 
     def visit_Match(self, node: ast.Match) -> None:
+        for case in node.cases:
+            self._record_match_bindings(case.pattern)
         self._visit_conditional(node)
+
+    def _record_match_bindings(self, pattern: ast.pattern) -> None:
+        if isinstance(pattern, ast.MatchAs) and pattern.name is not None:
+            self._syntax_fact("bindingMutation", pattern, name=pattern.name)
+        elif isinstance(pattern, ast.MatchStar) and pattern.name is not None:
+            self._syntax_fact("bindingMutation", pattern, name=pattern.name)
+        elif isinstance(pattern, ast.MatchMapping) and pattern.rest is not None:
+            self._syntax_fact("bindingMutation", pattern, name=pattern.rest)
+        for child in ast.iter_child_nodes(pattern):
+            if isinstance(child, ast.pattern):
+                self._record_match_bindings(child)
+
+    def visit_Delete(self, node: ast.Delete) -> None:
+        for target in node.targets:
+            self._record_binding_mutations(target)
+        self.generic_visit(node)
+
+    def visit_Global(self, node: ast.Global) -> None:
+        for name in node.names:
+            self._syntax_fact("bindingMutation", node, name=name)
+    
+    def visit_Nonlocal(self, node: ast.Nonlocal) -> None:
+        for name in node.names:
+            self._syntax_fact("bindingMutation", node, name=name)
+
+    def visit_TypeAlias(self, node: ast.TypeAlias) -> None:
+        self._record_binding_mutations(node.name)
+        self.generic_visit(node)
+
+    def visit_comprehension(self, node: ast.comprehension) -> None:
+        self._record_binding_mutations(node.target)
+        self.generic_visit(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        arguments = [
+            *node.args.posonlyargs,
+            *node.args.args,
+            *node.args.kwonlyargs,
+        ]
+        if node.args.vararg is not None:
+            arguments.append(node.args.vararg)
+        if node.args.kwarg is not None:
+            arguments.append(node.args.kwarg)
+        for argument in arguments:
+            self._syntax_fact("bindingMutation", argument, name=argument.arg)
+        self.generic_visit(node)
 
     @staticmethod
     def _literal_export_names(value: ast.expr) -> list[str] | None:
@@ -260,26 +383,7 @@ class FactCollector(ast.NodeVisitor):
         else:
             self.explicit_exports = names
 
-    def visit_Assign(self, node: ast.Assign) -> None:
-        if any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
-            self._record_exports_assignment(node.value)
-        self.generic_visit(node)
 
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
-        if isinstance(node.target, ast.Name) and node.target.id == "__all__":
-            if node.value is None:
-                self._record_exports_assignment(ast.Constant(value=None))
-            else:
-                self._record_exports_assignment(node.value)
-        self.generic_visit(node)
-
-    def visit_AugAssign(self, node: ast.AugAssign) -> None:
-        if (isinstance(node.target, ast.Name) and node.target.id == "__all__"
-                and not self.scope):
-            self._exports_assignment_seen = True
-            self.explicit_exports = None
-            self.exports_complete = False
-        self.generic_visit(node)
 
 
 def count_scopes(table: symtable.SymbolTable) -> int:
@@ -398,7 +502,7 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
         if protocol_version >= 2:
             capabilities.extend(["declarations", "imports", "sourceLocations", "boundedFacts", "literalExports"])
         if protocol_version >= 3:
-            capabilities.extend(["decorators", "calls", "attributes", "classBases", "literalArguments"])
+            capabilities.extend(["decorators", "calls", "attributes", "classBases", "literalArguments", "bindingMutations"])
         result = {
             "protocolVersion": protocol_version, "engineId": ENGINE_ID,
             "maxRequestBytes": MAX_REQUEST_BYTES, "maxResponseBytes": MAX_RESPONSE_BYTES,

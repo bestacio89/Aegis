@@ -59,3 +59,23 @@ flowchart TD
 ```
 
 The transient artifact exists only to pass bounded worker facts from the language provider to later analyzers in the same pipeline invocation. It is not serialized, persisted, or exposed as a Python-specific shared contract. A failed mapping does not publish an artifact.
+
+
+## PY-4-B — Django framework semantics
+
+**Status:** Implemented in PY-4-B
+
+### Recognition boundary
+
+Django is classified from source evidence only when a non-conditional import of an exact Django API is correlated with a compatible decorator, call or class-base observation in the same lexical scope. Supported API families include URL routing, ORM model bases, class-based views, application configuration, middleware, authentication decorators/mixins and admin model bases.
+
+- A PyPI declaration or unused Django import is not sufficient.
+- Aliased imports are mapped to their canonical Django API only when the alias is unique in the lexical scope and has no observed binding mutation.
+- Conditional imports and conditional syntax constructs are not promoted to production framework evidence.
+- Incomplete worker fact sets cannot establish framework identity.
+- Test-only source retains test-only evidence and cannot promote the production module framework.
+- Django REST Framework and dynamic/runtime registration are outside this checkpoint.
+
+### Binding integrity
+
+Protocol-v3 syntax observations include bounded binding-mutation facts for assignments, declarations, parameters, loop/with targets and exception aliases. This lets the framework analyzer reject potentially shadowed import bindings without evaluating Python or changing shared report contracts.

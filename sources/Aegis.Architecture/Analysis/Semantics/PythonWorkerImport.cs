@@ -9,6 +9,7 @@ internal sealed record PythonWorkerImport
     public int Level { get; init; }
     public string Scope { get; init; } = string.Empty;
     public bool ModuleLevel { get; init; }
+    public bool IsConditional { get; init; }
     public int? Line { get; init; }
     public int? Column { get; init; }
 }

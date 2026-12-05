@@ -280,3 +280,32 @@ The manifest reader is intentionally conservative and bounded. It recognizes the
 - Dependency declarations retain module ownership, scope, version constraints and provenance.
 - Framework keyword scans no longer infer Python framework identity from arbitrary source text.
 - No target project code, package manager, setup hook or application startup is executed.
+
+
+## 11. PY-4-B Django framework semantics
+
+Django recognition is a downstream Aegis analysis over execution-local Python worker artifacts. The worker remains framework-neutral and does not import, execute or resolve the target project.
+
+A Django observation requires:
+1. An exact, non-relative import from a supported Django API namespace.
+2. A compatible call, decorator or class-base syntax fact.
+3. Matching lexical scope and source order.
+4. An unconditional import and unconditional syntax observation.
+5. A complete worker fact set for the source file.
+6. A unique import binding with no observed binding mutation in that scope.
+
+Evidence records use parser provenance, exact source paths and line/column locations. Production and test source are classified independently. Test-only Django evidence is retained but does not alter production framework identity.
+
+```mermaid
+flowchart TD
+    A["Python worker: imports + syntax + binding mutations"] --> B["Execution-local Python artifact"]
+    B --> C["Django API import binding"]
+    C --> D{"Unique, unconditional, not rebound?"}
+    D -- No --> E["No framework conclusion"]
+    D -- Yes --> F["Correlate call, decorator or class base"]
+    F --> G{"Complete facts and production ownership?"}
+    G -- No --> H["Test-only evidence or no promotion"]
+    G -- Yes --> I["Django FrameworkEvidence"]
+```
+
+The initial scope covers URL routing, ORM model bases, class-based views, AppConfig, middleware, authentication decorators/mixins and admin model bases. Django REST Framework, dynamic registration, package installation and runtime behavior are excluded.

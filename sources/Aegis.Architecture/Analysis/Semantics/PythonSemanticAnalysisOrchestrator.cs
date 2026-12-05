@@ -133,6 +133,7 @@ public sealed class PythonSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
 
                 PythonDjangoFrameworkAnalyzer.Analyze(context, module, scope, syntaxEvidence);
                 PythonFastApiFrameworkAnalyzer.Analyze(context, module, scope, syntaxEvidence);
+                PythonFlaskFrameworkAnalyzer.Analyze(context, module, scope, syntaxEvidence);
             }
 
             _logger.LogInformation(

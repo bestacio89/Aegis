@@ -1,20 +1,7 @@
 name: Java semantic worker
 
 on:
-  pull_request:
-    branches:
-      - develop
-    paths:
-      - 'docs/architecture/**'
-      - 'tools/java-worker-prototype/**'
-      - 'sources/Aegis.Architecture/Aegis.Architecture.csproj'
-      - 'sources/Aegis.Architecture/Analysis/Detectors/**'
-      - 'sources/Aegis.Architecture/Analysis/Semantics/**'
-      - 'sources/Aegis.Shared/Architecture/Models/**'
-      - 'tests/Aegis.Architecture.Tests/**'
-      - '.github/workflows/java-semantic-worker.yml'
-      - '.github/workflows/java-semantic-engine-spike.yml'
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

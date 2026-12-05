@@ -105,6 +105,7 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertIn("attributes", capabilities)
         self.assertIn("classBases", capabilities)
         self.assertIn("literalArguments", capabilities)
+        self.assertIn("bindingMutations", capabilities)
 
     def test_v3_marks_syntax_facts_inside_control_flow_blocks(self) -> None:
         source = (
@@ -121,6 +122,22 @@ class WorkerProtocolTests(unittest.TestCase):
                             if fact["kind"] == "decorator" and "/conditional" in fact["expression"])
         self.assertFalse(unconditional["isConditional"])
         self.assertTrue(conditional["isConditional"])
+    def test_v3_reports_binding_mutations_and_conditional_imports(self) -> None:
+        source = (
+            "from django.urls import path as route\n"
+            "route = custom_route\n"
+            "if ENABLE_ROUTES:\n"
+            "    from django.urls import path as conditional_route\n"
+        )
+        file_result = invoke(analyze_request(source, 3))["result"]["files"][0]
+        self.assertEqual("parsed", file_result["status"])
+        mutations = [fact for fact in file_result["syntaxFacts"]
+                     if fact["kind"] == "bindingMutation"]
+        self.assertIn("route", [fact["name"] for fact in mutations])
+        imports = file_result["imports"]
+        self.assertFalse(imports[0]["isConditional"])
+        self.assertTrue(imports[1]["isConditional"])
+
     def test_v2_extracts_nested_declarations_and_source_locations(self) -> None:
         source = (
             "class Billing:\n"
@@ -159,6 +176,8 @@ class WorkerProtocolTests(unittest.TestCase):
             [(item["kind"], item["module"], item["name"], item["alias"],
               item["level"], item["scope"]) for item in imports],
         )
+        self.assertNotIn("isConditional", imports[0])
+        self.assertNotIn("isConditional", imports[1])
         self.assertTrue(all(item["line"] is not None for item in imports))
 
     def test_v2_wildcard_import_is_retained_as_syntax_fact(self) -> None:

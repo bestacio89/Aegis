@@ -149,12 +149,12 @@ class WorkerProtocolTests(unittest.TestCase):
 
     def test_v4_correlates_class_bases_to_the_owning_declaration(self) -> None:
         source = (
-            "class Envelope(\\n"
-            "    contracts.Message[CreateOrder],\\n"
-            "    mixins.Auditable,\\n"
-            "):\\n"
-            "    class Nested(InnerContract):\\n"
-            "        pass\\n"
+            "class Envelope(\n"
+            "    contracts.Message[CreateOrder],\n"
+            "    mixins.Auditable,\n"
+            "):\n"
+            "    class Nested(InnerContract):\n"
+            "        pass\n"
         )
         facts = invoke(analyze_request(source, 4))["result"]["files"][0]["syntaxFacts"]
         class_bases = [fact for fact in facts if fact["kind"] == "classBase"]

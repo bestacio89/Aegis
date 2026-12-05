@@ -10,7 +10,7 @@ import tokenize
 from io import StringIO
 from typing import Any
 
-SUPPORTED_PROTOCOL_VERSIONS = (1, 2, 3)
+SUPPORTED_PROTOCOL_VERSIONS = (1, 2, 3, 4)
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_FILES = 10_000
@@ -30,9 +30,10 @@ class WorkerError(Exception):
 class FactCollector(ast.NodeVisitor):
     """Extract bounded, source-located syntax facts without resolving or executing them."""
 
-    def __init__(self, maximum_facts: int, capture_syntax: bool) -> None:
+    def __init__(self, maximum_facts: int, capture_syntax: bool, capture_structured: bool = False) -> None:
         self.maximum_facts = maximum_facts
         self.capture_syntax = capture_syntax
+        self.capture_structured = capture_structured
         self.declarations: list[dict[str, Any]] = []
         self.imports: list[dict[str, Any]] = []
         self.syntax_facts: list[dict[str, Any]] = []
@@ -103,8 +104,56 @@ class FactCollector(ast.NodeVisitor):
                 header_expressions.append(node.returns)
 
         header_expressions.extend(getattr(node, "type_params", ()))
+        if self.capture_structured and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            positional_only = {id(argument) for argument in node.args.posonlyargs}
+            positional = {id(argument) for argument in node.args.args}
+            keyword_only = {id(argument) for argument in node.args.kwonlyargs}
+            positional_defaults = [
+                *node.args.posonlyargs, *node.args.args
+            ][-len(node.args.defaults):] if node.args.defaults else []
+            defaults = {id(argument) for argument in positional_defaults}
+            defaults.update(
+                id(argument)
+                for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults)
+                if default is not None
+            )
+            for argument in [
+                *node.args.posonlyargs, *node.args.args,
+                *([node.args.vararg] if node.args.vararg is not None else []),
+                *node.args.kwonlyargs,
+                *([node.args.kwarg] if node.args.kwarg is not None else []),
+            ]:
+                parameter_kind = (
+                    "positionalOnly" if id(argument) in positional_only else
+                    "positionalOrKeyword" if id(argument) in positional else
+                    "varPositional" if argument is node.args.vararg else
+                    "keywordOnly" if id(argument) in keyword_only else "varKeyword"
+                )
+                annotation = argument.annotation
+                self._syntax_fact(
+                    "parameter", annotation if annotation is not None else argument,
+                    declarationIdentity=qualified_name,
+                    declarationKind=kind,
+                    name=argument.arg,
+                    parameterKind=parameter_kind,
+                    hasAnnotation=annotation is not None,
+                    annotationExpression=self._expression(annotation) if annotation is not None else None,
+                    hasDefault=id(argument) in defaults,
+                )
+            if node.returns is not None:
+                self._syntax_fact(
+                    "returnAnnotation", node.returns,
+                    declarationIdentity=qualified_name,
+                    declarationKind=kind,
+                )
         for decorator in node.decorator_list:
-            self._syntax_fact("decorator", decorator)
+            self._syntax_fact(
+                "decorator", decorator,
+                **({
+                    "declarationIdentity": qualified_name,
+                    "declarationKind": kind,
+                } if self.capture_structured else {}),
+            )
             self.visit(decorator)
         for expression in header_expressions:
             self.visit(expression)
@@ -172,13 +221,33 @@ class FactCollector(ast.NodeVisitor):
                 literal_arguments.append(value)
             else:
                 arguments_complete = False
+        callee = self._expression(node.func)
         self._syntax_fact(
             "call",
             node,
-            callee=self._expression(node.func),
+            callee=callee,
             literalArguments=literal_arguments,
             argumentsComplete=arguments_complete and len(arguments) <= 16,
+            **({"argumentCount": len(arguments)} if self.capture_structured else {}),
         )
+        if self.capture_structured:
+            for argument in node.args:
+                self._syntax_fact(
+                    "callArgument", argument,
+                    callee=callee,
+                    argumentKind="starred" if isinstance(argument, ast.Starred) else "positional",
+                    callLine=getattr(node, "lineno", None),
+                    callColumn=getattr(node, "col_offset", None),
+                )
+            for keyword in node.keywords:
+                self._syntax_fact(
+                    "callArgument", keyword.value,
+                    callee=callee,
+                    argumentKind="keyword" if keyword.arg is not None else "keywordExpansion",
+                    keywordName=keyword.arg,
+                    callLine=getattr(node, "lineno", None),
+                    callColumn=getattr(node, "col_offset", None),
+                )
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
@@ -208,15 +277,27 @@ class FactCollector(ast.NodeVisitor):
         for name in self._bound_names(target):
             self._syntax_fact("bindingMutation", target, name=name)
 
+    def _record_assignment(self, node: ast.AST, target: ast.AST, value: ast.AST | None, operator: str) -> None:
+        if self.capture_structured:
+            self._syntax_fact(
+                "assignment", node,
+                targetExpression=self._expression(target),
+                valueExpression=self._expression(value) if value is not None else None,
+                operator=operator,
+                name=target.id if isinstance(target, ast.Name) else None,
+            )
+
     def visit_Assign(self, node: ast.Assign) -> None:
         for target in node.targets:
             self._record_binding_mutations(target)
+            self._record_assignment(node, target, node.value, "=")
         if any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets):
             self._record_exports_assignment(node.value)
         self.generic_visit(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self._record_binding_mutations(node.target)
+        self._record_assignment(node, node.target, node.value, ":")
         if isinstance(node.target, ast.Name) and node.target.id == "__all__":
             if node.value is None:
                 self._record_exports_assignment(ast.Constant(value=None))
@@ -226,6 +307,7 @@ class FactCollector(ast.NodeVisitor):
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
         self._record_binding_mutations(node.target)
+        self._record_assignment(node, node.target, node.value, type(node.op).__name__)
         if (isinstance(node.target, ast.Name) and node.target.id == "__all__"
                 and not self.scope):
             self._exports_assignment_seen = True
@@ -235,6 +317,7 @@ class FactCollector(ast.NodeVisitor):
 
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         self._record_binding_mutations(node.target)
+        self._record_assignment(node, node.target, node.value, ":=")
         self.generic_visit(node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
@@ -460,7 +543,7 @@ def analyze(payload: Any, protocol_version: int) -> dict[str, Any]:
             "moduleName": table.get_name(),
         }
         if protocol_version >= 2:
-            collector = FactCollector(min(MAX_FACTS_PER_FILE, remaining_facts), protocol_version >= 3)
+            collector = FactCollector(min(MAX_FACTS_PER_FILE, remaining_facts), protocol_version >= 3, protocol_version >= 4)
             collector.visit(tree)
             remaining_facts -= collector.fact_count
             result.update({
@@ -503,6 +586,8 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
             capabilities.extend(["declarations", "imports", "sourceLocations", "boundedFacts", "literalExports"])
         if protocol_version >= 3:
             capabilities.extend(["decorators", "calls", "attributes", "classBases", "literalArguments", "bindingMutations"])
+        if protocol_version >= 4:
+            capabilities.extend(["functionParameters", "returnAnnotations", "callArguments", "declarationDecorators", "assignments"])
         result = {
             "protocolVersion": protocol_version, "engineId": ENGINE_ID,
             "maxRequestBytes": MAX_REQUEST_BYTES, "maxResponseBytes": MAX_RESPONSE_BYTES,

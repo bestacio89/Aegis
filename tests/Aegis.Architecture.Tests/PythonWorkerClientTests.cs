@@ -31,14 +31,14 @@ public sealed class PythonWorkerClientTests
     }
 
     [Fact]
-    public async Task Executes_the_packaged_worker_and_maps_protocol_v3_syntax_facts_when_enabled()
+    public async Task Executes_the_packaged_worker_and_maps_protocol_v4_structured_syntax_facts_when_enabled()
     {
         if (!string.Equals(Environment.GetEnvironmentVariable("AEGIS_PYTHON_WORKER_INTEGRATION"), "1", StringComparison.Ordinal))
             return;
 
         using var workspace = new TemporaryWorkspace();
         var module = workspace.CreateDirectory("module");
-        var source = workspace.WriteFile("module/service.py", "@router.get('/items')\nclass Service(BaseView):\n    def load(self):\n        return repository.fetch(limit=5)\nif ENABLE_ROUTES:\n    @router.get('/conditional')\n    def conditional():\n        return None\n");
+        var source = workspace.WriteFile("module/service.py", "@router.get('/items')\nclass Service(BaseView):\n    def load(self, command: Command) -> Result:\n        self.repository = repository\n        return dispatcher.send(command, correlation_id='abc')\nif ENABLE_ROUTES:\n    @router.get('/conditional')\n    def conditional():\n        return None\n");
         var interpreter = ResolvePythonInterpreter();
         interpreter.Should().NotBeNull("the Python semantic CI job provisions CPython");
         var worker = Path.Combine(AppContext.BaseDirectory, "Python", "worker.py");
@@ -68,6 +68,19 @@ public sealed class PythonWorkerClientTests
         result.Files.Single().SyntaxFacts.Should().Contain(fact => fact.Kind == "decorator");
         result.Files.Single().SyntaxFacts.Should().Contain(fact => fact.Kind == "call");
         result.Files.Single().SyntaxFacts.Should().Contain(fact => fact.Kind == "classBase");
+        result.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "parameter" && fact.Name == "command"
+            && fact.DeclarationIdentity == "Service.load"
+            && fact.AnnotationExpression == "Command");
+        result.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "returnAnnotation" && fact.DeclarationIdentity == "Service.load"
+            && fact.Expression == "Result");
+        result.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "callArgument" && fact.ArgumentKind == "keyword"
+            && fact.KeywordName == "correlation_id");
+        result.Files.Single().SyntaxFacts.Should().Contain(fact =>
+            fact.Kind == "assignment" && fact.TargetExpression == "self.repository"
+            && fact.ValueExpression == "repository");
     }
 
     [Fact]

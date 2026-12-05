@@ -359,6 +359,31 @@ Import bindings are applicable to their lexical scope and descendant scopes. Thi
 
 Production and test ownership remain separate. Test-only evidence is retained without promoting production framework identity. SQLAlchemy coexists with Django, FastAPI and Flask and yields Multi-Framework when multiple frameworks are established.
 
-The analyzer does not infer SQLAlchemy from dependency declarations, unused imports, familiar receiver calls such as session.add() or session.commit(), or unresolved legacy declarative base names. Annotation-only Mapped[T] declarations are not recognized because the current syntax facts do not expose annotation expressions as framework observations. It does not connect to databases, import target modules, inspect runtime sessions or claim persistence behavior.
+The analyzer does not infer SQLAlchemy from dependency declarations, unused imports, familiar receiver calls such as session.add() or session.commit(), or unresolved legacy declarative base names. Annotation-only Mapped[T] declarations were not recognized by the PY-4-E implementation. PY-5-A now exposes declaration-correlated annotation syntax, but SQLAlchemy-specific interpretation and resolution of those annotations remains outside PY-5-A and must not be inferred until a later checkpoint explicitly implements it. It does not connect to databases, import target modules, inspect runtime sessions or claim persistence behavior.
 
 No worker protocol fields, shared report DTOs, package resolution or target-project execution are introduced.
+
+
+## 15. PY-5-A structured semantic evidence
+
+**Implementation checkpoint:** PY-5-A — Python worker protocol v4 and architecture documentation.
+
+PY-5-A extends the isolated CPython syntax-fact protocol without moving semantic resolution or architecture classification into the worker. Protocol versions 1–3 retain their prior response shapes and capabilities. The host requests protocol v4 for production Python analysis.
+
+Protocol v4 adds the following bounded observations:
+
+| Fact | Captured information | Architectural use |
+|---|---|---|
+| `parameter` | Owning declaration identity, parameter name/kind, annotation expression, default presence and source location | Establish handler signatures and constructor dependency declarations |
+| `returnAnnotation` | Owning declaration identity and return annotation expression | Correlate declared return contracts |
+| `decorator` association | Decorated declaration identity and declaration kind | Correlate decorator syntax to the declaration it decorates |
+| `callArgument` | Parent callee, positional/starred/keyword/keyword-expansion kind, keyword name and parent call location | Preserve complete call-site argument structure |
+| `assignment` | Target expression, value expression, syntactic operator and source location | Support later host-side binding and dependency analysis |
+
+All observations retain lexical scope, conditionality and source spans. The existing per-file and per-request fact budgets apply to the additional observations. Reaching a budget continues to mark the relevant file/run incomplete; the worker does not silently truncate facts and report completeness.
+
+The worker remains a syntax extractor. It does not import target modules, execute expressions, resolve annotations, infer receiver types, select call targets, prove Protocol conformance, interpret dependency-injection registrations, or classify Mediator/Repository patterns. In particular, assignment facts are not resolved bindings; call arguments are not resolved message relationships; and parameter annotations are not resolved type identities.
+
+The host adapter owns all subsequent resolution and promotion decisions. Existing provider-neutral semantic models remain the destination contract. No shared semantic DTO, report schema, evaluator behavior, or non-Python provider changes are part of PY-5-A.
+
+The next checkpoints consume this evidence separately: PY-5-B correlates message/handler/dispatcher declarations and call sites; PY-5-C correlates repository contracts, implementations, persistence dependencies and consumers. Both must retain declared, observed, resolved, ambiguous and incomplete states rather than promoting names or syntax resemblance.

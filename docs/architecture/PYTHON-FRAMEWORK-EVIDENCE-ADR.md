@@ -1,7 +1,7 @@
 # PY-ADR-002 — Python framework evidence foundation
 
-**Status:** Accepted for PY-4-A
-**Implementation:** [PR #76](https://github.com/bestacio89/Aegis/pull/76)
+**Status:** Accepted; PY-4-A, PY-4-B and PY-4-C implemented
+**Implementation:** [PY-4-A PR #76](https://github.com/bestacio89/Aegis/pull/76) · [PY-4-B PR #77](https://github.com/bestacio89/Aegis/pull/77)
 
 ## Context
 
@@ -79,3 +79,36 @@ Django is classified from source evidence only when a non-conditional import of 
 ### Binding integrity
 
 Protocol-v3 syntax observations include bounded binding-mutation facts for assignments, declarations, parameters, loop/with targets and exception aliases. This lets the framework analyzer reject potentially shadowed import bindings without evaluating Python or changing shared report contracts.
+
+
+## PY-4-C — FastAPI framework semantics
+
+**Status:** Implemented in PY-4-C
+
+### Recognition boundary
+
+FastAPI is classified only when a complete, unconditional source call is correlated with an exact FastAPI API import in the same lexical scope. Supported API families include application/router construction, dependency and security helpers, HTTP exceptions, request parameter helpers, and supported response constructors.
+
+- A PyPI declaration or unused FastAPI import is not sufficient.
+- Direct imports, aliases and module aliases are normalized to their exact canonical API names.
+- Import bindings must be unique, precede the call, remain unconditional and have no observed binding mutation.
+- Calls must be unconditional and have a source location; incomplete worker facts cannot establish framework identity.
+- Test-only usage is retained as test-only evidence and does not promote the production module framework.
+- FastAPI evidence coexists with Django evidence; the normalized framework identity becomes `Multi-Framework` when both are established.
+- Route decorators such as `@app.get()` / `@router.get()` and `include_router()` are not used to infer FastAPI identity from receiver names. The current syntax facts do not prove the receiver's construction or object identity.
+- Dynamic imports, computed registration, runtime router wiring and arbitrary application-object flow remain unresolved.
+
+### Evidence interpretation
+
+| Source observation | Permitted conclusion |
+|---|---|
+| FastAPI package declaration | Dependency declared |
+| Exact imported FastAPI API, unused | Import observed; no framework identity |
+| Exact imported API call with complete, unconditional and unmutated binding | FastAPI API usage observed with parser provenance; production identity only for production-owned source |
+| Familiar receiver call such as `app.get()` without proven receiver construction | Syntax observed; no FastAPI identity |
+| Test-owned FastAPI API call | Test-only framework evidence |
+| Conditional, rebound, ambiguous or incomplete evidence | No production framework promotion |
+
+### Boundaries
+
+The analyzer consumes the execution-local worker artifact after semantic mapping, alongside the existing Django analyzer. It adds no worker protocol fields, parser-specific shared DTOs, package resolution, target-project execution or runtime inspection. Framework-specific interpretation remains host-owned.

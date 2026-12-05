@@ -12,4 +12,7 @@ public sealed record MediatorContractMatch(
     /// resolved for this implementation. Consumers must treat it as opaque.
     /// </summary>
     public string ContractTypeIdentity { get; init; } = string.Empty;
+
+    /// <summary>Structural identity of the handled message type argument, when resolved.</summary>
+    public SemanticTypeIdentity? HandledMessageTypeIdentity { get; init; }
 }

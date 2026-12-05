@@ -11,6 +11,7 @@ internal sealed record PythonImportFact
     public int RelativeLevel { get; init; }
     public string Scope { get; init; } = string.Empty;
     public bool IsModuleLevel { get; init; } = true;
+    public bool IsConditional { get; init; }
     public int? Line { get; init; }
     public int? Column { get; init; }
 }

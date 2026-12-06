@@ -922,6 +922,23 @@ public sealed class RuleEngineCore
         };
     }
 
+    private static bool IsCoverageAcceptedMediatorFact(ArchitectureEvaluatorResult fact)
+    {
+        var metadata = fact.Metadata;
+        return string.Equals(
+                fact.Source,
+                "MediatorApplicabilityEvidenceEvaluator",
+                StringComparison.Ordinal)
+            && string.Equals(
+                fact.Category,
+                "MediatorApplicabilityEvidence",
+                StringComparison.OrdinalIgnoreCase)
+            && string.Equals(
+                metadata?.GetValueOrDefault("AnalysisStatus"),
+                "CoverageAccepted",
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsIncompleteFact(ArchitectureEvaluatorResult fact)
     {
         var metadata = fact.Metadata;
@@ -929,7 +946,7 @@ public sealed class RuleEngineCore
             return false;
 
         var status = metadata.GetValueOrDefault("AnalysisStatus");
-        if (string.Equals(status, "CoverageAccepted", StringComparison.OrdinalIgnoreCase))
+        if (IsCoverageAcceptedMediatorFact(fact))
             return false;
 
         if (string.Equals(
@@ -967,10 +984,7 @@ public sealed class RuleEngineCore
 
         if (scope == RuleEvaluationScope.Project)
         {
-            var coverageAccepted = string.Equals(
-                metadata?.GetValueOrDefault("AnalysisStatus"),
-                "CoverageAccepted",
-                StringComparison.OrdinalIgnoreCase);
+            var coverageAccepted = IsCoverageAcceptedMediatorFact(fact);
 
             if (!coverageAccepted
                 && string.Equals(

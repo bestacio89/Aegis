@@ -100,6 +100,33 @@ public sealed class MediatorApplicabilityRuleActivationTests
     }
 
     [Fact]
+    public void Coverage_accepted_metadata_from_another_evaluator_does_not_bypass_incomplete_evidence_gate()
+    {
+        var fact = new ArchitectureEvaluatorResult("LegacyEvaluator", "Orders")
+        {
+            ProjectName = "Orders",
+            Category = "MediatorApplicabilityEvidence",
+            Metrics = new Dictionary<string, double> { [MetricKey] = 2 },
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["EvaluationScope"] = "Project",
+                ["AnalysisComplete"] = "false",
+                ["AnalysisStatus"] = "CoverageAccepted",
+                [$"Evidence.{MetricKey}"] = "Untrusted producer metadata.",
+                [$"EvidenceScope.{MetricKey}"] = "Project"
+            }
+        };
+
+        var outcome = CreateEngine().EvaluateDetailed(
+            new ProjectArchitectureContext { ProjectName = "Orders" },
+            [fact]);
+
+        var evaluation = outcome.Evaluations.Should().ContainSingle().Which;
+        evaluation.Status.Should().Be(RuleEvaluationStatus.InsufficientEvidence);
+        evaluation.ObservedValue.Should().BeNull();
+    }
+
+    [Fact]
     public void Incomplete_fact_from_undeclared_legacy_producer_does_not_activate_medi001()
     {
         var fact = IncompleteFact();

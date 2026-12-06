@@ -104,7 +104,7 @@ public sealed class MediatorApplicabilityEvidenceEvaluator
             {
                 [EvaluationScopeMetadataKey] = ProjectScope,
                 ["ProjectionStatus"] = projection.Status.ToString(),
-                ["AnalysisComplete"] = isCoverageSufficient.ToString().ToLowerInvariant(),
+                ["AnalysisComplete"] = isComplete.ToString().ToLowerInvariant(),
                 ["AnalysisStatus"] = isCoverageSufficient
                     ? isComplete ? "Complete" : "CoverageAccepted"
                     : "Incomplete",

@@ -69,6 +69,37 @@ public sealed class MediatorApplicabilityRuleActivationTests
     }
 
     [Fact]
+    public void Coverage_accepted_partial_projection_can_activate_advisory_candidate_rule()
+    {
+        var fact = new ArchitectureEvaluatorResult(
+            "MediatorApplicabilityEvidenceEvaluator",
+            "Orders")
+        {
+            ProjectName = "Orders",
+            Category = "MediatorApplicabilityEvidence",
+            Metrics = new Dictionary<string, double> { [MetricKey] = 2 },
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["EvaluationScope"] = "Project",
+                ["ProjectionStatus"] = "Incomplete",
+                ["AnalysisComplete"] = "false",
+                ["AnalysisStatus"] = "CoverageAccepted",
+                [$"Evidence.{MetricKey}"] = "Projection met both configured coverage minimums.",
+                [$"EvidenceScope.{MetricKey}"] = "Project"
+            }
+        };
+
+        var outcome = CreateEngine().EvaluateDetailed(
+            new ProjectArchitectureContext { ProjectName = "Orders" },
+            [fact]);
+
+        var evaluation = outcome.Evaluations.Should().ContainSingle().Which;
+        evaluation.Status.Should().Be(RuleEvaluationStatus.Recommended);
+        evaluation.ObservedValue.Should().Be(2);
+        outcome.Stats.EvaluationsInsufficientEvidence.Should().Be(0);
+    }
+
+    [Fact]
     public void Incomplete_fact_from_undeclared_legacy_producer_does_not_activate_medi001()
     {
         var fact = IncompleteFact();

@@ -928,13 +928,16 @@ public sealed class RuleEngineCore
         if (metadata is null)
             return false;
 
+        var status = metadata.GetValueOrDefault("AnalysisStatus");
+        if (string.Equals(status, "CoverageAccepted", StringComparison.OrdinalIgnoreCase))
+            return false;
+
         if (string.Equals(
                 metadata.GetValueOrDefault("AnalysisComplete"),
                 "false",
                 StringComparison.OrdinalIgnoreCase))
             return true;
 
-        var status = metadata.GetValueOrDefault("AnalysisStatus");
         return status is not null
             && (status.Equals("Incomplete", StringComparison.OrdinalIgnoreCase)
                 || status.Equals("Partial", StringComparison.OrdinalIgnoreCase)
@@ -964,7 +967,13 @@ public sealed class RuleEngineCore
 
         if (scope == RuleEvaluationScope.Project)
         {
-            if (string.Equals(
+            var coverageAccepted = string.Equals(
+                metadata?.GetValueOrDefault("AnalysisStatus"),
+                "CoverageAccepted",
+                StringComparison.OrdinalIgnoreCase);
+
+            if (!coverageAccepted
+                && string.Equals(
                     metadata?.GetValueOrDefault("AnalysisComplete"),
                     bool.FalseString,
                     StringComparison.OrdinalIgnoreCase))

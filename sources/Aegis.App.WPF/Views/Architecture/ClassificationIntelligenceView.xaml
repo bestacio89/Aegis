@@ -24,18 +24,35 @@
                                     BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,10">
                                 <StackPanel>
                                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,8" />
-                                    <DataGrid ItemsSource="{Binding Components}"
-                                              SelectedItem="{Binding DataContext.SelectedComponent, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
-                                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
-                                              SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column"
-                                              MinHeight="64" MaxHeight="240" Style="{StaticResource Grid.Ledger}"
-                                              ColumnHeaderStyle="{StaticResource Grid.LedgerHeader}" RowStyle="{StaticResource Grid.LedgerRow}">
-                                        <DataGrid.Columns>
-                                            <DataGridTextColumn Header="Component" Binding="{Binding Name}" Width="2*" MinWidth="110" />
-                                            <DataGridTextColumn Header="Containers" Binding="{Binding CodeContainerCount}" Width="Auto" />
-                                            <DataGridTextColumn Header="Memberships" Binding="{Binding Memberships.Count}" Width="Auto" />
-                                        </DataGrid.Columns>
-                                    </DataGrid>
+                                    <ItemsControl ItemsSource="{Binding Components}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Command="{Binding DataContext.SelectComponentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Name}"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Background="{StaticResource Brush.PanelElevated}"
+                                                        Foreground="{StaticResource Brush.TextPrimary}"
+                                                        BorderBrush="{StaticResource Brush.Line}"
+                                                        BorderThickness="1" Padding="9,7" Margin="0,0,0,5">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding Description}" Foreground="{StaticResource Brush.TextMuted}"
+                                                                       FontSize="10" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="10,0,0,0">
+                                                            <TextBlock Text="{Binding CodeContainerCount, StringFormat={}{0:N0} containers}"
+                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextAlignment="Right" />
+                                                            <TextBlock Text="{Binding Memberships.Count, StringFormat={}{0:N0} memberships}"
+                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextAlignment="Right" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

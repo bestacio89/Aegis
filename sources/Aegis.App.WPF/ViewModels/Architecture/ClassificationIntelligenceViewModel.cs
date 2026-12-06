@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Aegis.Shared.Architecture.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace Aegis.Wpf.ViewModels.Architecture;
 
@@ -49,6 +50,13 @@ public sealed partial class ClassificationIntelligenceViewModel : ObservableObje
         : SelectedComponent.Confidence.ClassifiedMembershipCount == 0
             ? "No valid classified membership confidence values."
             : $"Confidence range {SelectedComponent.Confidence.MinimumConfidence:P1}–{SelectedComponent.Confidence.MaximumConfidence:P1}; mean {SelectedComponent.Confidence.MeanConfidence:P1} (descriptive, not probability).";
+
+    [RelayCommand]
+    private void SelectComponent(ClassificationIntelligenceComponentProjection? component)
+    {
+        if (component is not null)
+            SelectedComponent = component;
+    }
 
     public void Update(ProjectArchitectureContext? context)
     {

@@ -11,7 +11,7 @@
             <StackPanel>
                 <TextBlock Text="{Binding ProjectName}" Style="{StaticResource Text.Title}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Description}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,5,0,0" />
-                <TextBlock Text="{Binding EvidenceAvailability}" Foreground="{StaticResource Brush.TextMuted}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding EvidenceAvailability}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
         <Grid Grid.Row="1">
@@ -40,13 +40,13 @@
                                                         <StackPanel>
                                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                                             <TextBlock Text="{Binding Description}" Foreground="{StaticResource Brush.TextMuted}"
-                                                                       FontSize="10" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                       FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                         </StackPanel>
                                                         <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="10,0,0,0">
                                                             <TextBlock Text="{Binding CodeContainerCount, StringFormat='{}{0:N0} containers'}"
-                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextAlignment="Right" />
+                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextAlignment="Right" />
                                                             <TextBlock Text="{Binding Memberships.Count, StringFormat='{}{0:N0} memberships'}"
-                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextAlignment="Right" />
+                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextAlignment="Right" />
                                                         </StackPanel>
                                                     </Grid>
                                                 </Button>
@@ -68,8 +68,8 @@
                         <StackPanel>
                             <TextBlock Text="CLASSIFICATION DETAILS" Style="{StaticResource Text.Eyebrow}" Foreground="{StaticResource Brush.AccentStructural}" />
                             <TextBlock Text="{Binding SelectedComponent.Name, TargetNullValue='Select a component'}" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" />
-                            <TextBlock Text="{Binding SelectedComponentStatus}" Foreground="{StaticResource Brush.TextMuted}" FontSize="11" Margin="0,4,0,0" />
-                            <TextBlock Text="{Binding SelectedConfidenceSummary}" Foreground="{StaticResource Brush.TextMuted}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedComponentStatus}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding SelectedConfidenceSummary}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding SelectedComponent.Description}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
@@ -88,14 +88,14 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock Text="{Binding SelectedMembership.Explanation}" Foreground="{StaticResource Brush.TextPrimary}"
-                                       FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4" />
                             <TextBlock Text="{Binding SelectedMembership.MatchedIdentity, TargetNullValue='No matched identity supplied'}"
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextWrapping="Wrap" />
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding SelectedMembership.EvidenceIds.Count, StringFormat='Explicit supporting evidence IDs: {0:N0}'}"
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" Margin="0,3,0,10" />
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,3,0,10" />
                             <TextBlock Text="SEMANTIC OBSERVATIONS" Style="{StaticResource Text.Eyebrow}" />
                             <TextBlock Text="Observations are not automatically treated as support for a membership. The linked flag identifies only explicit EvidenceIds."
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,6" />
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,6" />
                             <DataGrid ItemsSource="{Binding SelectedComponent.Evidence}" SelectedItem="{Binding SelectedEvidence, Mode=TwoWay}"
                                       AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"
                                       SelectionUnit="FullRow" HeadersVisibility="Column" MaxHeight="240"
@@ -109,11 +109,11 @@
                                     <DataGridCheckBoxColumn Header="Linked" Binding="{Binding LinkedToMembership}" Width="Auto" />
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <TextBlock Text="{Binding SelectedEvidence.FilePath}" Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            <TextBlock Text="{Binding SelectedEvidence.EvidenceId}" Foreground="{StaticResource Brush.TextPrimary}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding SelectedEvidence.FilePath}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding SelectedEvidence.EvidenceId}" Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
                             <TextBlock Text="UNASSIGNED / UNRESOLVED OBSERVATIONS" Style="{StaticResource Text.Eyebrow}" Margin="0,14,0,5" />
                             <TextBlock Text="These occurrences have no unique logical membership owner. They remain visible and are not promoted into a classification."
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
                             <DataGrid ItemsSource="{Binding UnassignedEvidence}" AutoGenerateColumns="False" IsReadOnly="True"
                                       CanUserAddRows="False" SelectionMode="Single" SelectionUnit="FullRow"
                                       HeadersVisibility="Column" MaxHeight="180" Style="{StaticResource Grid.Ledger}"
@@ -127,7 +127,7 @@
                             </DataGrid>
                             <TextBlock Text="CLASSIFICATION DIAGNOSTICS" Style="{StaticResource Text.Eyebrow}" Margin="0,14,0,5" />
                             <ItemsControl ItemsSource="{Binding Diagnostics}">
-                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{StaticResource Brush.TextMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,2" /></DataTemplate></ItemsControl.ItemTemplate>
+                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,2" /></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
                     </ScrollViewer>

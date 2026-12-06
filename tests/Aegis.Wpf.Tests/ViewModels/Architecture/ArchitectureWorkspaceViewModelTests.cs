@@ -64,15 +64,31 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
-    public void NavigationInventory_ContainsTenUniqueDestinationsAcrossFiveSections()
+    public void NavigationInventory_ContainsTwelveUniqueDestinationsAcrossSixSections()
     {
         RunOnSta(() =>
         {
             var workspace = CreateWorkspace();
 
-            workspace.Sections.Should().HaveCount(5);
-            workspace.Tabs.Should().HaveCount(10);
+            workspace.Sections.Should().HaveCount(6);
+            workspace.Tabs.Should().HaveCount(12);
             workspace.Tabs.Select(tab => tab.Name).Should().OnlyHaveUniqueItems();
+        });
+    }
+
+    [Fact]
+    public void ClassificationSection_ExposesBusinessAndServicesAsDistinctDestinations()
+    {
+        RunOnSta(() =>
+        {
+            var workspace = CreateWorkspace();
+            var classification = workspace.Sections.Single(section => section.Name == "Classification");
+
+            classification.Tabs.Select(tab => tab.Name)
+                .Should().Equal("Business View", "Services View");
+            classification.Tabs[0].ViewModel.Should().BeOfType<ClassificationIntelligenceViewModel>();
+            classification.Tabs[1].ViewModel.Should().BeOfType<ClassificationIntelligenceViewModel>();
+            classification.Tabs[0].ViewModel.Should().NotBeSameAs(classification.Tabs[1].ViewModel);
         });
     }
 
@@ -96,6 +112,8 @@ public sealed class ArchitectureWorkspaceViewModelTests
             new DependencyGraphViewModel(graphOptions),
             new RelationshipLedgerViewModel(graphOptions),
             new UnprojectedEvidenceViewModel(),
+            new ClassificationIntelligenceViewModel(new ClassificationIntelligenceProjectionBuilder(), businessView: true),
+            new ClassificationIntelligenceViewModel(new ClassificationIntelligenceProjectionBuilder(), businessView: false),
             new SectionDashboardViewModel(),
             new LayerDashboardViewModel(NullLogger<LayerDashboardViewModel>.Instance),
             new RuleDashboardViewModel(NullLogger<RuleDashboardViewModel>.Instance),

@@ -24,6 +24,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly ArchitectureGraphViewOptions _architectureGraphOptions = new();
     private readonly DependencyGraphViewModel _dependencyGraph;
     private readonly SystemLandscapeViewModel _systemLandscape;
+    private readonly ClassificationIntelligenceViewModel _businessView;
+    private readonly ClassificationIntelligenceViewModel _servicesView;
     private readonly RelationshipLedgerViewModel _relationshipLedger;
     private readonly UnprojectedEvidenceViewModel _unprojectedEvidence;
     private readonly SectionDashboardViewModel _sectionDashboard;
@@ -61,6 +63,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         _dependencyGraph = new DependencyGraphViewModel(_architectureGraphOptions);
         _systemLandscape = new SystemLandscapeViewModel(_architectureGraphOptions);
+        var classificationProjectionBuilder = new ClassificationIntelligenceProjectionBuilder();
+        _businessView = new ClassificationIntelligenceViewModel(classificationProjectionBuilder, businessView: true);
+        _servicesView = new ClassificationIntelligenceViewModel(classificationProjectionBuilder, businessView: false);
         _relationshipLedger = new RelationshipLedgerViewModel(_architectureGraphOptions);
         _unprojectedEvidence = new UnprojectedEvidenceViewModel();
         _architectureOverview = architectureOverview;
@@ -78,6 +83,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _dependencyGraph,
             _relationshipLedger,
             _unprojectedEvidence,
+            _businessView,
+            _servicesView,
             _sectionDashboard,
             _layerDashboard,
             _ruleDashboard,
@@ -404,6 +411,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _dependencyGraph.Update(context);
         _relationshipLedger.Update(context);
         _unprojectedEvidence.Update(context);
+        _businessView.Update(context);
+        _servicesView.Update(context);
         _layerDashboard.Update(report);
         _sectionDashboard.Update(report);
         _ruleDashboard.Update(report);

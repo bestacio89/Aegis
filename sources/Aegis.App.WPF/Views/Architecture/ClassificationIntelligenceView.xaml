@@ -1,0 +1,138 @@
+<UserControl
+    x:Class="Aegis.Wpf.Views.Architecture.ClassificationIntelligenceView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource Brush.Ink}"
+    Foreground="{StaticResource Brush.TextPrimary}">
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+        <Border Grid.Row="0" Background="{StaticResource Brush.PanelElevated}" BorderBrush="{StaticResource Brush.Line}"
+                BorderThickness="1" CornerRadius="5" Padding="16" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="{Binding ProjectName}" Style="{StaticResource Text.Title}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Description}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,5,0,0" />
+                <TextBlock Text="{Binding EvidenceAvailability}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*" MinWidth="280" /><ColumnDefinition Width="12" /><ColumnDefinition Width="1.4*" MinWidth="320" /></Grid.ColumnDefinitions>
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
+                                    BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,8" />
+                                    <ItemsControl ItemsSource="{Binding Components}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Command="{Binding DataContext.SelectComponentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Name}"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Background="{StaticResource Brush.PanelElevated}"
+                                                        Foreground="{StaticResource Brush.TextPrimary}"
+                                                        BorderBrush="{StaticResource Brush.Line}"
+                                                        BorderThickness="1" Padding="9,7" Margin="0,0,0,5">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding Description}" Foreground="{StaticResource Brush.TextMuted}"
+                                                                       FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="10,0,0,0">
+                                                            <TextBlock Text="{Binding CodeContainerCount, StringFormat='{}{0:N0} containers'}"
+                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextAlignment="Right" />
+                                                            <TextBlock Text="{Binding Memberships.Count, StringFormat='{}{0:N0} memberships'}"
+                                                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextAlignment="Right" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <Border Grid.Column="2" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1" CornerRadius="5">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <Border Grid.Row="0" Padding="14" Background="{StaticResource Brush.PanelElevated}"
+                            BorderBrush="{StaticResource Brush.Line}" BorderThickness="0,0,0,1">
+                        <StackPanel>
+                            <TextBlock Text="CLASSIFICATION DETAILS" Style="{StaticResource Text.Eyebrow}" Foreground="{StaticResource Brush.AccentStructural}" />
+                            <TextBlock Text="{Binding SelectedComponent.Name, TargetNullValue='Select a component'}" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" />
+                            <TextBlock Text="{Binding SelectedComponentStatus}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding SelectedConfidenceSummary}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedComponent.Description}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="12">
+                            <TextBlock Text="MEMBERSHIP DECISIONS" Style="{StaticResource Text.Eyebrow}" />
+                            <DataGrid ItemsSource="{Binding SelectedComponent.Memberships}" SelectedItem="{Binding SelectedMembership, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"
+                                      SelectionUnit="FullRow" HeadersVisibility="Column" MaxHeight="180" Margin="0,6,0,14"
+                                      Style="{StaticResource Grid.Ledger}" ColumnHeaderStyle="{StaticResource Grid.LedgerHeader}" RowStyle="{StaticResource Grid.LedgerRow}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Code container" Binding="{Binding CodeComponentId}" Width="2*" MinWidth="110" />
+                                    <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*" MinWidth="80" />
+                                    <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat=P1}" Width="Auto" />
+                                    <DataGridTextColumn Header="Rule" Binding="{Binding RuleId}" Width="*" MinWidth="80" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{Binding SelectedMembership.Explanation}" Foreground="{StaticResource Brush.TextPrimary}"
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedMembership.MatchedIdentity, TargetNullValue='No matched identity supplied'}"
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedMembership.EvidenceIds.Count, StringFormat='Explicit supporting evidence IDs: {0:N0}'}"
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,3,0,10" />
+                            <TextBlock Text="SEMANTIC OBSERVATIONS" Style="{StaticResource Text.Eyebrow}" />
+                            <TextBlock Text="Observations are not automatically treated as support for a membership. The linked flag identifies only explicit EvidenceIds."
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,6" />
+                            <DataGrid ItemsSource="{Binding SelectedComponent.Evidence}" SelectedItem="{Binding SelectedEvidence, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" SelectionMode="Single"
+                                      SelectionUnit="FullRow" HeadersVisibility="Column" MaxHeight="240"
+                                      Style="{StaticResource Grid.Ledger}" ColumnHeaderStyle="{StaticResource Grid.LedgerHeader}" RowStyle="{StaticResource Grid.LedgerRow}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Symbol" Binding="{Binding QualifiedName}" Width="2*" MinWidth="130" />
+                                    <DataGridTextColumn Header="Language" Binding="{Binding Language}" Width="*" MinWidth="70" />
+                                    <DataGridTextColumn Header="Run" Binding="{Binding RunIndex}" Width="Auto" />
+                                    <DataGridTextColumn Header="Run status" Binding="{Binding RunStatus}" Width="*" MinWidth="80" />
+                                    <DataGridTextColumn Header="Resolution" Binding="{Binding ResolutionStatus}" Width="*" MinWidth="90" />
+                                    <DataGridCheckBoxColumn Header="Linked" Binding="{Binding LinkedToMembership}" Width="Auto" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{Binding SelectedEvidence.FilePath}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding SelectedEvidence.EvidenceId}" Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="UNASSIGNED / UNRESOLVED OBSERVATIONS" Style="{StaticResource Text.Eyebrow}" Margin="0,14,0,5" />
+                            <TextBlock Text="These occurrences have no unique logical membership owner. They remain visible and are not promoted into a classification."
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <DataGrid ItemsSource="{Binding UnassignedEvidence}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      CanUserAddRows="False" SelectionMode="Single" SelectionUnit="FullRow"
+                                      HeadersVisibility="Column" MaxHeight="180" Style="{StaticResource Grid.Ledger}"
+                                      ColumnHeaderStyle="{StaticResource Grid.LedgerHeader}" RowStyle="{StaticResource Grid.LedgerRow}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Evidence ID" Binding="{Binding EvidenceId}" Width="*" MinWidth="100" />
+                                    <DataGridTextColumn Header="Symbol" Binding="{Binding QualifiedName}" Width="2*" MinWidth="120" />
+                                    <DataGridTextColumn Header="Run" Binding="{Binding RunIndex}" Width="Auto" />
+                                    <DataGridTextColumn Header="Resolution" Binding="{Binding ResolutionStatus}" Width="*" MinWidth="90" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="CLASSIFICATION DIAGNOSTICS" Style="{StaticResource Text.Eyebrow}" Margin="0,14,0,5" />
+                            <ItemsControl ItemsSource="{Binding Diagnostics}">
+                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,2" /></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

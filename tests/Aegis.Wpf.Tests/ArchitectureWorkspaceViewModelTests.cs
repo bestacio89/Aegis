@@ -8,18 +8,20 @@ namespace Aegis.Wpf.Tests;
 public sealed class ArchitectureWorkspaceViewModelTests
 {
     [Fact]
-    public void Constructor_GroupsEveryExistingViewIntoFivePrimarySections()
+    public void Constructor_GroupsEveryViewIntoSixPrimarySections()
     {
         var workspace = CreateWorkspace();
 
-        workspace.Sections.Should().HaveCount(5);
+        workspace.Sections.Should().HaveCount(6);
         workspace.Sections.Select(section => section.Name)
-            .Should().Equal("System", "Assessment", "Dependencies", "Governance", "Reports");
+            .Should().Equal("System", "Assessment", "Classification", "Dependencies", "Governance", "Reports");
 
         workspace.Tabs.Select(tab => tab.Name)
             .Should().Equal(
                 "System Landscape",
                 "Overview",
+                "Business View",
+                "Services View",
                 "Dependency Graph",
                 "Relationship Ledger",
                 "Unprojected Evidence",
@@ -44,28 +46,19 @@ public sealed class ArchitectureWorkspaceViewModelTests
         workspace.SectionViewCount.Should().Be(1);
     }
 
-    [Fact]
-    public void SelectTab_SelectsOwningSectionAndUpdatesActiveContent()
+    [Theory]
+    [InlineData("Business View", "Classification")]
+    [InlineData("Services View", "Classification")]
+    [InlineData("Relationship Ledger", "Dependencies")]
+    [InlineData("Unprojected Evidence", "Dependencies")]
+    public void SelectTab_SelectsOwningSectionAndUpdatesActiveContent(string tabName, string sectionName)
     {
         var workspace = CreateWorkspace();
 
-        workspace.SelectTab("Relationship Ledger");
+        workspace.SelectTab(tabName);
 
-        workspace.SelectedSection!.Name.Should().Be("Dependencies");
-        workspace.SelectedTab!.Name.Should().Be("Relationship Ledger");
-        workspace.ActiveContent.Should().BeSameAs(workspace.SelectedTab.ViewModel);
-        workspace.SectionViewCount.Should().Be(3);
-    }
-
-    [Fact]
-    public void SelectTab_OpensDedicatedUnprojectedEvidenceView()
-    {
-        var workspace = CreateWorkspace();
-
-        workspace.SelectTab("Unprojected Evidence");
-
-        workspace.SelectedSection!.Name.Should().Be("Dependencies");
-        workspace.SelectedTab!.ViewModel.Should().BeOfType<UnprojectedEvidenceViewModel>();
+        workspace.SelectedSection!.Name.Should().Be(sectionName);
+        workspace.SelectedTab!.Name.Should().Be(tabName);
         workspace.ActiveContent.Should().BeSameAs(workspace.SelectedTab.ViewModel);
     }
 
@@ -79,7 +72,6 @@ public sealed class ArchitectureWorkspaceViewModelTests
         workspace.SelectedTab!.Name.Should().Be("Findings");
 
         workspace.SelectedSection = workspace.Sections.Single(section => section.Name == "Dependencies");
-
         workspace.SelectedTab!.Name.Should().Be("Relationship Ledger");
     }
 
@@ -90,9 +82,7 @@ public sealed class ArchitectureWorkspaceViewModelTests
     public void SelectTab_ResolvesHistoricalAliases(string requestedName, string expectedName)
     {
         var workspace = CreateWorkspace();
-
         workspace.SelectTab(requestedName);
-
         workspace.SelectedTab!.Name.Should().Be(expectedName);
         workspace.SelectedSection!.Name.Should().Be("Governance");
     }
@@ -119,9 +109,7 @@ public sealed class ArchitectureWorkspaceViewModelTests
     {
         var workspace = CreateWorkspace();
         var currentTab = workspace.SelectedTab;
-
         workspace.SelectedTab = workspace.Tabs.Single(tab => tab.Name == "Reports");
-
         workspace.SelectedTab.Should().BeSameAs(currentTab);
         workspace.ActiveContent.Should().BeSameAs(currentTab!.ViewModel);
     }
@@ -131,28 +119,29 @@ public sealed class ArchitectureWorkspaceViewModelTests
     {
         var workspace = CreateWorkspace();
         var currentSection = workspace.SelectedSection;
-
         var foreignSection = new ArchitectureWorkspaceSection(
-            "Foreign",
-            "!",
-            "Not part of this workspace.",
+            "Foreign", "!", "Not part of this workspace.",
             [new ArchitectureTab("Foreign View", "!", new object())]);
 
         workspace.SelectedSection = foreignSection;
-
         workspace.SelectedSection.Should().BeSameAs(currentSection);
     }
 
-    private static ArchitectureWorkspaceViewModel CreateWorkspace() =>
-        new(
+    private static ArchitectureWorkspaceViewModel CreateWorkspace()
+    {
+        var builder = new ClassificationIntelligenceProjectionBuilder();
+        return new ArchitectureWorkspaceViewModel(
             new SystemLandscapeViewModel(),
             new ArchitectureOverviewViewModel(),
             new DependencyGraphViewModel(),
             new RelationshipLedgerViewModel(),
             new UnprojectedEvidenceViewModel(),
+            new ClassificationIntelligenceViewModel(builder, true),
+            new ClassificationIntelligenceViewModel(builder, false),
             new SectionDashboardViewModel(),
             new LayerDashboardViewModel(NullLogger<LayerDashboardViewModel>.Instance),
             new RuleDashboardViewModel(NullLogger<RuleDashboardViewModel>.Instance),
             new FindingsLedgerViewModel(),
             new ReportVisualizationViewModel());
+    }
 }

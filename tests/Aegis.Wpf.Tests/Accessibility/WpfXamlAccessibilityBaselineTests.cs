@@ -21,7 +21,7 @@ public sealed class WpfXamlAccessibilityBaselineTests
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
 
-        files.Should().HaveCount(21, "the baseline covers every application XAML file including the shared navigation resource dictionary");
+        files.Should().HaveCount(22, "the baseline covers every application XAML file including the shared navigation resource dictionary and classification intelligence view");
 
         var documents = files
             .Select(path => new XamlDocument(path, XDocument.Load(path)))
@@ -52,7 +52,7 @@ public sealed class WpfXamlAccessibilityBaselineTests
                         && ((string?)element.Attribute("Property") is "Width" or "Height")
                             ? [(string?)element.Attribute("Value") ?? string.Empty]
                             : []))
-                .Count(value => Regex.IsMatch(value, @"^\d{3,4}(?:\.0+)?$", RegexOptions.CultureInvariant)));
+                .Count(value => Regex.IsMatch(value, @"^\\d{3,4}(?:\\.0+)?$", RegexOptions.CultureInvariant)));
 
         var automationMetadata = documents.Sum(document =>
             document.Document.Descendants()

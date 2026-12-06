@@ -265,6 +265,27 @@ public sealed class MediatorApplicabilityCandidateProjectionBuilderTests
             && diagnostic.RelationshipIndex == 0);
     }
 
+    [Fact]
+    public void Build_reports_scope_and_call_edge_coverage_independently()
+    {
+        var context = CreateContext(
+            CreateRun(
+                CreateSymbol("source", "Execute", "Orders.Application", "Application.cs"),
+                CreateSymbol("domain", "Validate", "Orders.Domain", "Domain.cs"),
+                CreateSymbol("repository", "Save", "Orders.Infrastructure", "Repository.cs")),
+            CreateCall("source", "domain", 41),
+            CreateCall("source", "repository", 42));
+
+        var projection = MediatorApplicabilityCandidateProjectionBuilder.Build(context);
+
+        projection.Coverage.DeclaredProductionScopeCount.Should().Be(1);
+        projection.Coverage.CompletedProductionScopeCount.Should().Be(1);
+        projection.Coverage.ObservedProductionCallEdgeCount.Should().Be(2);
+        projection.Coverage.ResolvedProductionCallEdgeCount.Should().Be(2);
+        projection.Coverage.SemanticScopeCoverageRatio.Should().Be(1);
+        projection.Coverage.ProductionCallEdgeCoverageRatio.Should().Be(1);
+    }
+
     private static ProjectArchitectureContext CreateContext(
         SemanticAnalysisRun run,
         params SemanticRelationship[] relationships)

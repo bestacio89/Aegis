@@ -7,6 +7,7 @@ using Aegis.Shared.Architecture.Models.Rules;
 using Aegis.Shared.Architecture.Models.Rules.Sets;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Aegis.Architecture.Tests;
@@ -100,6 +101,23 @@ public sealed class MediatorApplicabilityRuleActivationTests
             .Should().Be("InsufficientEvidence");
         fact.Metadata["RuntimeExecutionEstablished"].Should().Be(bool.FalseString);
         fact.Metrics.Should().NotContainKey(MetricKey);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(-0.01)]
+    [InlineData(1.01)]
+    public void Evaluator_rejects_invalid_semantic_scope_coverage_policy(double threshold)
+    {
+        var policy = new AegisArchitecturePolicy();
+        policy.Architecture.DesignPatterns.MinimumMediatorSemanticScopeCoverage = threshold;
+
+        var createEvaluator = () => new MediatorApplicabilityEvidenceEvaluator(
+            NullLogger<MediatorApplicabilityEvidenceEvaluator>.Instance,
+            Options.Create(policy));
+
+        createEvaluator.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     private static RuleEngineCore CreateEngine()

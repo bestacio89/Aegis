@@ -25,7 +25,7 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 "No semantic-analysis runs are available for Mediator applicability assessment."));
         }
 
-        AddRunCompletenessDiagnostics(context, diagnostics);
+        var scopeCoverage = AddRunCompletenessDiagnostics(context, diagnostics);
 
         var symbolIndex = context.SemanticSymbolIndex
             ?? SemanticSymbolIndex.Create(runs);
@@ -39,16 +39,28 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
             ownership => (ownership.Occurrence.RunIndex, ownership.Occurrence.SymbolIndex));
 
         var callEvidence = new List<ResolvedCall>();
+        var observedProductionCallEdgeCount = 0;
+        var resolvedProductionCallEdgeCount = 0;
+        var excludedTestCallEdgeCount = 0;
+        var excludedNonProjectCallEdgeCount = 0;
         foreach (var normalized in normalizedRelationships.Evidence)
         {
             var evidence = normalized.Evidence;
             var relationship = evidence.Relationship;
 
             if (relationship.Kind != SemanticRelationshipKind.Calls
-                || relationship.IsTestCode)
+                || !scopeCoverage.ProductionRunIndices.Contains(evidence.RunIndex))
             {
                 continue;
             }
+
+            if (relationship.IsTestCode)
+            {
+                excludedTestCallEdgeCount++;
+                continue;
+            }
+
+            observedProductionCallEdgeCount++;
 
             var source = normalized.Source;
             if (source is null)
@@ -91,9 +103,17 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 continue;
             }
 
-            if (sourceOwnership.Status is MediatorApplicabilityOwnershipStatus.TestOwned
-                or MediatorApplicabilityOwnershipStatus.NotProjectOwned)
+            if (sourceOwnership.Status == MediatorApplicabilityOwnershipStatus.TestOwned)
             {
+                observedProductionCallEdgeCount--;
+                excludedTestCallEdgeCount++;
+                continue;
+            }
+
+            if (sourceOwnership.Status == MediatorApplicabilityOwnershipStatus.NotProjectOwned)
+            {
+                observedProductionCallEdgeCount--;
+                excludedNonProjectCallEdgeCount++;
                 continue;
             }
 
@@ -154,9 +174,17 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 continue;
             }
 
-            if (targetOwnership.Status is MediatorApplicabilityOwnershipStatus.TestOwned
-                or MediatorApplicabilityOwnershipStatus.NotProjectOwned)
+            if (targetOwnership.Status == MediatorApplicabilityOwnershipStatus.TestOwned)
             {
+                observedProductionCallEdgeCount--;
+                excludedTestCallEdgeCount++;
+                continue;
+            }
+
+            if (targetOwnership.Status == MediatorApplicabilityOwnershipStatus.NotProjectOwned)
+            {
+                observedProductionCallEdgeCount--;
+                excludedNonProjectCallEdgeCount++;
                 continue;
             }
 
@@ -172,14 +200,8 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 continue;
             }
 
-            if (target.Symbol.Kind != SemanticSymbolKind.Method
-                || string.Equals(
-                    sourceOwnership.ArchitecturalComponentId,
-                    targetOwnership.ArchitecturalComponentId,
-                    StringComparison.Ordinal))
-            {
+            if (target.Symbol.Kind != SemanticSymbolKind.Method)
                 continue;
-            }
 
             if (source.Identity is null || target.Identity is null)
             {
@@ -211,6 +233,16 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 continue;
             }
 
+            resolvedProductionCallEdgeCount++;
+
+            if (string.Equals(
+                    sourceOwnership.ArchitecturalComponentId,
+                    targetOwnership.ArchitecturalComponentId,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             callEvidence.Add(new ResolvedCall(
                 sourceOwnership,
                 targetOwnership,
@@ -233,12 +265,24 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
             .ThenBy(item => item.Language, StringComparer.Ordinal)
             .ToArray();
 
+        var coverage = new MediatorApplicabilityCoverageSummary(
+            scopeCoverage.DeclaredScopeCount,
+            scopeCoverage.CompletedScopeCount,
+            observedProductionCallEdgeCount,
+            resolvedProductionCallEdgeCount,
+            excludedTestCallEdgeCount,
+            excludedNonProjectCallEdgeCount,
+            scopeCoverage.AmbiguousScopeCount,
+            scopeCoverage.UnscopedProductionSourceRootCount,
+            orderedDiagnostics.Any(item => item.Kind == MediatorApplicabilityProjectionDiagnosticKind.CrossRunCandidateOverlap));
+
         return new MediatorApplicabilityCandidateProjection(
             orderedDiagnostics.Length == 0
                 ? MediatorApplicabilityProjectionStatus.Complete
                 : MediatorApplicabilityProjectionStatus.Incomplete,
             Array.AsReadOnly(candidates.ToArray()),
-            Array.AsReadOnly(orderedDiagnostics));
+            Array.AsReadOnly(orderedDiagnostics),
+            coverage);
     }
 
     private static IReadOnlyList<MediatorApplicabilityCandidate> BuildCandidates(
@@ -292,11 +336,12 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
         return candidates;
     }
 
-    private static void AddRunCompletenessDiagnostics(
+    private static ProductionScopeCoverage AddRunCompletenessDiagnostics(
         ProjectArchitectureContext context,
         ICollection<MediatorApplicabilityProjectionDiagnostic> diagnostics)
     {
         var productionScopes = new List<ProductionScope>();
+        var unscopedProductionSourceRootCount = 0;
         foreach (var module in context.ProductionModules)
         {
             foreach (var root in module.SourceRoots.Where(
@@ -309,6 +354,7 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
 
                 if (languages.Length == 0)
                 {
+                    unscopedProductionSourceRootCount++;
                     diagnostics.Add(new MediatorApplicabilityProjectionDiagnostic(
                         MediatorApplicabilityProjectionDiagnosticKind.ProductionSourceRootLanguageUnknown,
                         "A production source root has no declared language inventory.",
@@ -326,11 +372,17 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
             diagnostics.Add(new MediatorApplicabilityProjectionDiagnostic(
                 MediatorApplicabilityProjectionDiagnosticKind.NoProductionSourceRootInventory,
                 "No production source-root and language inventory is available to establish semantic coverage."));
-            return;
+            return new ProductionScopeCoverage(0, 0, 0, unscopedProductionSourceRootCount, new HashSet<int>());
         }
 
-        foreach (var scope in productionScopes
-                     .Distinct(ProductionScopeComparer.Instance))
+        var declaredScopes = productionScopes
+            .Distinct(ProductionScopeComparer.Instance)
+            .ToArray();
+        var completedScopeCount = 0;
+        var ambiguousScopeCount = 0;
+        var productionRunIndices = new HashSet<int>();
+
+        foreach (var scope in declaredScopes)
         {
             var matchingRuns = context.SemanticAnalysisRuns
                 .Select((run, index) => (run, index))
@@ -349,8 +401,19 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 continue;
             }
 
+            foreach (var item in matchingRuns)
+                productionRunIndices.Add(item.index);
+
+            if (matchingRuns.Length == 1
+                && matchingRuns[0].run.Status == SemanticAnalysisStatus.Completed
+                && matchingRuns[0].run.SkippedFileCount == 0)
+            {
+                completedScopeCount++;
+            }
+
             if (matchingRuns.Length > 1)
             {
+                ambiguousScopeCount++;
                 diagnostics.Add(new MediatorApplicabilityProjectionDiagnostic(
                     MediatorApplicabilityProjectionDiagnosticKind.MultipleProductionSemanticRuns,
                     "A production module/language has multiple semantic runs. They remain isolated because target or source-set equivalence has not been established.",
@@ -381,6 +444,13 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
                 }
             }
         }
+
+        return new ProductionScopeCoverage(
+            declaredScopes.Length,
+            completedScopeCount,
+            ambiguousScopeCount,
+            unscopedProductionSourceRootCount,
+            productionRunIndices);
     }
 
     private static void AddCrossRunOverlapDiagnostics(
@@ -438,6 +508,13 @@ public static class MediatorApplicabilityCandidateProjectionBuilder
         MediatorApplicabilityCallEvidence Evidence);
 
     private sealed record ProductionScope(string ProjectPath, string Language);
+
+    private sealed record ProductionScopeCoverage(
+        int DeclaredScopeCount,
+        int CompletedScopeCount,
+        int AmbiguousScopeCount,
+        int UnscopedProductionSourceRootCount,
+        IReadOnlySet<int> ProductionRunIndices);
 
     private sealed class ProductionScopeComparer : IEqualityComparer<ProductionScope>
     {

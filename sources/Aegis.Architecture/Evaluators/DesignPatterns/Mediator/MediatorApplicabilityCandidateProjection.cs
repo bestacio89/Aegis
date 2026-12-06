@@ -9,9 +9,12 @@ namespace Aegis.Architecture.Evaluators.DesignPatterns.Mediator;
 public sealed record MediatorApplicabilityCandidateProjection(
     MediatorApplicabilityProjectionStatus Status,
     IReadOnlyList<MediatorApplicabilityCandidate> Candidates,
-    IReadOnlyList<MediatorApplicabilityProjectionDiagnostic> Diagnostics)
+    IReadOnlyList<MediatorApplicabilityProjectionDiagnostic> Diagnostics,
+    MediatorApplicabilityCoverageSummary Coverage)
 {
     public bool IsComplete => Status == MediatorApplicabilityProjectionStatus.Complete;
+
+    public int ObservedCandidateCount => Candidates.Count;
 
     public int? CandidateCount => IsComplete ? Candidates.Count : null;
 }

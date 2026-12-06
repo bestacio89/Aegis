@@ -83,6 +83,12 @@ public sealed class DesignPatternPolicy
     public bool RequireMediatorInterface { get; set; } = false;
     public string MediatorSuffix { get; set; } = "Mediator";
 
+    /// <summary>Minimum declared production semantic-scope coverage required for MEDI001.</summary>
+    public double MinimumMediatorSemanticScopeCoverage { get; set; } = 0.90;
+
+    /// <summary>Minimum resolved production call-edge coverage required for MEDI001.</summary>
+    public double MinimumMediatorCallEdgeCoverage { get; set; } = 0.90;
+
     /// <summary>Team-defined mediator contracts merged with built-in catalogs.</summary>
     public List<MediatorContractPolicyEntry> MediatorContractEntries { get; set; } = new();
 

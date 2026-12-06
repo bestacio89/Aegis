@@ -7,6 +7,7 @@ using Aegis.Shared.Architecture.Models.Rules;
 using Aegis.Shared.Architecture.Models.Rules.Sets;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Aegis.Architecture.Tests;
@@ -68,6 +69,66 @@ public sealed class MediatorApplicabilityRuleActivationTests
     }
 
     [Fact]
+    public void Coverage_accepted_partial_projection_can_activate_advisory_candidate_rule()
+    {
+        var fact = new ArchitectureEvaluatorResult(
+            "MediatorApplicabilityEvidenceEvaluator",
+            "Orders")
+        {
+            ProjectName = "Orders",
+            Category = "MediatorApplicabilityEvidence",
+            Metrics = new Dictionary<string, double> { [MetricKey] = 2 },
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["EvaluationScope"] = "Project",
+                ["ProjectionStatus"] = "Incomplete",
+                ["AnalysisComplete"] = "false",
+                ["AnalysisStatus"] = "CoverageAccepted",
+                [$"MetricUnit.{MetricKey}"] = "DistinctProductionSourceMethodCoordinationCandidateCount",
+                [$"Evidence.{MetricKey}"] = "Projection met both configured coverage minimums.",
+                [$"EvidenceScope.{MetricKey}"] = "Project"
+            }
+        };
+
+        var outcome = CreateEngine().EvaluateDetailed(
+            new ProjectArchitectureContext { ProjectName = "Orders" },
+            [fact]);
+
+        var evaluation = outcome.Evaluations.Should().ContainSingle().Which;
+        evaluation.Status.Should().Be(RuleEvaluationStatus.Recommended);
+        evaluation.ObservedValue.Should().Be(2);
+        outcome.Stats.EvaluationsInsufficientEvidence.Should().Be(0);
+    }
+
+    [Fact]
+    public void Coverage_accepted_metadata_from_wrong_category_does_not_bypass_incomplete_evidence_gate()
+    {
+        var fact = new ArchitectureEvaluatorResult("MediatorApplicabilityEvidenceEvaluator", "Orders")
+        {
+            ProjectName = "Orders",
+            Category = "LegacyCategory",
+            Metrics = new Dictionary<string, double> { [MetricKey] = 2 },
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["EvaluationScope"] = "Project",
+                ["AnalysisComplete"] = "false",
+                ["AnalysisStatus"] = "CoverageAccepted",
+                [$"MetricUnit.{MetricKey}"] = "DistinctProductionSourceMethodCoordinationCandidateCount",
+                [$"Evidence.{MetricKey}"] = "Untrusted producer metadata.",
+                [$"EvidenceScope.{MetricKey}"] = "Project"
+            }
+        };
+
+        var outcome = CreateEngine().EvaluateDetailed(
+            new ProjectArchitectureContext { ProjectName = "Orders" },
+            [fact]);
+
+        var evaluation = outcome.Evaluations.Should().ContainSingle().Which;
+        evaluation.Status.Should().Be(RuleEvaluationStatus.InsufficientEvidence);
+        evaluation.ObservedValue.Should().Be(2, "the diagnostic retains the measured value while the incomplete-evidence status prevents rule activation");
+    }
+
+    [Fact]
     public void Incomplete_fact_from_undeclared_legacy_producer_does_not_activate_medi001()
     {
         var fact = IncompleteFact();
@@ -100,6 +161,23 @@ public sealed class MediatorApplicabilityRuleActivationTests
             .Should().Be("InsufficientEvidence");
         fact.Metadata["RuntimeExecutionEstablished"].Should().Be(bool.FalseString);
         fact.Metrics.Should().NotContainKey(MetricKey);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(-0.01)]
+    [InlineData(1.01)]
+    public void Evaluator_rejects_invalid_semantic_scope_coverage_policy(double threshold)
+    {
+        var policy = new AegisArchitecturePolicy();
+        policy.Architecture.DesignPatterns.MinimumMediatorSemanticScopeCoverage = threshold;
+
+        var createEvaluator = () => new MediatorApplicabilityEvidenceEvaluator(
+            NullLogger<MediatorApplicabilityEvidenceEvaluator>.Instance,
+            Options.Create(policy));
+
+        createEvaluator.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     private static RuleEngineCore CreateEngine()

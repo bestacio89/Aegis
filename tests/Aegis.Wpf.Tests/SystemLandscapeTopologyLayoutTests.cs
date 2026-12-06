@@ -112,6 +112,87 @@ public sealed class SystemLandscapeTopologyLayoutTests
         nodes.Select(node => node.Top).Distinct().Should().HaveCount(2);
     }
 
+    [Fact]
+    public void Arrange_AssignsDeterministicDistinctTracksToParallelRelationships()
+    {
+        var firstNodes = CreateNodes();
+        var secondNodes = CreateNodes();
+        var firstEdges = CreateParallelEdges();
+        var secondEdges = CreateParallelEdges().Reverse().ToArray();
+
+        SystemLandscapeTopologyLayout.Arrange(firstNodes, firstEdges);
+        SystemLandscapeTopologyLayout.Arrange(secondNodes, secondEdges);
+
+        var firstRoutes = firstEdges
+            .OrderBy(edge => edge.Id, StringComparer.Ordinal)
+            .Select(edge => new { edge.Id, Route = edge.Route.ToString() })
+            .ToArray();
+        var secondRoutes = secondEdges
+            .OrderBy(edge => edge.Id, StringComparer.Ordinal)
+            .Select(edge => new { edge.Id, Route = edge.Route.ToString() })
+            .ToArray();
+
+        firstRoutes.Should().BeEquivalentTo(secondRoutes);
+        firstRoutes.Select(route => route.Route).Distinct(StringComparer.Ordinal).Should().HaveCount(3);
+        firstEdges.Should().OnlyContain(edge =>
+            edge.Route.IsFrozen
+            && edge.ArrowHead.IsFrozen
+            && edge.ArrowHead.Bounds.Width > 0
+            && edge.ArrowHead.Bounds.Height > 0);
+    }
+
+    [Fact]
+    public void Arrange_CreatesDedicatedLoopGeometryForSelfRelationships()
+    {
+        var nodes = CreateNodes();
+        var edge = new SystemLandscapeTopologyEdgeViewModel
+        {
+            Id = "self-edge",
+            SourceNodeId = "region-a",
+            TargetNodeId = "region-a",
+            Domain = "NativeSemantic",
+            Scope = "Production",
+            RelationshipCount = 1
+        };
+
+        SystemLandscapeTopologyLayout.Arrange(nodes, [edge]);
+
+        edge.Route.Bounds.Height.Should().BeGreaterThan(0);
+        edge.Route.Bounds.Top.Should().BeLessThan(nodes.Single(node => node.Id == "region-a").Top);
+        edge.ArrowHead.Bounds.Width.Should().BeGreaterThan(0);
+        edge.ArrowHead.Bounds.Height.Should().BeGreaterThan(0);
+        edge.Route.IsFrozen.Should().BeTrue();
+        edge.ArrowHead.IsFrozen.Should().BeTrue();
+    }
+
+    private static SystemLandscapeTopologyEdgeViewModel[] CreateParallelEdges() =>
+    [
+        new()
+        {
+            Id = "edge-a",
+            SourceNodeId = "region-a",
+            TargetNodeId = "region-b",
+            Domain = "Build",
+            Scope = "Production"
+        },
+        new()
+        {
+            Id = "edge-b",
+            SourceNodeId = "region-a",
+            TargetNodeId = "region-b",
+            Domain = "Messaging",
+            Scope = "Production"
+        },
+        new()
+        {
+            Id = "edge-c",
+            SourceNodeId = "region-a",
+            TargetNodeId = "region-b",
+            Domain = "DataAccess",
+            Scope = "Test"
+        }
+    ];
+
     private static List<SystemLandscapeTopologyNodeViewModel> CreateNodes() =>
     [
         new() { Id = "region-a", Name = "A", Category = "Domain", IsRegion = true },

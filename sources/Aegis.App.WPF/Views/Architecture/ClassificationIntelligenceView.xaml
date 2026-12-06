@@ -70,6 +70,12 @@
                                     <DataGridTextColumn Header="Rule" Binding="{Binding RuleId}" Width="*" MinWidth="80" />
                                 </DataGrid.Columns>
                             </DataGrid>
+                            <TextBlock Text="{Binding SelectedMembership.Explanation}" Foreground="{StaticResource Brush.TextPrimary}"
+                                       FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedMembership.MatchedIdentity, TargetNullValue='No matched identity supplied'}"
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedMembership.EvidenceIds.Count, StringFormat='Explicit supporting evidence IDs: {0:N0}'}"
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="10" Margin="0,3,0,10" />
                             <TextBlock Text="SEMANTIC OBSERVATIONS" Style="{StaticResource Text.Eyebrow}" />
                             <TextBlock Text="Observations are not automatically treated as support for a membership. The linked flag identifies only explicit EvidenceIds."
                                        Foreground="{StaticResource Brush.TextMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,6" />

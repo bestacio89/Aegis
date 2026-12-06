@@ -165,6 +165,142 @@ public sealed class SystemLandscapeTopologyLayoutTests
         edge.ArrowHead.IsFrozen.Should().BeTrue();
     }
 
+    [Fact]
+    public void Arrange_OrdersSiblingComponentsByConnectivityAcrossResolvedRegionLanes()
+    {
+        var nodes = new List<SystemLandscapeTopologyNodeViewModel>
+        {
+            new() { Id = "region-a", Name = "A", Category = "Domain", IsRegion = true },
+            new() { Id = "region-b", Name = "B", Category = "Domain", IsRegion = true },
+            new() { Id = "a1", Name = "A1", Category = "Package", ParentRegionId = "region-a" },
+            new() { Id = "a2", Name = "A2", Category = "Package", ParentRegionId = "region-a" },
+            new() { Id = "b1", Name = "B1", Category = "Package", ParentRegionId = "region-b" },
+            new() { Id = "b2", Name = "B2", Category = "Package", ParentRegionId = "region-b" }
+        };
+        var edges = new[]
+        {
+            new SystemLandscapeTopologyEdgeViewModel { Id = "a1-b2", SourceNodeId = "a1", TargetNodeId = "b2" },
+            new SystemLandscapeTopologyEdgeViewModel { Id = "a2-b1", SourceNodeId = "a2", TargetNodeId = "b1" }
+        };
+
+        SystemLandscapeTopologyLayout.Arrange(nodes, edges);
+
+        nodes.Single(node => node.Id == "b2").Left
+            .Should().BeLessThan(nodes.Single(node => node.Id == "b1").Left);
+    }
+
+    [Fact]
+    public void Arrange_ProducesIdenticalPlacementAndRoutesForPermutedInputs()
+    {
+        var firstNodes = CreateConnectedNodes();
+        var secondNodes = CreateConnectedNodes().AsEnumerable().Reverse().ToArray();
+        var firstEdges = CreateConnectedEdges();
+        var secondEdges = CreateConnectedEdges().Reverse().ToArray();
+
+        var firstSize = SystemLandscapeTopologyLayout.Arrange(firstNodes, firstEdges);
+        var secondSize = SystemLandscapeTopologyLayout.Arrange(secondNodes, secondEdges);
+
+        firstNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+            .Select(node => new { node.Id, node.Left, node.Top, node.Width, node.Height })
+            .Should().BeEquivalentTo(secondNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                .Select(node => new { node.Id, node.Left, node.Top, node.Width, node.Height }));
+        firstEdges.OrderBy(edge => edge.Id, StringComparer.Ordinal)
+            .Select(edge => new { edge.Id, Route = edge.Route.ToString(), Arrow = edge.ArrowHead.ToString() })
+            .Should().BeEquivalentTo(secondEdges.OrderBy(edge => edge.Id, StringComparer.Ordinal)
+                .Select(edge => new { edge.Id, Route = edge.Route.ToString(), Arrow = edge.ArrowHead.ToString() }));
+        firstSize.Should().Be(secondSize);
+    }
+
+    [Fact]
+    public void Arrange_UsesDistinctCorridorsForReciprocalRelationships()
+    {
+        var nodes = CreateNodes();
+        var edges = new[]
+        {
+            new SystemLandscapeTopologyEdgeViewModel
+            {
+                Id = "a-to-b", SourceNodeId = "region-a", TargetNodeId = "region-b",
+                Domain = "NativeSemantic", Scope = "Production"
+            },
+            new SystemLandscapeTopologyEdgeViewModel
+            {
+                Id = "b-to-a", SourceNodeId = "region-b", TargetNodeId = "region-a",
+                Domain = "NativeSemantic", Scope = "Production"
+            }
+        };
+
+        SystemLandscapeTopologyLayout.Arrange(nodes, edges);
+
+        edges[0].Route.ToString().Should().NotBe(edges[1].Route.ToString());
+        edges.Should().OnlyContain(edge => edge.Route.IsFrozen && edge.ArrowHead.IsFrozen);
+    }
+
+    [Fact]
+    public void Arrange_RoutesAroundSiblingNodeObstacles()
+    {
+        var nodes = new List<SystemLandscapeTopologyNodeViewModel>
+        {
+            new() { Id = "region", Name = "Region", Category = "Domain", IsRegion = true },
+            new() { Id = "a", Name = "A", Category = "Package", ParentRegionId = "region" },
+            new() { Id = "b", Name = "B", Category = "Package", ParentRegionId = "region" },
+            new() { Id = "c", Name = "C", Category = "Package", ParentRegionId = "region" },
+            new() { Id = "d", Name = "D", Category = "Package", ParentRegionId = "region" }
+        };
+        var edge = new SystemLandscapeTopologyEdgeViewModel
+        {
+            Id = "a-d",
+            SourceNodeId = "a",
+            TargetNodeId = "d",
+            Domain = "NativeSemantic",
+            Scope = "Production"
+        };
+
+        SystemLandscapeTopologyLayout.Arrange(nodes, [edge]);
+
+        edge.Route.Bounds.Top.Should().BeLessThan(nodes.Single(node => node.Id == "a").Top);
+        edge.Route.IsFrozen.Should().BeTrue();
+        edge.ArrowHead.IsFrozen.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Arrange_IncludesRouteAndArrowheadExtentsInCanvasBounds()
+    {
+        var nodes = CreateNodes();
+        var edge = new SystemLandscapeTopologyEdgeViewModel
+        {
+            Id = "self-edge",
+            SourceNodeId = "region-a",
+            TargetNodeId = "region-a",
+            Domain = "NativeSemantic",
+            Scope = "Production"
+        };
+
+        var size = SystemLandscapeTopologyLayout.Arrange(nodes, [edge]);
+
+        edge.Route.Bounds.Right.Should().BeLessThanOrEqualTo(size.Width);
+        edge.Route.Bounds.Bottom.Should().BeLessThanOrEqualTo(size.Height);
+        edge.ArrowHead.Bounds.Right.Should().BeLessThanOrEqualTo(size.Width);
+        edge.ArrowHead.Bounds.Bottom.Should().BeLessThanOrEqualTo(size.Height);
+        edge.Route.Bounds.Left.Should().BeGreaterThanOrEqualTo(0);
+        edge.Route.Bounds.Top.Should().BeGreaterThanOrEqualTo(0);
+    }
+
+    private static List<SystemLandscapeTopologyNodeViewModel> CreateConnectedNodes() =>
+    [
+        new() { Id = "region-a", Name = "A", Category = "Domain", IsRegion = true },
+        new() { Id = "region-b", Name = "B", Category = "Domain", IsRegion = true },
+        new() { Id = "a1", Name = "A1", Category = "Package", ParentRegionId = "region-a" },
+        new() { Id = "a2", Name = "A2", Category = "Package", ParentRegionId = "region-a" },
+        new() { Id = "b1", Name = "B1", Category = "Package", ParentRegionId = "region-b" },
+        new() { Id = "b2", Name = "B2", Category = "Package", ParentRegionId = "region-b" }
+    ];
+
+    private static SystemLandscapeTopologyEdgeViewModel[] CreateConnectedEdges() =>
+    [
+        new() { Id = "a1-b2", SourceNodeId = "a1", TargetNodeId = "b2", Domain = "NativeSemantic", Scope = "Production" },
+        new() { Id = "a2-b1", SourceNodeId = "a2", TargetNodeId = "b1", Domain = "NativeSemantic", Scope = "Production" }
+    ];
+
     private static SystemLandscapeTopologyEdgeViewModel[] CreateParallelEdges() =>
     [
         new()

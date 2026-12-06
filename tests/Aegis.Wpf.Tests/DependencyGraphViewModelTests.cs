@@ -299,6 +299,90 @@ public sealed class DependencyGraphViewModelTests
         });
     }
 
+    [Fact]
+    public void BuildGraph_ReducesCrossingsDeterministicallyWithinExistingRoleLanes()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("a1", "A1", "Package", role: "Application"),
+                    Code("a2", "A2", "Package", role: "Application"),
+                    Code("b1", "B1", "Package", role: "Infrastructure"),
+                    Code("b2", "B2", "Package", role: "Infrastructure")
+                ],
+                [
+                    Edge("a1-b2", "a1", "b2"),
+                    Edge("a2-b1", "a2", "b1")
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            var b1 = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "B1"));
+            var b2 = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "B2"));
+            Assert.True(b2.Top < b1.Top);
+            Assert.Equal(2, viewModel.GraphLayerHeaders.Count);
+            Assert.All(viewModel.GraphEdges, edge =>
+            {
+                Assert.True(edge.LineGeometry.IsFrozen);
+                Assert.True(edge.ArrowGeometry.IsFrozen);
+                Assert.True(edge.LineGeometry.Bounds.Width > 0);
+                Assert.True(edge.ArrowGeometry.Bounds.Width > 0);
+            });
+        });
+    }
+
+    [Fact]
+    public void BuildGraph_PreservesNodePlacementWhenRelationshipMultiplicityChanges()
+    {
+        RunOnStaThread(() =>
+        {
+            var nodes = new[]
+            {
+                Code("a1", "A1", "Package", role: "Application"),
+                Code("a2", "A2", "Package", role: "Application"),
+                Code("b1", "B1", "Package", role: "Infrastructure"),
+                Code("b2", "B2", "Package", role: "Infrastructure")
+            };
+            var sparse = new ArchitectureGraphProjection(
+                nodes,
+                [Edge("a1-b2", "a1", "b2"), Edge("a2-b1", "a2", "b1")],
+                []);
+            var dense = new ArchitectureGraphProjection(
+                nodes,
+                [
+                    new ArchitectureGraphEdge
+                    {
+                        Id = "a1-b2", SourceNodeId = "a1", TargetNodeId = "b2",
+                        Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                        Scope = "Production", RelationshipCount = 500,
+                        RelationshipKinds = [ArchitectureRelationshipKind.Calls]
+                    },
+                    new ArchitectureGraphEdge
+                    {
+                        Id = "a2-b1", SourceNodeId = "a2", TargetNodeId = "b1",
+                        Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                        Scope = "Production", RelationshipCount = 900,
+                        RelationshipKinds = [ArchitectureRelationshipKind.Calls]
+                    }
+                ],
+                []);
+            var sparseViewModel = new DependencyGraphViewModel();
+            var denseViewModel = new DependencyGraphViewModel();
+
+            sparseViewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = sparse });
+            denseViewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = dense });
+
+            Assert.Equal(
+                sparseViewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)),
+                denseViewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)));
+        });
+    }
+
     private static ArchitectureComponentContext Component(string id, string qualifiedName) =>
         new()
         {

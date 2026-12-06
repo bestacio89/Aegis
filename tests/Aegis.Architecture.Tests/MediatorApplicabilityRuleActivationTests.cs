@@ -125,7 +125,7 @@ public sealed class MediatorApplicabilityRuleActivationTests
 
         var evaluation = outcome.Evaluations.Should().ContainSingle().Which;
         evaluation.Status.Should().Be(RuleEvaluationStatus.InsufficientEvidence);
-        evaluation.ObservedValue.Should().BeNull();
+        evaluation.ObservedValue.Should().Be(2, "the diagnostic retains the measured value while the incomplete-evidence status prevents rule activation");
     }
 
     [Fact]

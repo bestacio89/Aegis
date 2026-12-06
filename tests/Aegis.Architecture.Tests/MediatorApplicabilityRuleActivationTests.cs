@@ -84,6 +84,7 @@ public sealed class MediatorApplicabilityRuleActivationTests
                 ["ProjectionStatus"] = "Incomplete",
                 ["AnalysisComplete"] = "false",
                 ["AnalysisStatus"] = "CoverageAccepted",
+                [$"MetricUnit.{MetricKey}"] = "DistinctProductionSourceMethodCoordinationCandidateCount",
                 [$"Evidence.{MetricKey}"] = "Projection met both configured coverage minimums.",
                 [$"EvidenceScope.{MetricKey}"] = "Project"
             }
@@ -100,18 +101,19 @@ public sealed class MediatorApplicabilityRuleActivationTests
     }
 
     [Fact]
-    public void Coverage_accepted_metadata_from_another_evaluator_does_not_bypass_incomplete_evidence_gate()
+    public void Coverage_accepted_metadata_from_wrong_category_does_not_bypass_incomplete_evidence_gate()
     {
-        var fact = new ArchitectureEvaluatorResult("LegacyEvaluator", "Orders")
+        var fact = new ArchitectureEvaluatorResult("MediatorApplicabilityEvidenceEvaluator", "Orders")
         {
             ProjectName = "Orders",
-            Category = "MediatorApplicabilityEvidence",
+            Category = "LegacyCategory",
             Metrics = new Dictionary<string, double> { [MetricKey] = 2 },
             Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["EvaluationScope"] = "Project",
                 ["AnalysisComplete"] = "false",
                 ["AnalysisStatus"] = "CoverageAccepted",
+                [$"MetricUnit.{MetricKey}"] = "DistinctProductionSourceMethodCoordinationCandidateCount",
                 [$"Evidence.{MetricKey}"] = "Untrusted producer metadata.",
                 [$"EvidenceScope.{MetricKey}"] = "Project"
             }

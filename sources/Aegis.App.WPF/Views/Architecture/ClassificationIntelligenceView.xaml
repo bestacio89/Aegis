@@ -43,9 +43,9 @@
                                                                        FontSize="10" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                         </StackPanel>
                                                         <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="10,0,0,0">
-                                                            <TextBlock Text="{Binding CodeContainerCount, StringFormat={}{0:N0} containers}"
+                                                            <TextBlock Text="{Binding CodeContainerCount, StringFormat='{}{0:N0} containers'}"
                                                                        Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextAlignment="Right" />
-                                                            <TextBlock Text="{Binding Memberships.Count, StringFormat={}{0:N0} memberships}"
+                                                            <TextBlock Text="{Binding Memberships.Count, StringFormat='{}{0:N0} memberships'}"
                                                                        Foreground="{StaticResource Brush.TextMuted}" FontSize="10" TextAlignment="Right" />
                                                         </StackPanel>
                                                     </Grid>

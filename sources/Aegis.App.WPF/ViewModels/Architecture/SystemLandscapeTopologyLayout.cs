@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Media;
 
 namespace Aegis.Wpf.ViewModels.Architecture;
 
@@ -143,11 +142,7 @@ public static class SystemLandscapeTopologyLayout
             node => new Rect(node.Left, node.Top, node.Width, node.Height),
             StringComparer.Ordinal);
 
-        foreach (var edge in edges)
-        {
-            edge.Route = CreateOrthogonalRoute(edge, positions);
-            edge.ArrowHead = CreateArrowHead(edge, positions);
-        }
+        SystemLandscapeTopologyEdgeRouter.Route(nodes, edges);
 
         var right = nodes.Count == 0 ? Margin : nodes.Max(node => node.Left + node.Width) + Margin;
         var bottom = nodes.Count == 0 ? Margin : nodes.Max(node => node.Top + node.Height) + Margin;
@@ -212,52 +207,4 @@ public static class SystemLandscapeTopologyLayout
         }
     }
 
-    private static Geometry CreateArrowHead(
-        SystemLandscapeTopologyEdgeViewModel edge,
-        IReadOnlyDictionary<string, Rect> positions)
-    {
-        if (!positions.TryGetValue(edge.SourceNodeId, out var source)
-            || !positions.TryGetValue(edge.TargetNodeId, out var target))
-            return Geometry.Empty;
-
-        var forward = source.Left + source.Width / 2 <= target.Left + target.Width / 2;
-        var tip = new Point(forward ? target.Left : target.Right, target.Top + target.Height / 2);
-        var basePoint = new Point(tip.X + (forward ? -9 : 9), tip.Y);
-        var geometry = new StreamGeometry();
-        using (var context = geometry.Open())
-        {
-            context.BeginFigure(tip, true, true);
-            context.LineTo(new Point(basePoint.X, basePoint.Y - 5), true, false);
-            context.LineTo(new Point(basePoint.X, basePoint.Y + 5), true, false);
-        }
-
-        geometry.Freeze();
-        return geometry;
-    }
-
-    private static Geometry CreateOrthogonalRoute(
-        SystemLandscapeTopologyEdgeViewModel edge,
-        IReadOnlyDictionary<string, Rect> positions)
-    {
-        if (!positions.TryGetValue(edge.SourceNodeId, out var source)
-            || !positions.TryGetValue(edge.TargetNodeId, out var target))
-            return Geometry.Empty;
-
-        var forward = source.Left + source.Width / 2 <= target.Left + target.Width / 2;
-        var start = new Point(forward ? source.Right : source.Left, source.Top + source.Height / 2);
-        var end = new Point(forward ? target.Left : target.Right, target.Top + target.Height / 2);
-        var middleX = (start.X + end.X) / 2;
-
-        var geometry = new StreamGeometry();
-        using (var context = geometry.Open())
-        {
-            context.BeginFigure(start, false, false);
-            context.LineTo(new Point(middleX, start.Y), true, false);
-            context.LineTo(new Point(middleX, end.Y), true, false);
-            context.LineTo(end, true, false);
-        }
-
-        geometry.Freeze();
-        return geometry;
-    }
 }

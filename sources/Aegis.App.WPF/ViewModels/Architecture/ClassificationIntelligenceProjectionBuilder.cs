@@ -93,6 +93,10 @@ public sealed class ClassificationIntelligenceProjectionBuilder
                         .OrderBy(membership => membership.CodeComponentId, StringComparer.Ordinal)
                         .ThenBy(membership => membership.ClassificationSource)
                         .ThenBy(membership => membership.ClassificationRuleId, StringComparer.Ordinal)
+                        .ThenBy(membership => membership.Confidence)
+                        .ThenBy(membership => membership.MatchedIdentity, StringComparer.Ordinal)
+                        .ThenBy(membership => membership.Explanation, StringComparer.Ordinal)
+                        .ThenBy(membership => string.Join("|", membership.EvidenceIds.OrderBy(id => id, StringComparer.Ordinal)), StringComparer.Ordinal)
                         .Select(membership => new ClassificationIntelligenceMembershipProjection(
                             membership.CodeComponentId,
                             membership.ClassificationSource.ToString(),
@@ -100,7 +104,7 @@ public sealed class ClassificationIntelligenceProjectionBuilder
                             membership.Explanation,
                             membership.ClassificationRuleId,
                             membership.MatchedIdentity,
-                            membership.EvidenceIds.AsReadOnly(),
+                            Array.AsReadOnly(membership.EvidenceIds.OrderBy(id => id, StringComparer.Ordinal).ToArray()),
                             codeMembershipGroups.GetValueOrDefault(membership.CodeComponentId)?.Length ?? 0))
                         .ToArray();
 

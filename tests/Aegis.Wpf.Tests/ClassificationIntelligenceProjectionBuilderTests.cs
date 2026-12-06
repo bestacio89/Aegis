@@ -58,6 +58,49 @@ public sealed class ClassificationIntelligenceProjectionBuilderTests
     }
 
     [Fact]
+    public void BuildBusiness_MembershipOrderingIsIndependentOfInputEnumeration()
+    {
+        var first = CreateContext(
+            new ArchitecturalComponentContext { Id = "dom", Name = "Domain", Role = "Domain" });
+        first.ArchitecturalComponentMemberships =
+        [
+            new ArchitecturalComponentMembership
+            {
+                CodeComponentId = "code",
+                ArchitecturalComponentId = "dom",
+                Confidence = 0.8,
+                Explanation = "Beta",
+                EvidenceIds = ["evidence-z", "evidence-a"]
+            },
+            new ArchitecturalComponentMembership
+            {
+                CodeComponentId = "code",
+                ArchitecturalComponentId = "dom",
+                Confidence = 0.3,
+                Explanation = "Alpha",
+                EvidenceIds = ["evidence-b"]
+            }
+        ];
+
+        var second = CreateContext(
+            new ArchitecturalComponentContext { Id = "dom", Name = "Domain", Role = "Domain" });
+        second.ArchitecturalComponentMemberships = first.ArchitecturalComponentMemberships
+            .AsEnumerable()
+            .Reverse()
+            .ToList();
+
+        var builder = new ClassificationIntelligenceProjectionBuilder();
+        var firstMemberships = builder.BuildBusiness(first).Groups[0].Components[0].Memberships;
+        var secondMemberships = builder.BuildBusiness(second).Groups[0].Components[0].Memberships;
+
+        firstMemberships.Select(membership => (membership.Confidence, membership.Explanation, Evidence: string.Join(",", membership.EvidenceIds)))
+            .Should().Equal(secondMemberships.Select(membership =>
+                (membership.Confidence, membership.Explanation, Evidence: string.Join(",", membership.EvidenceIds))));
+        firstMemberships.Select(membership => membership.Explanation).Should().Equal("Alpha", "Beta");
+        firstMemberships[1].EvidenceIds.Should().Equal("evidence-a", "evidence-z");
+    }
+
+    [Fact]
     public void BuildBusiness_DoesNotPromoteUnknownRolesIntoBusinessGroups()
     {
         var context = CreateContext(

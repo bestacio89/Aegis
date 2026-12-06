@@ -340,6 +340,16 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             .ThenBy(layer => layer, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+        var laneByNodeId = componentLayerNames.ToDictionary(
+            pair => pair.Key,
+            pair => orderedLayers.First(layer =>
+                string.Equals(layer, pair.Value, StringComparison.OrdinalIgnoreCase)),
+            StringComparer.Ordinal);
+        var orderedLanes = DeterministicArchitectureGraphLayout.OrderWithinLanes(
+            orderedLayers,
+            laneByNodeId,
+            dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray());
+
         var incomingCounts = dependencies
             .GroupBy(dependency => dependency.TargetId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Sum(relation => relation.RelationshipCount), StringComparer.Ordinal);
@@ -349,20 +359,15 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             .ToDictionary(group => group.Key, group => group.Sum(relation => relation.RelationshipCount), StringComparer.Ordinal);
 
         var nodeById = new Dictionary<string, ArchitectureGraphNodeViewModel>(StringComparer.Ordinal);
-        var maxNodesInLayer = 0;
 
         for (var layerIndex = 0; layerIndex < orderedLayers.Length; layerIndex++)
         {
             var layerName = orderedLayers[layerIndex];
-            var layerNodes = componentIds
-                .Where(id => string.Equals(componentLayerNames[id], layerName, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-
-            maxNodesInLayer = Math.Max(maxNodesInLayer, layerNodes.Length);
+            var layerNodes = orderedLanes.GetValueOrDefault(layerName, []);
             var left = GraphLeftMargin + layerIndex * GraphColumnSpacing;
             GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(layerName, left));
 
-            for (var nodeIndex = 0; nodeIndex < layerNodes.Length; nodeIndex++)
+            for (var nodeIndex = 0; nodeIndex < layerNodes.Count; nodeIndex++)
             {
                 var id = layerNodes[nodeIndex];
                 var name = componentNames[id];
@@ -380,54 +385,96 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             }
         }
 
-        var pairCounts = dependencies
+        var obstacles = nodeById.Values
+            .Select(node => new Rect(
+                node.Left,
+                node.Top,
+                ArchitectureGraphNodeViewModel.NodeWidth,
+                ArchitectureGraphNodeViewModel.NodeHeight))
+            .ToArray();
+
+        foreach (var group in dependencies
             .GroupBy(dependency => (Source: dependency.SourceId, Target: dependency.TargetId), DependencyPairComparer.Instance)
-            .ToDictionary(group => group.Key, group => group.Count(), DependencyPairComparer.Instance);
-        var pairIndexes = new Dictionary<(string Source, string Target), int>(DependencyPairComparer.Instance);
-
-        foreach (var dependency in dependencies
-            .OrderBy(item => item.SourceId, StringComparer.Ordinal)
-            .ThenBy(item => item.TargetId, StringComparer.Ordinal)
-            .ThenBy(item => item.Domain, StringComparer.Ordinal)
-            .ThenBy(item => item.Scope, StringComparer.Ordinal)
-            .ThenBy(item => item.GraphEdgeId, StringComparer.Ordinal))
+            .OrderBy(group => group.Key.Source, StringComparer.Ordinal)
+            .ThenBy(group => group.Key.Target, StringComparer.Ordinal))
         {
-            if (!nodeById.TryGetValue(dependency.SourceId, out var source)
-                || !nodeById.TryGetValue(dependency.TargetId, out var target))
-                continue;
+            var ordered = group
+                .OrderBy(item => item.Domain, StringComparer.Ordinal)
+                .ThenBy(item => item.Scope, StringComparer.Ordinal)
+                .ThenBy(item => item.GraphEdgeId, StringComparer.Ordinal)
+                .ToArray();
 
-            var pair = (Source: dependency.SourceId, Target: dependency.TargetId);
-            var laneIndex = pairIndexes.GetValueOrDefault(pair);
-            pairIndexes[pair] = laneIndex + 1;
-            var laneCount = pairCounts[pair];
-            var laneOffset = (laneIndex - (laneCount - 1) / 2d) * 14;
-            var (left, top, lineGeometry, arrowGeometry) = CreateEdgeGeometry(source, target, laneOffset);
-            GraphEdges.Add(new ArchitectureGraphEdgeViewModel(
-                dependency.GraphEdgeId,
-                dependency.Domain,
-                dependency.Scope,
-                dependency.DependencyType,
-                source.Name,
-                target.Name,
-                dependency.RelationshipCount,
-                left,
-                top,
-                lineGeometry,
-                arrowGeometry));
+            for (var index = 0; index < ordered.Length; index++)
+            {
+                var dependency = ordered[index];
+                if (!nodeById.TryGetValue(dependency.SourceId, out var source)
+                    || !nodeById.TryGetValue(dependency.TargetId, out var target))
+                    continue;
+
+                double left;
+                double top;
+                Geometry lineGeometry;
+                Geometry arrowGeometry;
+
+                var sourceBounds = new Rect(
+                    source.Left,
+                    source.Top,
+                    ArchitectureGraphNodeViewModel.NodeWidth,
+                    ArchitectureGraphNodeViewModel.NodeHeight);
+                var targetBounds = new Rect(
+                    target.Left,
+                    target.Top,
+                    ArchitectureGraphNodeViewModel.NodeWidth,
+                    ArchitectureGraphNodeViewModel.NodeHeight);
+                var routed = string.Equals(dependency.SourceId, dependency.TargetId, StringComparison.Ordinal)
+                    ? DeterministicArchitectureGraphLayout.CreateSelfLoop(sourceBounds, index)
+                    : DeterministicArchitectureGraphLayout.CreateRoute(
+                        sourceBounds,
+                        targetBounds,
+                        obstacles,
+                        index,
+                        ordered.Length,
+                        StringComparer.Ordinal.Compare(dependency.SourceId, dependency.TargetId) > 0);
+                var normalized = DeterministicArchitectureGraphLayout.Normalize(
+                    routed.Route,
+                    routed.ArrowHead);
+                left = normalized.Left;
+                top = normalized.Top;
+                lineGeometry = normalized.Route;
+                arrowGeometry = normalized.Arrow;
+
+                GraphEdges.Add(new ArchitectureGraphEdgeViewModel(
+                    dependency.GraphEdgeId,
+                    dependency.Domain,
+                    dependency.Scope,
+                    dependency.DependencyType,
+                    source.Name,
+                    target.Name,
+                    dependency.RelationshipCount,
+                    left,
+                    top,
+                    lineGeometry,
+                    arrowGeometry));
+            }
         }
 
-        GraphWidth = Math.Max(
-            960,
-            GraphLeftMargin * 2
-            + (orderedLayers.Length - 1) * GraphColumnSpacing
-            + ArchitectureGraphNodeViewModel.NodeWidth
-            + 48);
+        var graphRight = GraphNodes.Count == 0
+            ? GraphLeftMargin
+            : GraphNodes.Max(node => node.Left + ArchitectureGraphNodeViewModel.NodeWidth);
+        var graphBottom = GraphNodes.Count == 0
+            ? GraphTopMargin
+            : GraphNodes.Max(node => node.Top + ArchitectureGraphNodeViewModel.NodeHeight);
 
-        GraphHeight = Math.Max(
-            520,
-            GraphTopMargin
-            + maxNodesInLayer * GraphRowSpacing
-            + 48);
+        foreach (var edge in GraphEdges)
+        {
+            graphRight = Math.Max(graphRight,
+                edge.Left + Math.Max(edge.LineGeometry.Bounds.Right, edge.ArrowGeometry.Bounds.Right));
+            graphBottom = Math.Max(graphBottom,
+                edge.Top + Math.Max(edge.LineGeometry.Bounds.Bottom, edge.ArrowGeometry.Bounds.Bottom));
+        }
+
+        GraphWidth = Math.Max(960, graphRight + 48);
+        GraphHeight = Math.Max(520, graphBottom + 48);
     }
 
     private bool MatchesNodeFilter(GraphNode node)
@@ -471,71 +518,6 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         if (!string.IsNullOrWhiteSpace(layer))
             layers.Add(layer.Trim());
-    }
-
-    private static (double Left, double Top, Geometry Line, Geometry Arrow) CreateEdgeGeometry(
-        ArchitectureGraphNodeViewModel source,
-        ArchitectureGraphNodeViewModel target,
-        double laneOffset)
-    {
-        var start = new Point(
-            source.Left + ArchitectureGraphNodeViewModel.NodeWidth,
-            source.Top + ArchitectureGraphNodeViewModel.NodeHeight / 2 + laneOffset);
-
-        var end = new Point(
-            target.Left,
-            target.Top + ArchitectureGraphNodeViewModel.NodeHeight / 2 + laneOffset);
-
-        Point controlOne;
-        Point controlTwo;
-
-        if (ReferenceEquals(source, target))
-        {
-            controlOne = new Point(start.X + 68, start.Y - 58);
-            controlTwo = new Point(end.X + 68, end.Y - 58);
-            end = new Point(end.X, end.Y - 8);
-        }
-        else if (end.X > start.X)
-        {
-            var distance = (end.X - start.X) * 0.45;
-            controlOne = new Point(start.X + distance, start.Y);
-            controlTwo = new Point(end.X - distance, end.Y);
-        }
-        else
-        {
-            controlOne = new Point(start.X + 72, start.Y - 56);
-            controlTwo = new Point(end.X - 72, end.Y - 56);
-        }
-
-        var curve = new PathFigure { StartPoint = start, IsClosed = false };
-        curve.Segments.Add(new BezierSegment(controlOne, controlTwo, end, true));
-
-        var angle = Math.Atan2(end.Y - controlTwo.Y, end.X - controlTwo.X);
-        const double arrowLength = 11;
-        const double arrowAngle = Math.PI / 7;
-
-        var arrowOne = new Point(
-            end.X - arrowLength * Math.Cos(angle - arrowAngle),
-            end.Y - arrowLength * Math.Sin(angle - arrowAngle));
-
-        var arrowTwo = new Point(
-            end.X - arrowLength * Math.Cos(angle + arrowAngle),
-            end.Y - arrowLength * Math.Sin(angle + arrowAngle));
-
-        var arrow = new PathFigure { StartPoint = end, IsClosed = true };
-        arrow.Segments.Add(new LineSegment(arrowOne, true));
-        arrow.Segments.Add(new LineSegment(arrowTwo, true));
-
-        var lineGeometry = new PathGeometry([curve]);
-        var arrowGeometry = new PathGeometry([arrow]);
-        var bounds = lineGeometry.Bounds;
-        bounds.Union(arrowGeometry.Bounds);
-
-        var localTransform = new TranslateTransform(-bounds.X, -bounds.Y);
-        lineGeometry.Transform = localTransform;
-        arrowGeometry.Transform = localTransform;
-
-        return (bounds.X, bounds.Y, lineGeometry, arrowGeometry);
     }
 
     private static bool Contains(string? value, string query) =>

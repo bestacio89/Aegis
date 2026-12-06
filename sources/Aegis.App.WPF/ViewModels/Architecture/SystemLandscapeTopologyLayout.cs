@@ -1,10 +1,11 @@
 using System.Windows;
+using System.Windows.Media;
 
 namespace Aegis.Wpf.ViewModels.Architecture;
 
 /// <summary>
 /// Deterministic hierarchy-first placement and orthogonal routing for the system landscape.
-/// Relationship density never participates in node placement.
+/// Node placement uses graph connectivity only for stable sibling ordering, never relationship multiplicity.
 /// </summary>
 public static class SystemLandscapeTopologyLayout
 {
@@ -24,9 +25,7 @@ public static class SystemLandscapeTopologyLayout
         ArgumentNullException.ThrowIfNull(edges);
 
         var regions = nodes.Where(node => node.IsRegion)
-            .OrderBy(node => node.HierarchyDepth)
-            .ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(node => node.Id, StringComparer.Ordinal)
+            .OrderBy(node => node.Id, StringComparer.Ordinal)
             .ToDictionary(node => node.Id, StringComparer.Ordinal);
 
         var parentById = regions.Values.ToDictionary(
@@ -36,8 +35,7 @@ public static class SystemLandscapeTopologyLayout
                 : null,
             StringComparer.Ordinal);
 
-        var cyclic = FindCyclicRegions(parentById, regions);
-        foreach (var id in cyclic)
+        foreach (var id in FindCyclicRegions(parentById, regions))
             parentById[id] = null;
 
         var childrenByParent = parentById
@@ -45,54 +43,76 @@ public static class SystemLandscapeTopologyLayout
             .GroupBy(pair => pair.Value!, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
-                group => group.Select(pair => regions[pair.Key])
-                    .OrderBy(region => region.Name, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(region => region.Id, StringComparer.Ordinal)
-                    .ToArray(),
+                group => group.Select(pair => regions[pair.Key]).ToArray(),
                 StringComparer.Ordinal);
 
-        var codeByParent = nodes.Where(node => !node.IsRegion && node.ParentRegionId is not null
+        var codeByParent = nodes.Where(node => !node.IsRegion
+                && node.ParentRegionId is not null
                 && regions.ContainsKey(node.ParentRegionId))
             .GroupBy(node => node.ParentRegionId!, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(node => node.Category, StringComparer.Ordinal)
-                    .ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(node => node.Id, StringComparer.Ordinal)
-                    .ToArray(),
-                StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
 
-        var measured = new Dictionary<string, Size>(StringComparer.Ordinal);
-        Size MeasureRegion(string regionId)
+        var laneByNodeId = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var region in regions.Values)
+            laneByNodeId[region.Id] = region.ParentRegionId is not null && parentById[region.Id] is not null
+                ? $"regions:{parentById[region.Id]}"
+                : "$roots";
+
+        foreach (var node in nodes.Where(node => !node.IsRegion))
         {
-            if (measured.TryGetValue(regionId, out var cached))
-                return cached;
-
-            var code = codeByParent.GetValueOrDefault(regionId) ?? [];
-            var childRegions = childrenByParent.GetValueOrDefault(regionId) ?? [];
-            var columns = code.Length == 0 ? 0 : Math.Min(4, code.Length);
-            var rows = columns == 0 ? 0 : (int)Math.Ceiling(code.Length / (double)columns);
-            var codeWidth = columns == 0 ? 0 : columns * NodeWidth + (columns - 1) * NodeGap;
-            var codeHeight = rows == 0 ? 0 : rows * NodeHeight + (rows - 1) * RowGap;
-
-            var childSizes = childRegions.Select(child => MeasureRegion(child.Id)).ToArray();
-            var childWidth = childSizes.Length == 0 ? 0 : childSizes.Max(size => size.Width);
-            var childHeight = childSizes.Sum(size => size.Height)
-                + Math.Max(0, childSizes.Length - 1) * RegionGap;
-
-            var contentWidth = Math.Max(codeWidth, childWidth);
-            var contentHeight = codeHeight + (codeHeight > 0 && childHeight > 0 ? RegionGap : 0) + childHeight;
-            var width = Math.Max(NodeWidth, contentWidth) + 2 * Margin;
-            var height = RegionHeaderHeight + 2 * Margin + contentHeight;
-            var size = new Size(width, height);
-            measured.Add(regionId, size);
-            return size;
+            var hasParent = node.ParentRegionId is not null && regions.ContainsKey(node.ParentRegionId);
+            laneByNodeId[node.Id] = hasParent
+                ? $"code:{node.ParentRegionId}"
+                : $"unowned:{node.Category}";
         }
 
-        void PlaceRegion(string regionId, double left, double top)
+        var laneOrder = laneByNodeId.Values.Distinct(StringComparer.Ordinal)
+            .OrderBy(lane => lane, StringComparer.Ordinal)
+            .ToArray();
+        var orderedLanes = DeterministicArchitectureGraphLayout.OrderWithinLanes(
+            laneOrder,
+            laneByNodeId,
+            edges.Select(edge => (edge.SourceNodeId, edge.TargetNodeId)).ToArray());
+
+        foreach (var parentId in childrenByParent.Keys.ToArray())
         {
+            var lane = $"regions:{parentId}";
+            childrenByParent[parentId] = orderedLanes.GetValueOrDefault(lane, [])
+                .Select(id => regions[id])
+                .ToArray();
+        }
+
+        foreach (var parentId in codeByParent.Keys.ToArray())
+        {
+            var lane = $"code:{parentId}";
+            var nodesById = codeByParent[parentId].ToDictionary(node => node.Id, StringComparer.Ordinal);
+            codeByParent[parentId] = orderedLanes.GetValueOrDefault(lane, [])
+                .Select(id => nodesById[id])
+                .ToArray();
+        }
+
+        var measured = MeasureRegions(regions, childrenByParent, codeByParent, parentById);
+        var roots = orderedLanes.GetValueOrDefault("$roots", [])
+            .Select(id => regions[id])
+            .ToArray();
+
+        var nextTop = Margin;
+        var rootPlacements = new List<(string RegionId, double Left, double Top)>(roots.Length);
+        foreach (var root in roots)
+        {
+            rootPlacements.Add((root.Id, Margin, nextTop));
+            nextTop += measured[root.Id].Height + RegionGap;
+        }
+
+        var placementStack = new Stack<(string RegionId, double Left, double Top)>();
+        for (var index = rootPlacements.Count - 1; index >= 0; index--)
+            placementStack.Push(rootPlacements[index]);
+
+        while (placementStack.Count > 0)
+        {
+            var (regionId, left, top) = placementStack.Pop();
             var region = regions[regionId];
-            var size = MeasureRegion(regionId);
+            var size = measured[regionId];
             region.Left = left;
             region.Top = top;
             region.Width = size.Width;
@@ -111,42 +131,94 @@ public static class SystemLandscapeTopologyLayout
                 code[index].Top = top + RegionHeaderHeight + Margin + row * (NodeHeight + RowGap);
             }
 
+            var children = childrenByParent.GetValueOrDefault(regionId) ?? [];
             var childTop = top + RegionHeaderHeight + Margin + codeHeight
-                + (codeHeight > 0 && (childrenByParent.GetValueOrDefault(regionId)?.Length ?? 0) > 0
-                    ? RegionGap
-                    : 0);
-            foreach (var child in childrenByParent.GetValueOrDefault(regionId) ?? [])
+                + (codeHeight > 0 && children.Length > 0 ? RegionGap : 0);
+            var childPlacements = new List<(string RegionId, double Left, double Top)>(children.Length);
+            foreach (var child in children)
             {
-                PlaceRegion(child.Id, left + Margin, childTop);
-                childTop += MeasureRegion(child.Id).Height + RegionGap;
+                childPlacements.Add((child.Id, left + Margin, childTop));
+                childTop += measured[child.Id].Height + RegionGap;
+            }
+
+            for (var index = childPlacements.Count - 1; index >= 0; index--)
+                placementStack.Push(childPlacements[index]);
+        }
+
+        PlaceUnowned(nodes, regions.Keys.ToHashSet(StringComparer.Ordinal), orderedLanes, ref nextTop);
+        SystemLandscapeTopologyEdgeRouter.Route(nodes, edges);
+
+        var right = nodes.Count == 0 ? Margin : nodes.Max(node => node.Left + node.Width);
+        var bottom = nodes.Count == 0 ? Margin : nodes.Max(node => node.Top + node.Height);
+        foreach (var edge in edges)
+        {
+            if (!edge.Route.Bounds.IsEmpty)
+            {
+                right = Math.Max(right, edge.Route.Bounds.Right);
+                bottom = Math.Max(bottom, edge.Route.Bounds.Bottom);
+            }
+            if (!edge.ArrowHead.Bounds.IsEmpty)
+            {
+                right = Math.Max(right, edge.ArrowHead.Bounds.Right);
+                bottom = Math.Max(bottom, edge.ArrowHead.Bounds.Bottom);
             }
         }
 
-        var roots = regions.Values
-            .Where(region => parentById[region.Id] is null)
-            .OrderBy(region => region.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(region => region.Id, StringComparer.Ordinal)
-            .ToArray();
+        return new Size(Math.Max(1, right + Margin), Math.Max(1, bottom + Margin));
+    }
 
-        var nextTop = Margin;
-        foreach (var root in roots)
+    private static Dictionary<string, Size> MeasureRegions(
+        IReadOnlyDictionary<string, SystemLandscapeTopologyNodeViewModel> regions,
+        IReadOnlyDictionary<string, SystemLandscapeTopologyNodeViewModel[]> childrenByParent,
+        IReadOnlyDictionary<string, SystemLandscapeTopologyNodeViewModel[]> codeByParent,
+        IReadOnlyDictionary<string, string?> parentById)
+    {
+        var roots = regions.Keys.Where(id => parentById[id] is null)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToArray();
+        var postOrder = new List<string>(regions.Count);
+        var stack = new Stack<(string Id, bool Visited)>();
+        foreach (var root in roots.Reverse())
+            stack.Push((root, false));
+
+        while (stack.Count > 0)
         {
-            PlaceRegion(root.Id, Margin, nextTop);
-            nextTop += MeasureRegion(root.Id).Height + RegionGap;
+            var (id, visited) = stack.Pop();
+            if (visited)
+            {
+                postOrder.Add(id);
+                continue;
+            }
+
+            stack.Push((id, true));
+            var children = childrenByParent.GetValueOrDefault(id) ?? [];
+            for (var index = children.Length - 1; index >= 0; index--)
+                stack.Push((children[index].Id, false));
         }
 
-        PlaceUnowned(nodes, regions.Keys.ToHashSet(StringComparer.Ordinal), ref nextTop);
+        var measured = new Dictionary<string, Size>(StringComparer.Ordinal);
+        foreach (var regionId in postOrder)
+        {
+            var code = codeByParent.GetValueOrDefault(regionId) ?? [];
+            var childRegions = childrenByParent.GetValueOrDefault(regionId) ?? [];
+            var columns = code.Length == 0 ? 0 : Math.Min(4, code.Length);
+            var rows = columns == 0 ? 0 : (int)Math.Ceiling(code.Length / (double)columns);
+            var codeWidth = columns == 0 ? 0 : columns * NodeWidth + (columns - 1) * NodeGap;
+            var codeHeight = rows == 0 ? 0 : rows * NodeHeight + (rows - 1) * RowGap;
+            var childSizes = childRegions.Select(child => measured[child.Id]).ToArray();
+            var childWidth = childSizes.Length == 0 ? 0 : childSizes.Max(size => size.Width);
+            var childHeight = childSizes.Sum(size => size.Height)
+                + Math.Max(0, childSizes.Length - 1) * RegionGap;
+            var contentWidth = Math.Max(codeWidth, childWidth);
+            var contentHeight = codeHeight
+                + (codeHeight > 0 && childHeight > 0 ? RegionGap : 0)
+                + childHeight;
+            measured.Add(regionId, new Size(
+                Math.Max(NodeWidth, contentWidth) + 2 * Margin,
+                RegionHeaderHeight + 2 * Margin + contentHeight));
+        }
 
-        var positions = nodes.ToDictionary(
-            node => node.Id,
-            node => new Rect(node.Left, node.Top, node.Width, node.Height),
-            StringComparer.Ordinal);
-
-        SystemLandscapeTopologyEdgeRouter.Route(nodes, edges);
-
-        var right = nodes.Count == 0 ? Margin : nodes.Max(node => node.Left + node.Width) + Margin;
-        var bottom = nodes.Count == 0 ? Margin : nodes.Max(node => node.Top + node.Height) + Margin;
-        return new Size(Math.Max(1, right), Math.Max(1, bottom));
+        return measured;
     }
 
     private static HashSet<string> FindCyclicRegions(
@@ -183,28 +255,40 @@ public static class SystemLandscapeTopologyLayout
     private static void PlaceUnowned(
         IReadOnlyList<SystemLandscapeTopologyNodeViewModel> nodes,
         IReadOnlySet<string> regionIds,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> orderedLanes,
         ref double nextTop)
     {
         var unowned = nodes.Where(node => !node.IsRegion
                 && (node.ParentRegionId is null || !regionIds.Contains(node.ParentRegionId)))
-            .OrderBy(node => node.Category, StringComparer.Ordinal)
-            .ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(node => node.Id, StringComparer.Ordinal)
-            .ToArray();
+            .GroupBy(node => node.Category, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal);
 
-        foreach (var category in unowned.GroupBy(node => node.Category, StringComparer.Ordinal)
-            .OrderBy(group => group.Key, StringComparer.Ordinal))
+        foreach (var category in unowned)
         {
-            var index = 0;
-            foreach (var node in category)
+            var lane = $"unowned:{category.Key}";
+            var nodeById = category.ToDictionary(node => node.Id, StringComparer.Ordinal);
+            var ordered = orderedLanes.GetValueOrDefault(lane, [])
+                .Select(id => nodeById[id])
+                .ToArray();
+
+            for (var index = 0; index < ordered.Length; index++)
             {
-                node.Left = Margin + index * (NodeWidth + NodeGap);
-                node.Top = nextTop + RegionHeaderHeight + Margin;
-                index++;
+                ordered[index].Left = Margin + index * (NodeWidth + NodeGap);
+                ordered[index].Top = nextTop + RegionHeaderHeight + Margin;
             }
 
             nextTop += RegionHeaderHeight + Margin + NodeHeight + RegionGap;
         }
     }
 
+    private static Geometry Translate(Geometry geometry, double x, double y)
+    {
+        if (geometry == Geometry.Empty || geometry.Bounds.IsEmpty)
+            return Geometry.Empty;
+
+        var translated = geometry.Clone();
+        translated.Transform = new TranslateTransform(x, y);
+        translated.Freeze();
+        return translated;
+    }
 }

@@ -66,26 +66,6 @@
                         <Canvas Width="{Binding TopologyCanvasSize.Width}"
                                 Height="{Binding TopologyCanvasSize.Height}"
                                 KeyboardNavigation.TabNavigation="Continue">
-                            <ItemsControl ItemsSource="{Binding TopologyEdges}" Width="{Binding TopologyCanvasSize.Width}" Height="{Binding TopologyCanvasSize.Height}">
-                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemContainerStyle>
-                                    <Style TargetType="ContentPresenter">
-                                        <Setter Property="Canvas.Left" Value="0" />
-                                        <Setter Property="Canvas.Top" Value="0" />
-                                    </Style>
-                                </ItemsControl.ItemContainerStyle>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Canvas IsHitTestVisible="False">
-                                            <Path Data="{Binding Route}" Stroke="{StaticResource Brush.TextMuted}"
-                                                  StrokeThickness="{Binding StrokeThickness}" Opacity="{Binding StrokeOpacity}" />
-                                            <Path Data="{Binding ArrowHead}" Fill="{StaticResource Brush.TextMuted}"
-                                                  Stroke="{StaticResource Brush.TextMuted}" StrokeThickness="0.8"
-                                                  Opacity="{Binding ArrowOpacity}" />
-                                        </Canvas>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
                             <ItemsControl ItemsSource="{Binding TopologyNodes}" Width="{Binding TopologyCanvasSize.Width}" Height="{Binding TopologyCanvasSize.Height}">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemContainerStyle>
@@ -130,6 +110,26 @@
                                                            TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                         </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding TopologyEdges}" Width="{Binding TopologyCanvasSize.Width}" Height="{Binding TopologyCanvasSize.Height}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="Canvas.Left" Value="0" />
+                                        <Setter Property="Canvas.Top" Value="0" />
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Canvas IsHitTestVisible="False">
+                                            <Path Data="{Binding Route}" Stroke="{StaticResource Brush.TextMuted}"
+                                                  StrokeThickness="{Binding StrokeThickness}" Opacity="{Binding StrokeOpacity}" />
+                                            <Path Data="{Binding ArrowHead}" Fill="{StaticResource Brush.TextMuted}"
+                                                  Stroke="{StaticResource Brush.TextMuted}" StrokeThickness="0.8"
+                                                  Opacity="{Binding ArrowOpacity}" />
+                                        </Canvas>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

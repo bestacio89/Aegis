@@ -1,4 +1,4 @@
- <UserControl
+<UserControl
     x:Class="Aegis.Wpf.Views.Architecture.ArchitectureWorkspaceView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,6 +10,9 @@
     <UserControl.Resources>
         <DataTemplate DataType="{x:Type archivm:SystemLandscapeViewModel}">
             <artchiviews:SystemLandscapeView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type archivm:ClassificationIntelligenceViewModel}">
+            <artchiviews:ClassificationIntelligenceView />
         </DataTemplate>
         <DataTemplate DataType="{x:Type archivm:ArchitectureOverviewViewModel}">
             <artchiviews:ArchitectureOverviewView />
@@ -47,30 +50,18 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,18">
-            <TextBlock
-                Text="{Binding SelectedTab.Name}"
-                FontSize="26"
-                FontWeight="SemiBold"
-                Foreground="{StaticResource Brush.TextPrimary}" />
-            <TextBlock
-                Text="{Binding SectionDescription}"
-                Margin="0,5,20,0"
-                Foreground="{StaticResource Brush.TextMuted}"
-                TextWrapping="Wrap"
-                MaxWidth="900" />
+            <TextBlock Text="{Binding SelectedTab.Name}" FontSize="26"
+                       FontWeight="SemiBold" Foreground="{StaticResource Brush.TextPrimary}" />
+            <TextBlock Text="{Binding SectionDescription}" Margin="0,5,20,0"
+                       Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" MaxWidth="900" />
         </StackPanel>
 
-        <Border
-            Grid.Row="1"
-            Background="{StaticResource Brush.Panel}"
-            BorderBrush="{StaticResource Brush.Line}"
-            BorderThickness="1"
-            CornerRadius="9"
-            Padding="14">
-            <ContentControl
-                Content="{Binding ActiveContent}"
-                HorizontalContentAlignment="Stretch"
-                VerticalContentAlignment="Stretch" />
+        <Border Grid.Row="1" Background="{StaticResource Brush.Panel}"
+                BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                CornerRadius="9" Padding="14">
+            <ContentControl Content="{Binding ActiveContent}"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch" />
         </Border>
     </Grid>
 </UserControl>

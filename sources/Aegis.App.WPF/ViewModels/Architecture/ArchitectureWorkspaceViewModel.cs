@@ -11,6 +11,8 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
     private readonly DependencyGraphViewModel _dependencyGraph;
     private readonly RelationshipLedgerViewModel _relationshipLedger;
     private readonly UnprojectedEvidenceViewModel _unprojectedEvidence;
+    private readonly ClassificationIntelligenceViewModel _businessView;
+    private readonly ClassificationIntelligenceViewModel _servicesView;
     private readonly SectionDashboardViewModel _sections;
     private readonly LayerDashboardViewModel _layers;
     private readonly RuleDashboardViewModel _rules;
@@ -26,6 +28,8 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
         DependencyGraphViewModel dependencyGraph,
         RelationshipLedgerViewModel relationshipLedger,
         UnprojectedEvidenceViewModel unprojectedEvidence,
+        ClassificationIntelligenceViewModel businessView,
+        ClassificationIntelligenceViewModel servicesView,
         SectionDashboardViewModel sections,
         LayerDashboardViewModel layers,
         RuleDashboardViewModel rules,
@@ -37,6 +41,8 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
         _dependencyGraph = dependencyGraph ?? throw new ArgumentNullException(nameof(dependencyGraph));
         _relationshipLedger = relationshipLedger ?? throw new ArgumentNullException(nameof(relationshipLedger));
         _unprojectedEvidence = unprojectedEvidence ?? throw new ArgumentNullException(nameof(unprojectedEvidence));
+        _businessView = businessView ?? throw new ArgumentNullException(nameof(businessView));
+        _servicesView = servicesView ?? throw new ArgumentNullException(nameof(servicesView));
         _sections = sections ?? throw new ArgumentNullException(nameof(sections));
         _layers = layers ?? throw new ArgumentNullException(nameof(layers));
         _rules = rules ?? throw new ArgumentNullException(nameof(rules));
@@ -55,6 +61,14 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
                 "◈",
                 "Review the architecture assessment, health indicators, and the system's overall structural posture.",
                 [new ArchitectureTab("Overview", "◈", _overview)]),
+            new ArchitectureWorkspaceSection(
+                "Classification",
+                "◇",
+                "Inspect evidence-backed logical classification decisions and their semantic observations.",
+                [
+                    new ArchitectureTab("Business View", "◇", _businessView),
+                    new ArchitectureTab("Services View", "⚙", _servicesView)
+                ]),
             new ArchitectureWorkspaceSection(
                 "Dependencies",
                 "⌘",
@@ -89,9 +103,7 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
 
     public ObservableCollection<ArchitectureWorkspaceSection> Sections { get; }
 
-    /// <summary>
-    /// Flat compatibility view of all navigable tabs.
-    /// </summary>
+    /// <summary>Flat compatibility view of all navigable tabs.</summary>
     public ObservableCollection<ArchitectureTab> Tabs { get; }
 
     public ArchitectureWorkspaceSection? SelectedSection
@@ -100,20 +112,14 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
         set
         {
             if (ReferenceEquals(_selectedSection, value))
-            {
                 return;
-            }
-
             if (value is not null && !Sections.Contains(value))
-            {
                 return;
-            }
 
             _selectedSection = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(SectionDescription));
             OnPropertyChanged(nameof(SectionViewCount));
-
             SelectedTab = value?.SelectedTab;
             OnPropertyChanged(nameof(ActiveContent));
         }
@@ -125,23 +131,15 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
         set
         {
             if (ReferenceEquals(_selectedTab, value))
-            {
                 return;
-            }
-
             if (value is not null &&
                 (_selectedSection is null ||
                  !_selectedSection.Tabs.Any(tab => ReferenceEquals(tab, value))))
-            {
                 return;
-            }
 
             _selectedTab = value;
-
             if (value is not null)
-            {
                 _selectedSection?.SelectTab(value);
-            }
 
             OnPropertyChanged();
             OnPropertyChanged(nameof(ActiveContent));
@@ -155,54 +153,35 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
 
     public int SectionViewCount => SelectedSection?.Tabs.Count ?? 0;
 
-    /// <summary>
-    /// Selects a view by its identity and activates the section that owns it.
-    /// Views outside this workspace are ignored.
-    /// </summary>
     public bool SelectTabByIdentity(ArchitectureTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
-
         var section = Sections.FirstOrDefault(candidate =>
             candidate.Tabs.Any(available => ReferenceEquals(available, tab)));
-
         if (section is null)
-        {
             return false;
-        }
 
         SelectedSection = section;
         SelectedTab = tab;
         return true;
     }
 
-    /// <summary>
-    /// Selects a view by its historical name. Unknown names are ignored so
-    /// compatibility commands cannot accidentally change the active view.
-    /// </summary>
     public void SelectTab(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
-        {
             return;
-        }
 
         var normalizedName = name.Trim();
         if (normalizedName.Equals("Rules", StringComparison.OrdinalIgnoreCase) ||
             normalizedName.Equals("Rules & Findings", StringComparison.OrdinalIgnoreCase))
-        {
             normalizedName = "Rules & Metrics";
-        }
 
         foreach (var section in Sections)
         {
             var tab = section.Tabs.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, normalizedName, StringComparison.OrdinalIgnoreCase));
-
             if (tab is null)
-            {
                 continue;
-            }
 
             SelectTabByIdentity(tab);
             return;

@@ -277,7 +277,7 @@
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock Grid.Column="2" Text="{Binding Scope}" FontSize="10"
                                                Foreground="{StaticResource Brush.TextMuted}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding EvidenceSummary}" FontSize="9"
+                                    <TextBlock Grid.Column="3" Text="{Binding EvidenceSummary}" FontSize="11"
                                                Foreground="{StaticResource Brush.TextMuted}" />
                                 </Grid>
                             </DataTemplate>
@@ -311,19 +311,20 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <TextBlock Text="Filters change relationship emphasis and the inspection list; they never remove system elements or alter underlying evidence. Internal relationships remain attached to their owning code container."
+                    <TextBlock Text="Filters change relationship emphasis and the inspection list; they never remove system elements or alter underlying evidence. Internal relationships remain attached to their owning logical component."
                                FontSize="10" Foreground="{StaticResource Brush.TextMuted}" Margin="0,6,0,0"
                                TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
-            <UniformGrid Columns="6" Margin="-5,0,-5,8">
+            <UniformGrid Columns="7" Margin="-5,0,-5,8">
                 <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="LOGICAL REGIONS" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding LogicalRegionCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
                 <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="CODE CONTAINERS" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding CodeContainerCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
                 <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="BUILD MODULES" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding BuildModuleCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
                 <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="EXTERNAL RESOURCES" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding ExternalResourceCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
-                <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="DISCOVERED LINKS" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding RelationshipCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
-                <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="UNPROJECTED" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding UnprojectedEvidenceCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="SYSTEM RELATIONSHIPS" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding RelationshipCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="UNPROJECTED EVIDENCE" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding UnprojectedEvidenceCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Kpi}" MinHeight="66"><StackPanel><TextBlock Text="NOT PROMOTED" Style="{StaticResource Text.Eyebrow}" /><TextBlock Text="{Binding UnpromotedRelationshipCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" /></StackPanel></Border>
             </UniformGrid>
 
             <Border Style="{StaticResource Card.Structural}" Margin="0,0,0,10">
@@ -341,7 +342,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Style="{StaticResource Card.Structural}" Margin="0,0,5,10">
                     <StackPanel>
-                        <TextBlock Text="BUILD BOUNDARIES" Style="{StaticResource Text.Eyebrow}" Foreground="{StaticResource Brush.AccentStructural}" />
+                        <TextBlock Text="BUILD MODULE INVENTORY" Style="{StaticResource Text.Eyebrow}" Foreground="{StaticResource Brush.AccentStructural}" />
                         <ItemsControl ItemsSource="{Binding BuildModules}">
                             <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,6,0,0"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" /><TextBlock Text="{Binding Detail}" FontSize="10" Foreground="{StaticResource Brush.TextMuted}" /></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -360,7 +361,7 @@
             <Border Style="{StaticResource Card.Structural}" Margin="0,0,0,10">
                 <StackPanel>
                     <TextBlock Text="INTERACTION TOPOLOGY" Style="{StaticResource Text.Eyebrow}" Foreground="{StaticResource Brush.AccentStructural}" />
-                    <TextBlock Text="Directed connections from the unified evidence graph. Each edge remains distinct; this is not a runtime reachability claim."
+                    <TextBlock Text="System-level relationships are aggregated by resolved logical ownership, domain, and scope. Original member edge identities and evidence remain inspectable; this is not a runtime reachability claim."
                                Foreground="{StaticResource Brush.TextMuted}" FontSize="11" Margin="0,4,0,8" TextWrapping="Wrap" />
                     <ItemsControl ItemsSource="{Binding Relationships}">
                         <ItemsControl.ItemTemplate>
@@ -392,7 +393,7 @@
                     <StackPanel>
                         <TextBlock Text="UNCLASSIFIED CODE CONTAINERS" Style="{StaticResource Text.Eyebrow}" />
                         <ItemsControl ItemsSource="{Binding UnclassifiedCodeContainers}">
-                            <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,5,0,0"><TextBlock Text="{Binding Name}" FontSize="11" /><TextBlock Text="{Binding ClassificationSource}" FontSize="9" Foreground="{StaticResource Brush.TextMuted}" /></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                            <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,5,0,0"><TextBlock Text="{Binding Name}" FontSize="11" /><TextBlock Text="{Binding ClassificationSource}" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" /></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
                 </Border>
@@ -402,7 +403,7 @@
                 <StackPanel>
                     <TextBlock Text="UNPROJECTED EVIDENCE &amp; PRESENTATION DIAGNOSTICS" Style="{StaticResource Text.Eyebrow}" />
                     <ItemsControl ItemsSource="{Binding UnprojectedEvidence}">
-                        <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,4,0,0"><TextBlock Text="{Binding Reason}" FontSize="10" FontWeight="SemiBold" /><TextBlock Text="{Binding Explanation}" FontSize="10" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" /></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                        <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,4,0,0"><TextBlock Text="{Binding Reason}" FontSize="11" FontWeight="SemiBold" /><TextBlock Text="{Binding Explanation}" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" /></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <ItemsControl ItemsSource="{Binding ProjectionDiagnostics}">
                         <ItemsControl.ItemTemplate><DataTemplate><TextBlock Margin="0,4,0,0" Text="{Binding}" FontSize="10" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>

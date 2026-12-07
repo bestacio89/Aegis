@@ -8,6 +8,76 @@
     FontFamily="{StaticResource Font.Body}">
 
     <UserControl.Resources>
+        <Style x:Key="LandscapeFilterComboBox" TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" FontSize="12"
+                                   FontFamily="{StaticResource Font.Body}" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+                        <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                        <Setter Property="Padding" Value="10,8" />
+                        <Setter Property="MinHeight" Value="36" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="ItemSurface"
+                                            Background="{TemplateBinding Background}"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter
+                                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="ItemSurface" Property="Background"
+                                                    Value="{StaticResource Brush.SelectionHighlight}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="ItemSurface" Property="Background"
+                                                    Value="{StaticResource Brush.SelectionSelected}" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Style.Resources>
+                <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}"
+                                 Color="{StaticResource Color.PanelElevated}" />
+                <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}"
+                                 Color="{StaticResource Color.TextPrimary}" />
+            </Style.Resources>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.FocusRing}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <DataTemplate DataType="{x:Type archivm:SystemLandscapeRegionViewModel}">
             <Border Background="{StaticResource Brush.PanelElevated}" BorderBrush="{StaticResource Brush.Line}"
                     BorderThickness="1" CornerRadius="6" Padding="12" Margin="6">
@@ -104,11 +174,11 @@
                                                 </Style>
                                             </Button.Style>
                                             <StackPanel>
-                                                <TextBlock Text="{Binding Category}" FontSize="9"
+                                                <TextBlock Text="{Binding Category}" FontSize="11"
                                                            Foreground="{StaticResource Brush.AccentStructural}" />
                                                 <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
                                                            TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding Detail}" FontSize="9"
+                                                <TextBlock Text="{Binding Detail}" FontSize="11"
                                                            Foreground="{StaticResource Brush.TextMuted}"
                                                            TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
@@ -144,8 +214,10 @@
                     </ScrollViewer>
                     <TextBlock Text="SELECTED ELEMENT" Style="{StaticResource Text.Eyebrow}" Margin="0,10,0,4" />
                     <StackPanel Margin="0,8,0,0" DataContext="{Binding SelectedTopologyNode}">
+                        <TextBlock Text="{Binding DataContext.SelectionStatus, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="11" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding AutomationName}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding AutomationHelpText}" FontSize="10"
+                        <TextBlock Text="{Binding AutomationHelpText}" FontSize="11"
                                    Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" />
                         <ItemsControl ItemsSource="{Binding InternalRelationships}">
                             <ItemsControl.ItemTemplate>
@@ -166,13 +238,13 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,6,0">
                             <TextBlock Text="DOMAIN" Style="{StaticResource Text.Eyebrow}" />
-                            <ComboBox ItemsSource="{Binding DomainOptions}" SelectedItem="{Binding SelectedDomain, UpdateSourceTrigger=PropertyChanged}"
+                            <ComboBox Style="{StaticResource LandscapeFilterComboBox}" ItemsSource="{Binding DomainOptions}" SelectedItem="{Binding SelectedDomain, UpdateSourceTrigger=PropertyChanged}"
                                       AutomationProperties.Name="Filter relationships by domain"
                                       AutomationProperties.HelpText="Shows relationships matching the selected evidence domain." />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Margin="6,0,0,0">
                             <TextBlock Text="SCOPE" Style="{StaticResource Text.Eyebrow}" />
-                            <ComboBox ItemsSource="{Binding ScopeOptions}" SelectedItem="{Binding SelectedScope, UpdateSourceTrigger=PropertyChanged}"
+                            <ComboBox Style="{StaticResource LandscapeFilterComboBox}" ItemsSource="{Binding ScopeOptions}" SelectedItem="{Binding SelectedScope, UpdateSourceTrigger=PropertyChanged}"
                                       AutomationProperties.Name="Filter relationships by scope"
                                       AutomationProperties.HelpText="Shows relationships matching the selected scope." />
                         </StackPanel>

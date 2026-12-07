@@ -41,9 +41,9 @@ public sealed class ArchitectureWorkspaceViewModelTests
     {
         var workspace = CreateWorkspace();
         var overview = workspace.Tabs.Single(tab => tab.Name == "System Overview")
-            .ViewModel.Should().BeOfType<SystemOverviewViewModel>().Subject;
+            .ViewModel.Should().BeOfType<SystemOverviewViewModel>().Which;
         var topology = workspace.Tabs.Single(tab => tab.Name == "System Topology")
-            .ViewModel.Should().BeOfType<SystemTopologyViewModel>().Subject;
+            .ViewModel.Should().BeOfType<SystemTopologyViewModel>().Which;
 
         overview.Landscape.Should().BeSameAs(topology.Landscape);
     }

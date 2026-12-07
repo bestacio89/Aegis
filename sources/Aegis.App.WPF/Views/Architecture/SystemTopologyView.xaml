@@ -244,8 +244,32 @@
             <Border Grid.Column="2" Style="{StaticResource Card.Structural}" Padding="14">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="ARCHITECTURE INSPECTOR" Style="{StaticResource Text.Eyebrow}"
-                                   Foreground="{StaticResource Brush.AccentStructural}" />
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="ARCHITECTURE INSPECTOR"
+                                       Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="InspectorCopyStatus"
+                                       Grid.Column="1"
+                                       FontSize="10"
+                                       Foreground="{StaticResource Brush.TextMuted}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"
+                                       AutomationProperties.Name="Inspector copy status" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource Topology.NavigationButton}"
+                                    Content="Copy"
+                                    Padding="8,4"
+                                    Click="HandleCopyInspectorContents"
+                                    AutomationProperties.Name="Copy architecture inspector contents"
+                                    AutomationProperties.HelpText="Copies the complete visible inspector information as plain text." />
+                        </Grid>
                         <TextBlock Text="{Binding CurrentScopeName}"
                                    FontSize="16" FontWeight="SemiBold"
                                    TextWrapping="Wrap" Margin="0,8,0,0" />

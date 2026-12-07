@@ -73,11 +73,57 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
     partial void OnSelectedNodeChanged(ArchitectureExplorerNodeViewModel? value)
     {
         OnPropertyChanged(nameof(SelectionStatus));
+        OnPropertyChanged(nameof(InspectorContents));
     }
 
     public string SelectionStatus => SelectedNode is null
         ? "Select an element to inspect its identity and classification evidence."
         : $"Selected {SelectedNode.Category}: {SelectedNode.Name}.";
+
+    /// <summary>
+    /// Returns a deterministic plain-text representation of every data field
+    /// presented by the architecture inspector.
+    /// </summary>
+    public string InspectorContents
+    {
+        get
+        {
+            var selected = SelectedNode;
+            var contributingIds = selected?.ContributingElementIds;
+
+            return string.Join(
+                Environment.NewLine,
+                [
+                    "ARCHITECTURE INSPECTOR",
+                    string.Empty,
+                    "CURRENT SCOPE",
+                    $"Name: {CurrentScopeName}",
+                    $"Description: {CurrentScopeDetail}",
+                    string.Empty,
+                    "SELECTED ELEMENT",
+                    $"Name: {selected?.Name ?? "No element selected"}",
+                    $"Category: {selected?.Category ?? "Not available"}",
+                    $"Details: {selected?.Detail ?? "Not available"}",
+                    string.Empty,
+                    "STABLE IDENTITY",
+                    $"ID: {selected?.Id ?? "Not selected"}",
+                    string.Empty,
+                    "CONTRIBUTING ELEMENT IDS",
+                    contributingIds is { Count: > 0 }
+                        ? string.Join(
+                            Environment.NewLine,
+                            contributingIds.Select(id => $"- {id}"))
+                        : "None",
+                    string.Empty,
+                    "SELECTION STATUS",
+                    SelectionStatus,
+                    string.Empty,
+                    "DEPENDENCY EVIDENCE",
+                    "Individual dependency evidence is available in the Relationship Ledger.",
+                    "Selection and navigation change presentation only."
+                ]);
+        }
+    }
 
     /// <summary>
     /// Updates the presentation layout for the currently available canvas size.
@@ -178,5 +224,6 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyStateVisibility));
         OnPropertyChanged(nameof(CanNavigateBack));
         OnPropertyChanged(nameof(VisibleNodeCount));
+        OnPropertyChanged(nameof(InspectorContents));
     }
 }

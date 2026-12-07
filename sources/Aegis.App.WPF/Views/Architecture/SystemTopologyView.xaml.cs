@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using Aegis.Wpf.ViewModels.Architecture;
@@ -30,6 +31,25 @@ public partial class SystemTopologyView : UserControl
 
     private void HandleTopologyWorkspaceSizeChanged(object sender, SizeChangedEventArgs args) =>
         UpdateInspectorWidth(args.NewSize.Width);
+
+    private void HandleCopyInspectorContents(object sender, RoutedEventArgs args)
+    {
+        if (DataContext is not SystemTopologyViewModel viewModel)
+        {
+            InspectorCopyStatus.Text = "Inspector contents are unavailable.";
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(viewModel.InspectorContents, TextDataFormat.UnicodeText);
+            InspectorCopyStatus.Text = "Inspector contents copied.";
+        }
+        catch (ExternalException)
+        {
+            InspectorCopyStatus.Text = "Clipboard is unavailable. Try copying again.";
+        }
+    }
 
     private void UpdateViewportSize()
     {

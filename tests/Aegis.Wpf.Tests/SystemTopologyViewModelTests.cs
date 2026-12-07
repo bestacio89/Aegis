@@ -164,6 +164,100 @@ public sealed class SystemTopologyViewModelTests
     }
 
     [Fact]
+    public void InspectorContents_ExportsCurrentScopeAndExplicitEmptySelection()
+    {
+        var landscape = new SystemLandscapeViewModel
+        {
+            ProjectName = "Payments system"
+        };
+        var viewModel = new SystemTopologyViewModel(landscape);
+
+        viewModel.InspectorContents.Should().Contain("ARCHITECTURE INSPECTOR");
+        viewModel.InspectorContents.Should().Contain("Name: Payments system");
+        viewModel.InspectorContents.Should().Contain("Description:");
+        viewModel.InspectorContents.Should().Contain("Name: No element selected");
+        viewModel.InspectorContents.Should().Contain("ID: Not selected");
+        viewModel.InspectorContents.Should().Contain("CONTRIBUTING ELEMENT IDS");
+        viewModel.InspectorContents.Should().Contain("None");
+        viewModel.InspectorContents.Should().Contain(
+            "Individual dependency evidence is available in the Relationship Ledger.");
+    }
+
+    [Fact]
+    public void InspectorContents_ExportsSelectedElementAndAllContributingIdentities()
+    {
+        var codeContainer = new SystemLandscapeCodeContainerViewModel(
+            "code:payments",
+            "Payments.Api",
+            "C#",
+            "Project",
+            "ExplicitMapping",
+            0.96,
+            "Explicitly mapped.");
+        var child = new SystemLandscapeRegionViewModel(
+            "region:orders",
+            "Orders",
+            "Business",
+            "Order management.",
+            [],
+            [codeContainer],
+            false);
+        var landscape = new SystemLandscapeViewModel();
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:commerce",
+            "Commerce domain",
+            "Domain",
+            "Owns commerce capabilities.",
+            [child],
+            [],
+            false));
+
+        var viewModel = new SystemTopologyViewModel(landscape);
+        viewModel.SelectNodeCommand.Execute(viewModel.VisibleNodes.Single());
+
+        var contents = viewModel.InspectorContents;
+
+        contents.Should().Contain("Name: Commerce domain");
+        contents.Should().Contain("Category: Domain");
+        contents.Should().Contain("Details: Domain. Owns commerce capabilities.");
+        contents.Should().Contain("ID: region:commerce");
+        contents.Should().Contain("- code:payments");
+        contents.Should().Contain("- region:commerce");
+        contents.Should().Contain("- region:orders");
+        contents.Should().Contain("Selected Domain: Commerce domain.");
+    }
+
+    [Fact]
+    public void InspectorContents_UpdatesWhenSelectionAndNavigationChange()
+    {
+        var child = new SystemLandscapeRegionViewModel(
+            "region:orders",
+            "Orders",
+            "Business",
+            "Order management.",
+            [],
+            [],
+            false);
+        var landscape = new SystemLandscapeViewModel();
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:commerce",
+            "Commerce",
+            "Business",
+            "Commerce capability.",
+            [child],
+            [],
+            false));
+
+        var viewModel = new SystemTopologyViewModel(landscape);
+        viewModel.InspectorContents.Should().Contain("Name: Assessed system");
+
+        viewModel.NavigateIntoCommand.Execute(viewModel.VisibleNodes.Single());
+
+        viewModel.InspectorContents.Should().Contain("Name: Commerce");
+        viewModel.InspectorContents.Should().Contain("Description: Business. Commerce capability.");
+    }
+
+    [Fact]
     public void ViewportResize_RepositionsVisibleNodesWithoutChangingTheirIdentity()
     {
         var landscape = new SystemLandscapeViewModel();

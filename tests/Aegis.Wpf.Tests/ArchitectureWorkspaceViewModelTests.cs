@@ -79,16 +79,19 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Theory]
-    [InlineData("System Landscape", "System Overview")]
-    [InlineData("Rules", "Rules & Metrics")]
-    [InlineData("Rules & Findings", "Rules & Metrics")]
-    [InlineData("rules & metrics", "Rules & Metrics")]
-    public void SelectTab_ResolvesHistoricalAliases(string requestedName, string expectedName)
+    [InlineData("System Landscape", "System Overview", "System")]
+    [InlineData("Rules", "Rules & Metrics", "Governance")]
+    [InlineData("Rules & Findings", "Rules & Metrics", "Governance")]
+    [InlineData("rules & metrics", "Rules & Metrics", "Governance")]
+    public void SelectTab_ResolvesHistoricalAliases(
+        string requestedName,
+        string expectedName,
+        string expectedSection)
     {
         var workspace = CreateWorkspace();
         workspace.SelectTab(requestedName);
         workspace.SelectedTab!.Name.Should().Be(expectedName);
-        workspace.SelectedSection!.Name.Should().Be("Governance");
+        workspace.SelectedSection!.Name.Should().Be(expectedSection);
     }
 
     [Fact]
@@ -134,9 +137,10 @@ public sealed class ArchitectureWorkspaceViewModelTests
     private static ArchitectureWorkspaceViewModel CreateWorkspace()
     {
         var builder = new ClassificationIntelligenceProjectionBuilder();
+        var systemProjection = new SystemLandscapeViewModel();
         return new ArchitectureWorkspaceViewModel(
-            new SystemOverviewViewModel(new SystemLandscapeViewModel()),
-            new SystemTopologyViewModel(new SystemLandscapeViewModel()),
+            new SystemOverviewViewModel(systemProjection),
+            new SystemTopologyViewModel(systemProjection),
             new ArchitectureOverviewViewModel(),
             new DependencyGraphViewModel(),
             new RelationshipLedgerViewModel(),

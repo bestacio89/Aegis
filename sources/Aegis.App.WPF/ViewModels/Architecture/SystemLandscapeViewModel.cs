@@ -500,6 +500,12 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
             var source = topologyNodesById[aggregate.Key.SourceNodeId];
             var target = topologyNodesById[aggregate.Key.TargetNodeId];
             var projectedEdge = aggregate.BuildEdge();
+            if (aggregate.HasConflictingEvidenceOccurrences)
+            {
+                ProjectionDiagnostics.Add(
+                    $"System relationship '{projectedEdge.Id}' contains conflicting payloads for one or more evidence occurrence identities; the deterministic first payload is shown and all original edge identities remain available in the code-level graph and Relationship Ledger.");
+            }
+
             var relationship = new SystemLandscapeRelationshipViewModel(projectedEdge, source.Name, target.Name)
             {
                 ContributingLeafEdgeIds = aggregate.LeafEdgeIds
@@ -703,6 +709,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
 
         public SystemRelationshipKey Key { get; } = key;
         public int RelationshipCount { get; private set; }
+        public bool HasConflictingEvidenceOccurrences { get; private set; }
         public IReadOnlyCollection<string> LeafEdgeIds => _leafEdgeIds;
 
         public void Add(ArchitectureGraphEdge edge)
@@ -722,8 +729,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                 if (_evidence.TryGetValue(identity, out var existing))
                 {
                     if (existing != evidence)
-                        throw new InvalidOperationException(
-                            $"Evidence occurrence '{evidence.Domain}[{evidence.OccurrenceIndex}]' has conflicting payloads while projecting the System Landscape.");
+                        HasConflictingEvidenceOccurrences = true;
                 }
                 else
                 {

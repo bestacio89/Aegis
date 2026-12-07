@@ -260,6 +260,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
             var codeGroupsByModulePath = codeNodes
+                .Where(node => node.LeafComponentIds.Count == 1)
                 .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
                 .Where(item => item.Path is not null)
                 .GroupBy(item => item.Path!, ModulePathComparer)

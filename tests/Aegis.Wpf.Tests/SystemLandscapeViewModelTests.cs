@@ -207,11 +207,11 @@ public sealed class SystemLandscapeViewModelTests
                 Logical("application", "Application"),
                 Logical("domain", "Domain"),
                 Logical("contracts", "Contracts"),
-                Code("application-api", "HeroService.Api", "C#", "C#", "/repo/application-api"),
-                Code("application-handler", "HeroService.Application", "C#", "C#", "/repo/application-handler"),
-                Code("domain-model", "HeroService.Domain", "C#", "C#", "/repo/domain"),
-                Code("contracts-model", "HeroService.Contracts", "C#", "C#", "/repo/contracts"),
-                Code("unclassified", "HeroService.Unknown", "C#", "C#", "/repo/unclassified"),
+                Code("application-api", "HeroService.Api", "C#", "Project", "/repo/application-api"),
+                Code("application-handler", "HeroService.Application", "C#", "Project", "/repo/application-handler"),
+                Code("domain-model", "HeroService.Domain", "C#", "Project", "/repo/domain"),
+                Code("contracts-model", "HeroService.Contracts", "C#", "Project", "/repo/contracts"),
+                Code("unclassified", "HeroService.Unknown", "C#", "Project", "/repo/unclassified"),
                 Resource("database", "Orders database"),
                 new ArchitectureGraphNode
                 {
@@ -420,8 +420,21 @@ public sealed class SystemLandscapeViewModelTests
     private static ArchitectureGraphNode Logical(string id, string name) =>
         new() { Id = id, Name = name, Kind = ArchitectureGraphNodeKind.LogicalComponent };
 
-    private static ArchitectureGraphNode Code(string id, string name, string language) =>
-        new() { Id = id, Name = name, Kind = ArchitectureGraphNodeKind.CodeComponent, Language = language, ComponentKind = "Package" };
+    private static ArchitectureGraphNode Code(
+        string id,
+        string name,
+        string language,
+        string componentKind = "Package",
+        string modulePath = "/repo") =>
+        new()
+        {
+            Id = id,
+            Name = name,
+            Kind = ArchitectureGraphNodeKind.CodeComponent,
+            Language = language,
+            ComponentKind = componentKind,
+            ModulePath = modulePath
+        };
 
     private static ArchitectureGraphNode Resource(string id, string name) =>
         new() { Id = id, Name = name, Kind = ArchitectureGraphNodeKind.ExternalResource, ResourceKind = "DataStore", ResourceProvider = "PostgreSQL", ResourceIdentity = "orders" };

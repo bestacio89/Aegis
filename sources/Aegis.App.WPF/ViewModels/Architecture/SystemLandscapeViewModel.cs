@@ -225,29 +225,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                 "External resource", detail, node.IsTestScoped));
         }
 
-        var rollupNodes = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
-        foreach (var edge in rollup.Edges.OrderBy(edge => edge.Domain).ThenBy(edge => edge.SourceGroupKey, StringComparer.Ordinal)
-            .ThenBy(edge => edge.TargetGroupKey, StringComparer.Ordinal).ThenBy(edge => edge.Scope, StringComparer.Ordinal))
-        {
-            if (!rollupNodes.TryGetValue(edge.SourceGroupKey, out var source) || !rollupNodes.TryGetValue(edge.TargetGroupKey, out var target))
-            {
-                ProjectionDiagnostics.Add($"Rolled-up graph edge '{edge.SourceGroupKey}->{edge.TargetGroupKey}' has a missing endpoint and is omitted from the interaction list.");
-                continue;
-            }
-            var projectedEdge = new ArchitectureGraphEdge
-            {
-                Id = $"{edge.SourceGroupKey}->{edge.TargetGroupKey}:{edge.Domain}:{edge.Scope}",
-                SourceNodeId = edge.SourceGroupKey, TargetNodeId = edge.TargetGroupKey, Domain = edge.Domain, Scope = edge.Scope,
-                RelationshipCount = edge.RelationshipCount, ProviderRelationshipKind = string.Join(", ", edge.ProviderRelationshipKinds),
-                RelationshipKinds = edge.RelationshipKinds, Evidence = edge.Evidence
-            };
-            Relationships.Add(new SystemLandscapeRelationshipViewModel(projectedEdge, source.Name, target.Name)
-            {
-                ContributingLeafEdgeIds = edge.LeafEdgeIds
-            });
-        }
-
-        BuildTopology(projection, rollup, nodes, builders, memberships, rollupNodes, cycles);
+        BuildTopology(projection, rollup, nodes, builders, memberships, cycles);
 
         foreach (var item in projection.UnprojectedEvidence.OrderBy(item => item.Evidence.Domain)
             .ThenBy(item => item.Evidence.OccurrenceIndex).ThenBy(item => item.Reason))
@@ -383,7 +361,6 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
         IReadOnlyDictionary<string, ArchitectureGraphNode> sourceNodes,
         IReadOnlyDictionary<string, RegionBuilder> regions,
         IReadOnlyDictionary<string, ArchitecturalComponentMembership[]> memberships,
-        IReadOnlyDictionary<string, ArchitectureGraphRollupNode> rollupNodes,
         IReadOnlySet<string> cyclicRegions)
     {
         var regionGroupByLeafId = rollup.Nodes
@@ -404,13 +381,15 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
             if (builder?.ParentId is not null
                 && !cyclicRegions.Contains(builder.Id)
                 && !cyclicRegions.Contains(builder.ParentId))
+            {
                 regionGroupByLeafId.TryGetValue(builder.ParentId, out parentRegionId);
+            }
 
             TopologyNodes.Add(new SystemLandscapeTopologyNodeViewModel
             {
                 Id = region.GroupKey,
                 Name = region.Name,
-                Category = builder?.Role ?? "Logical region",
+                Category = builder?.Role ?? "Logical component",
                 Detail = builder?.Description ?? string.Empty,
                 ParentRegionId = parentRegionId,
                 HierarchyDepth = builder is null ? 0 : GetRegionDepth(builder, regions),
@@ -419,131 +398,150 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
             });
         }
 
-        foreach (var group in rollup.Nodes.Where(node => node.Kind == ArchitectureGraphNodeKind.CodeComponent)
-            .OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(node => node.GroupKey, StringComparer.Ordinal))
-        {
-            var validOwnerIds = group.ArchitecturalComponentIds.ToHashSet(StringComparer.Ordinal);
-            var valid = group.ClassificationStatus == ArchitectureClassificationStatus.Classified
-                && validOwnerIds.Count == 1
-                && group.LeafComponentIds.Count > 0
-                && group.LeafComponentIds.Distinct(StringComparer.Ordinal).Count() == group.LeafComponentIds.Count;
-            foreach (var leafId in group.LeafComponentIds)
-            {
-                if (!sourceNodes.ContainsKey(leafId))
-                    valid = false;
-
-                var records = memberships.GetValueOrDefault(leafId) ?? [];
-                if (records.Length == 1
-                    && !string.IsNullOrWhiteSpace(records[0].ArchitecturalComponentId)
-                    && regions.ContainsKey(records[0].ArchitecturalComponentId))
-                    validOwnerIds.Add(records[0].ArchitecturalComponentId);
-            }
-
-            var contributingRegionIds = validOwnerIds
-                .Where(regionGroupByLeafId.ContainsKey)
-                .Select(regionId => regionGroupByLeafId[regionId])
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(regionId => regionId, StringComparer.Ordinal)
-                .ToArray();
-            var ownerId = valid ? validOwnerIds.Single() : null;
-            var ownerGroupId = ownerId is not null && regionGroupByLeafId.TryGetValue(ownerId, out var groupId)
-                ? groupId
-                : null;
-            var classificationStatus = group.ClassificationStatus;
-            var category = classificationStatus switch
-            {
-                ArchitectureClassificationStatus.Mixed => "Mixed ownership",
-                ArchitectureClassificationStatus.Conflicting => "Conflicting classification",
-                ArchitectureClassificationStatus.Classified when ownerGroupId is not null => group.ComponentKind ?? "Code container",
-                _ => "Unclassified code container"
-            };
-            var detail = string.Join(", ", group.Languages);
-            var node = new SystemLandscapeTopologyNodeViewModel
-            {
-                Id = group.GroupKey,
-                Name = group.Name,
-                Category = category,
-                Detail = detail,
-                ParentRegionId = ownerGroupId,
-                ContributingRegionIds = contributingRegionIds,
-                ClassificationStatus = classificationStatus,
-                IsUnclassified = classificationStatus is ArchitectureClassificationStatus.Unknown or ArchitectureClassificationStatus.Conflicting
-                    || classificationStatus == ArchitectureClassificationStatus.Classified && ownerGroupId is null,
-                LeafComponentIds = group.LeafComponentIds
-            };
-            TopologyNodes.Add(node);
-
-            var leafIds = group.LeafComponentIds.ToHashSet(StringComparer.Ordinal);
-            var internalRelationships = projection.Edges
-                .Where(edge => leafIds.Contains(edge.SourceNodeId) && leafIds.Contains(edge.TargetNodeId))
-                .OrderBy(edge => edge.Id, StringComparer.Ordinal)
-                .Select(edge =>
-                {
-                    var sourceName = sourceNodes.TryGetValue(edge.SourceNodeId, out var sourceNode)
-                        ? sourceNode.Name : edge.SourceNodeId;
-                    var targetName = sourceNodes.TryGetValue(edge.TargetNodeId, out var targetNode)
-                        ? targetNode.Name : edge.TargetNodeId;
-                    return new SystemLandscapeRelationshipViewModel(edge, sourceName, targetName)
-                    {
-                        ContributingLeafEdgeIds = [edge.Id],
-                        IsInternalToGroup = true
-                    };
-                })
-                .ToArray();
-            if (internalRelationships.Length > 0)
-            {
-                node.InternalRelationships = internalRelationships;
-                foreach (var relationship in internalRelationships)
-                    Relationships.Add(relationship);
-            }
-        }
-
-        foreach (var group in rollup.Nodes.Where(node =>
-            node.Kind is ArchitectureGraphNodeKind.BuildModule or ArchitectureGraphNodeKind.ExternalResource)
-            .OrderBy(node => node.Kind)
+        foreach (var resource in sourceNodes.Values
+            .Where(node => node.Kind == ArchitectureGraphNodeKind.ExternalResource)
+            .OrderBy(node => node.ResourceKind, StringComparer.OrdinalIgnoreCase)
             .ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(node => node.GroupKey, StringComparer.Ordinal))
+            .ThenBy(node => node.Id, StringComparer.Ordinal))
         {
+            var detail = string.Join(" · ", new[]
+            {
+                resource.ResourceKind,
+                resource.ResourceProvider,
+                resource.ResourceIdentity
+            }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
             TopologyNodes.Add(new SystemLandscapeTopologyNodeViewModel
             {
-                Id = group.GroupKey,
-                Name = group.Name,
-                Category = group.Kind == ArchitectureGraphNodeKind.BuildModule ? "Build boundary" : "External resource",
-                Detail = string.Join(" · ", new[] { group.ResourceKind, group.ResourceProvider, group.ResourceIdentity, group.ModulePath }
-                    .Where(value => !string.IsNullOrWhiteSpace(value))),
-                LeafComponentIds = group.LeafComponentIds
+                Id = resource.Id,
+                Name = resource.Name,
+                Category = string.IsNullOrWhiteSpace(resource.ResourceKind)
+                    ? "External resource"
+                    : resource.ResourceKind,
+                Detail = detail,
+                LeafComponentIds = [resource.Id]
             });
         }
 
-        foreach (var unresolved in rollup.UnresolvedEdges.OrderBy(edge => edge.Id, StringComparer.Ordinal))
-            ProjectionDiagnostics.Add($"Graph edge '{unresolved.Id}' has an unresolved roll-up endpoint and is not drawn.");
+        var topologyNodesById = TopologyNodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+        var codeOwnerGroupByLeafId = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var edge in rollup.Edges
-            .OrderBy(item => item.Domain)
-            .ThenBy(item => item.SourceGroupKey, StringComparer.Ordinal)
-            .ThenBy(item => item.TargetGroupKey, StringComparer.Ordinal)
-            .ThenBy(item => item.Scope, StringComparer.Ordinal))
+        foreach (var codeNode in sourceNodes.Values
+            .Where(node => node.Kind == ArchitectureGraphNodeKind.CodeComponent)
+            .OrderBy(node => node.Id, StringComparer.Ordinal))
         {
-            if (!rollupNodes.ContainsKey(edge.SourceGroupKey)
-                || !rollupNodes.ContainsKey(edge.TargetGroupKey))
+            var records = memberships.GetValueOrDefault(codeNode.Id) ?? [];
+            if (records.Length != 1)
+                continue;
+
+            var membership = records[0];
+            if (membership.ClassificationSource == ArchitectureClassificationSource.Unclassified
+                || string.IsNullOrWhiteSpace(membership.ArchitecturalComponentId)
+                || !double.IsFinite(membership.Confidence)
+                || membership.Confidence is < 0 or > 1
+                || !regions.ContainsKey(membership.ArchitecturalComponentId)
+                || !regionGroupByLeafId.TryGetValue(membership.ArchitecturalComponentId, out var ownerGroupId))
             {
-                ProjectionDiagnostics.Add($"Rolled-up topology edge '{edge.SourceGroupKey}->{edge.TargetGroupKey}' has a missing endpoint and is not drawn.");
+                continue;
+            }
+
+            codeOwnerGroupByLeafId.Add(codeNode.Id, ownerGroupId);
+        }
+
+        string? ResolveSystemEndpoint(string nodeId)
+        {
+            if (!sourceNodes.TryGetValue(nodeId, out var node))
+                return null;
+
+            return node.Kind switch
+            {
+                ArchitectureGraphNodeKind.LogicalComponent =>
+                    regionGroupByLeafId.GetValueOrDefault(nodeId),
+                ArchitectureGraphNodeKind.CodeComponent =>
+                    codeOwnerGroupByLeafId.GetValueOrDefault(nodeId),
+                ArchitectureGraphNodeKind.ExternalResource =>
+                    topologyNodesById.ContainsKey(nodeId) ? nodeId : null,
+                _ => null
+            };
+        }
+
+        var aggregates = new Dictionary<SystemRelationshipKey, SystemRelationshipAggregate>();
+        foreach (var edge in projection.Edges.OrderBy(edge => edge.Id, StringComparer.Ordinal))
+        {
+            var sourceId = ResolveSystemEndpoint(edge.SourceNodeId);
+            var targetId = ResolveSystemEndpoint(edge.TargetNodeId);
+            if (sourceId is null || targetId is null)
+            {
+                var unresolved = sourceId is null && targetId is null
+                    ? "both endpoints"
+                    : sourceId is null ? "source endpoint" : "target endpoint";
+                ProjectionDiagnostics.Add(
+                    $"Graph edge '{edge.Id}' is not promoted to the System Landscape because its {unresolved} has no unique system-level owner. The original relationship remains available in the code-level graph and Relationship Ledger.");
+                continue;
+            }
+
+            var key = new SystemRelationshipKey(sourceId, targetId, edge.Domain, edge.Scope);
+            if (!aggregates.TryGetValue(key, out var aggregate))
+            {
+                aggregate = new SystemRelationshipAggregate(key);
+                aggregates.Add(key, aggregate);
+            }
+
+            aggregate.Add(edge);
+        }
+
+        var internalRelationships = new Dictionary<string, List<SystemLandscapeRelationshipViewModel>>(StringComparer.Ordinal);
+        foreach (var aggregate in aggregates.Values
+            .OrderBy(item => item.Key.SourceNodeId, StringComparer.Ordinal)
+            .ThenBy(item => item.Key.TargetNodeId, StringComparer.Ordinal)
+            .ThenBy(item => item.Key.Domain)
+            .ThenBy(item => item.Key.Scope, StringComparer.Ordinal))
+        {
+            var source = topologyNodesById[aggregate.Key.SourceNodeId];
+            var target = topologyNodesById[aggregate.Key.TargetNodeId];
+            var projectedEdge = aggregate.BuildEdge();
+            var relationship = new SystemLandscapeRelationshipViewModel(projectedEdge, source.Name, target.Name)
+            {
+                ContributingLeafEdgeIds = aggregate.LeafEdgeIds
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToArray(),
+                IsInternalToGroup = string.Equals(source.Id, target.Id, StringComparison.Ordinal)
+            };
+
+            Relationships.Add(relationship);
+            if (relationship.IsInternalToGroup)
+            {
+                if (!internalRelationships.TryGetValue(source.Id, out var relationships))
+                {
+                    relationships = [];
+                    internalRelationships.Add(source.Id, relationships);
+                }
+
+                relationships.Add(relationship);
                 continue;
             }
 
             TopologyEdges.Add(new SystemLandscapeTopologyEdgeViewModel
             {
-                Id = $"{edge.SourceGroupKey}|{edge.TargetGroupKey}|{edge.Domain}|{edge.Scope}",
-                SourceNodeId = edge.SourceGroupKey,
-                TargetNodeId = edge.TargetGroupKey,
-                Domain = edge.Domain.ToString(),
-                Scope = edge.Scope,
-                RelationshipCount = edge.RelationshipCount,
-                LeafEdgeIds = edge.LeafEdgeIds,
-                EvidenceFiles = edge.EvidenceFiles,
-                Evidence = edge.Evidence
+                Id = projectedEdge.Id,
+                SourceNodeId = source.Id,
+                TargetNodeId = target.Id,
+                Domain = projectedEdge.Domain.ToString(),
+                Scope = projectedEdge.Scope,
+                RelationshipCount = projectedEdge.RelationshipCount,
+                LeafEdgeIds = relationship.ContributingLeafEdgeIds,
+                EvidenceFiles = projectedEdge.EvidenceFiles,
+                Evidence = projectedEdge.Evidence
             });
+        }
+
+        foreach (var pair in internalRelationships)
+        {
+            topologyNodesById[pair.Key].InternalRelationships = pair.Value
+                .OrderBy(item => item.Domain, StringComparer.Ordinal)
+                .ThenBy(item => item.Scope, StringComparer.Ordinal)
+                .ThenBy(item => item.EdgeId, StringComparer.Ordinal)
+                .ToArray();
         }
 
         foreach (var bundle in TopologyEdges.GroupBy(edge => edge.BundleKey, StringComparer.Ordinal))
@@ -688,6 +686,70 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
 
     private static int CountRegions(SystemLandscapeRegionViewModel region) =>
         1 + region.Children.Sum(CountRegions);
+
+    private readonly record struct SystemRelationshipKey(
+        string SourceNodeId,
+        string TargetNodeId,
+        ArchitectureGraphEdgeDomain Domain,
+        string Scope);
+
+    private sealed class SystemRelationshipAggregate(SystemRelationshipKey key)
+    {
+        private readonly Dictionary<(ArchitectureGraphEvidenceDomain Domain, int OccurrenceIndex), ArchitectureGraphEvidenceReference> _evidence = [];
+        private readonly HashSet<string> _evidenceFiles = new(StringComparer.Ordinal);
+        private readonly HashSet<ArchitectureRelationshipKind> _relationshipKinds = [];
+        private readonly HashSet<string> _providerRelationshipKinds = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _leafEdgeIds = new(StringComparer.Ordinal);
+
+        public SystemRelationshipKey Key { get; } = key;
+        public int RelationshipCount { get; private set; }
+        public IReadOnlyCollection<string> LeafEdgeIds => _leafEdgeIds;
+
+        public void Add(ArchitectureGraphEdge edge)
+        {
+            RelationshipCount = checked(RelationshipCount + edge.RelationshipCount);
+            _leafEdgeIds.Add(edge.Id);
+            _relationshipKinds.UnionWith(edge.RelationshipKinds);
+            if (!string.IsNullOrWhiteSpace(edge.ProviderRelationshipKind))
+                _providerRelationshipKinds.Add(edge.ProviderRelationshipKind);
+
+            foreach (var path in edge.EvidenceFiles.Where(path => !string.IsNullOrWhiteSpace(path)))
+                _evidenceFiles.Add(path);
+
+            foreach (var evidence in edge.Evidence)
+            {
+                var identity = (evidence.Domain, evidence.OccurrenceIndex);
+                if (_evidence.TryGetValue(identity, out var existing))
+                {
+                    if (existing != evidence)
+                        throw new InvalidOperationException(
+                            $"Evidence occurrence '{evidence.Domain}[{evidence.OccurrenceIndex}]' has conflicting payloads while projecting the System Landscape.");
+                }
+                else
+                {
+                    _evidence.Add(identity, evidence);
+                }
+
+                foreach (var path in evidence.FilePaths.Where(path => !string.IsNullOrWhiteSpace(path)))
+                    _evidenceFiles.Add(path);
+            }
+        }
+
+        public ArchitectureGraphEdge BuildEdge() => new()
+        {
+            Id = string.Join("|", "system", Uri.EscapeDataString(Key.SourceNodeId),
+                Uri.EscapeDataString(Key.TargetNodeId), Key.Domain, Uri.EscapeDataString(Key.Scope)),
+            SourceNodeId = Key.SourceNodeId,
+            TargetNodeId = Key.TargetNodeId,
+            Domain = Key.Domain,
+            Scope = Key.Scope,
+            RelationshipCount = RelationshipCount,
+            EvidenceFiles = _evidenceFiles.OrderBy(path => path, StringComparer.Ordinal).ToArray(),
+            ProviderRelationshipKind = string.Join(", ", _providerRelationshipKinds.OrderBy(value => value, StringComparer.Ordinal)),
+            RelationshipKinds = _relationshipKinds.OrderBy(kind => kind).ToArray(),
+            Evidence = _evidence.Values.OrderBy(item => item.Domain).ThenBy(item => item.OccurrenceIndex).ToArray()
+        };
+    }
 
     private sealed class RegionBuilder(string id, string name, string role, string description, string? parentId)
     {

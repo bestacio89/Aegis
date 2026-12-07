@@ -12,6 +12,31 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/Nodify;component/Themes/Dark.xaml" />
             </ResourceDictionary.MergedDictionaries>
+        <Style x:Key="Topology.NavigationButton" TargetType="{x:Type Button}">
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Brush.SelectionHighlight}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.FocusRing}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.TextDisabled}" />
+                    <Setter Property="Opacity" Value="0.75" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -47,12 +72,11 @@
         <Border Grid.Row="1" Style="{StaticResource Card.Structural}" Padding="10" Margin="0,0,0,10">
             <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Left"
+                        Style="{StaticResource Topology.NavigationButton}"
                         Content="Back"
                         Command="{Binding NavigateBackCommand}"
                         IsEnabled="{Binding CanNavigateBack}"
                         Margin="0,0,12,0"
-                        Padding="12,5"
-                        Foreground="{StaticResource Brush.TextPrimary}"
                         AutomationProperties.Name="Navigate to parent architecture level" />
                 <ItemsControl ItemsSource="{Binding Breadcrumbs}">
                     <ItemsControl.ItemsPanel>
@@ -62,12 +86,11 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Content="{Binding Name}"
+                            <Button Style="{StaticResource Topology.NavigationButton}"
+                                    Content="{Binding Name}"
                                     Command="{Binding DataContext.NavigateToBreadcrumbCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                     CommandParameter="{Binding}"
                                     Margin="0,0,8,0"
-                                    Padding="8,4"
-                                    Foreground="{StaticResource Brush.TextPrimary}"
                                     AutomationProperties.Name="{Binding AutomationName}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

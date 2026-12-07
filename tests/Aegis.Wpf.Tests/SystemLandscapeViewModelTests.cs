@@ -394,7 +394,8 @@ public sealed class SystemLandscapeViewModelTests
             || relationship.ContributingLeafEdgeIds.Contains("build-application"));
         Assert.Contains(viewModel.ProjectionDiagnostics, message =>
             message.Contains("unclassified-domain", StringComparison.Ordinal));
-        Assert.Contains(viewModel.ProjectionDiagnostics, message =>
+        Assert.Equal(1, viewModel.UnpromotedRelationshipCount);
+        Assert.DoesNotContain(viewModel.ProjectionDiagnostics, message =>
             message.Contains("build-application", StringComparison.Ordinal));
     }
 

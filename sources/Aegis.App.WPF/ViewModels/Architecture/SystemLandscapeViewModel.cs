@@ -44,7 +44,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
     [ObservableProperty] private int declaredIntegrationCount;
 
     public ObservableCollection<SystemLandscapeRegionViewModel> RootRegions { get; } = [];
-    public ObservableCollection<SystemLandscapeCodeContainerViewModel> UnclassifiedCodeContainers { get; } = [];
+    public ObservableCollection<SystemLandscapeCodeContainerViewModel> UnresolvedResponsibilityContainers { get; } = [];
     public ObservableCollection<SystemLandscapeElementViewModel> BuildModules { get; } = [];
     public ObservableCollection<SystemLandscapeElementViewModel> ExternalResources { get; } = [];
     public ObservableCollection<SystemLandscapeRelationshipViewModel> Relationships { get; } = [];
@@ -165,7 +165,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
             var membership = matches.Length == 1 ? matches[0] : null;
             if (matches.Length > 1)
             {
-                UnclassifiedCodeContainers.Add(CreateCode(node, "Ambiguous", 0, "Multiple membership records exist."));
+                UnresolvedResponsibilityContainers.Add(CreateCode(node, "Ambiguous", 0, "Multiple membership records exist."));
                 ProjectionDiagnostics.Add($"Code container '{node.Id}' has multiple membership records; no logical owner is selected.");
                 continue;
             }
@@ -177,7 +177,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                 || membership.Confidence is < 0 or > 1
                 || !builders.TryGetValue(membership.ArchitecturalComponentId, out var owner))
             {
-                UnclassifiedCodeContainers.Add(CreateCode(node,
+                UnresolvedResponsibilityContainers.Add(CreateCode(node,
                     membership?.ClassificationSource.ToString() ?? "Unclassified",
                     membership is not null && double.IsFinite(membership.Confidence) ? membership.Confidence : 0,
                     membership?.Explanation ?? "No unique logical membership was discovered."));
@@ -631,7 +631,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
     private void Clear()
     {
         RootRegions.Clear();
-        UnclassifiedCodeContainers.Clear();
+        UnresolvedResponsibilityContainers.Clear();
         BuildModules.Clear();
         ExternalResources.Clear();
         Relationships.Clear();

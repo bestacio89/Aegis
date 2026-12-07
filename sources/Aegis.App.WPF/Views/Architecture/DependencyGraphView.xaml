@@ -190,7 +190,7 @@
                                Foreground="{StaticResource Brush.AccentStructural}" />
                     <TextBlock Text="{Binding ProjectName}" Style="{StaticResource Text.Title}"
                                Margin="0,4,0,0" />
-                    <TextBlock Text="{Binding ClassificationCoverageSummary}"
+                    <TextBlock Text="{Binding ResponsibilityResolutionSummary}"
                                Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
                                Margin="0,4,12,0" TextWrapping="Wrap" />
                 </StackPanel>

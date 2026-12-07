@@ -71,8 +71,8 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         _ => "BUILD MODULES"
     };
 
-    public string ClassificationCoverageSummary { get; private set; } =
-        "Classification coverage is not available until an assessment is loaded.";
+    public string ResponsibilityResolutionSummary { get; private set; } =
+        "Responsibility resolution is not available until an assessment is loaded.";
 
     public string ProjectionDescription => GraphProjection switch
     {
@@ -222,13 +222,27 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             var codeNodes = rollup.Nodes.Where(node => node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.CodeComponent).ToArray();
             var moduleNodes = rollup.Nodes.Where(node => node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule).ToArray();
             var productionContainers = _context?.ProductionComponents ?? [];
-            var classifiedIds = (_context?.ArchitecturalComponentMemberships ?? [])
-                .Where(item => item.ClassificationSource != Aegis.Shared.Architecture.Enums.ArchitectureClassificationSource.Unclassified && !string.IsNullOrWhiteSpace(item.ArchitecturalComponentId))
-                .Select(item => item.CodeComponentId).ToHashSet(StringComparer.Ordinal);
-            var classified = productionContainers.Count(item => classifiedIds.Contains(item.Id));
-            var unclassified = Math.Max(0, productionContainers.Count - classified);
+            var logicalComponentIds = (_context?.ArchitecturalComponents ?? [])
+                .Where(component => !string.IsNullOrWhiteSpace(component.Id))
+                .Select(component => component.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var resolvedMemberships = (_context?.ArchitecturalComponentMemberships ?? [])
+                .Where(item => !string.IsNullOrWhiteSpace(item.CodeComponentId))
+                .GroupBy(item => item.CodeComponentId, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1)
+                .Select(group => group.Single())
+                .Where(item =>
+                    item.ClassificationSource != Aegis.Shared.Architecture.Enums.ArchitectureClassificationSource.Unclassified
+                    && !string.IsNullOrWhiteSpace(item.ArchitecturalComponentId)
+                    && double.IsFinite(item.Confidence)
+                    && item.Confidence is >= 0 and <= 1
+                    && logicalComponentIds.Contains(item.ArchitecturalComponentId))
+                .Select(item => item.CodeComponentId)
+                .ToHashSet(StringComparer.Ordinal);
+            var resolvedResponsibilities = productionContainers.Count(item => resolvedMemberships.Contains(item.Id));
+            var unresolvedResponsibilities = Math.Max(0, productionContainers.Count - resolvedResponsibilities);
             var diagnostics = _context?.ArchitectureClassificationDiagnostics.Count(item => item.AffectsCoverage) ?? 0;
-            ClassificationCoverageSummary = $"Classification coverage: {classified:N0}/{productionContainers.Count:N0} production code containers classified; {unclassified:N0} unclassified; {diagnostics:N0} coverage diagnostics.";
+            ResponsibilityResolutionSummary = $"Responsibility resolution: {resolvedResponsibilities:N0}/{productionContainers.Count:N0} production code containers have resolved architectural responsibilities; {unresolvedResponsibilities:N0} unresolved; {diagnostics:N0} coverage diagnostics.";
 
             var options = new List<string> { "Build modules" };
             if (codeNodes.Length > 0) options.Add("Code containers");
@@ -331,7 +345,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 .Where(edge => string.Equals(edge.Scope, "Test", StringComparison.OrdinalIgnoreCase))
                 .Sum(edge => edge.RelationshipCount);
             OnPropertyChanged(nameof(ProjectionDescription));
-            OnPropertyChanged(nameof(ClassificationCoverageSummary));
+            OnPropertyChanged(nameof(ResponsibilityResolutionSummary));
             OnPropertyChanged(nameof(NodeCountLabel));
             OnPropertyChanged(nameof(GraphProjectionOptions));
             LayerFilters = ["All", .. _activeRelations.SelectMany(item => new[] { item.SourceLayer, item.TargetLayer })

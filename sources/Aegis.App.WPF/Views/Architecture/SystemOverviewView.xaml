@@ -128,8 +128,8 @@
             </Border>
             <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
                 <StackPanel>
-                    <TextBlock Text="UNCLASSIFIED CONTAINERS" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding Landscape.UnclassifiedCodeContainers.Count}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                    <TextBlock Text="UNRESOLVED RESPONSIBILITIES" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.UnresolvedResponsibilityContainers.Count}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
                 </StackPanel>
             </Border>
         </UniformGrid>
@@ -178,9 +178,10 @@
                     </Border>
                     <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="UNCLASSIFIED / UNRESOLVED CONTAINERS" Style="{StaticResource Text.Eyebrow}"
+                            <TextBlock Text="KNOWN CODE BOUNDARIES — RESPONSIBILITY UNRESOLVED" Style="{StaticResource Text.Eyebrow}"
                                        Foreground="{StaticResource Brush.AccentStructural}" />
-                            <ItemsControl ItemsSource="{Binding Landscape.UnclassifiedCodeContainers}" />
+                            <TextBlock Text="Structural identity and implementation kind are known. No logical responsibility is assigned without sufficient evidence." FontSize="12" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                            <ItemsControl ItemsSource="{Binding Landscape.UnresolvedResponsibilityContainers}" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">

@@ -547,6 +547,57 @@ public sealed class DependencyGraphViewModelTests
         });
     }
 
+    [Fact]
+    public void Update_ReportsResponsibilityResolutionWithoutMisrepresentingKnownCodeBoundaries()
+    {
+        var context = new ProjectArchitectureContext
+        {
+            ArchitectureGraphProjection = new ArchitectureGraphProjection(
+                [Code("orders-project", "Orders.Api", "Project", "C#", "/repo/Orders.Api")],
+                [],
+                []),
+            ArchitectureComponents =
+            [
+                new ArchitectureComponentContext
+                {
+                    Id = "orders-project",
+                    Name = "Orders.Api",
+                    QualifiedName = "Orders.Api",
+                    Language = "C#",
+                    ComponentKind = "Project",
+                    ProductionSymbolCount = 3
+                }
+            ],
+            ArchitecturalComponents =
+            [
+                new ArchitecturalComponentContext { Id = "orders-domain", Name = "Orders domain" }
+            ],
+            ArchitecturalComponentMemberships =
+            [
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "orders-project",
+                    ArchitecturalComponentId = "orders-domain",
+                    ClassificationSource = ArchitectureClassificationSource.ExplicitMapping,
+                    Confidence = 1
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "orders-project",
+                    ClassificationSource = ArchitectureClassificationSource.Unclassified,
+                    Confidence = 0
+                }
+            ]
+        };
+
+        var viewModel = new DependencyGraphViewModel();
+        viewModel.Update(context);
+
+        Assert.Contains("Responsibility resolution:", viewModel.ResponsibilityResolutionSummary);
+        Assert.Contains("0/1", viewModel.ResponsibilityResolutionSummary);
+        Assert.Contains("1 unresolved", viewModel.ResponsibilityResolutionSummary);
+    }
+
     private static ArchitectureComponentContext Component(string id, string qualifiedName) =>
         new()
         {

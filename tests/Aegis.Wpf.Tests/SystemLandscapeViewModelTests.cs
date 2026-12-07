@@ -65,7 +65,7 @@ public sealed class SystemLandscapeViewModelTests
         viewModel.Update(context);
 
         Assert.Empty(viewModel.RootRegions.Single(region => region.Id == "domain-a").CodeContainers);
-        Assert.Equal("Ambiguous", Assert.Single(viewModel.UnclassifiedCodeContainers).ClassificationSource);
+        Assert.Equal("Ambiguous", Assert.Single(viewModel.UnresolvedResponsibilityContainers).ClassificationSource);
         Assert.Contains(viewModel.ProjectionDiagnostics, message => message.Contains("multiple membership records", StringComparison.Ordinal));
     }
 
@@ -371,6 +371,11 @@ public sealed class SystemLandscapeViewModelTests
 
         var viewModel = new SystemLandscapeViewModel();
         viewModel.Update(context);
+
+        var unresolvedBoundary = Assert.Single(viewModel.UnresolvedResponsibilityContainers);
+        Assert.Equal("unclassified", unresolvedBoundary.Id);
+        Assert.Equal("C# · Project", unresolvedBoundary.ImplementationKind);
+        Assert.Equal("Unclassified", unresolvedBoundary.ClassificationSource);
 
         Assert.Equal(
             new[] { "application", "contracts", "domain" },

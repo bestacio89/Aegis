@@ -236,7 +236,7 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
-    public void Context_resolves_module_package_bases_identically_in_graph_ledger_and_landscape()
+    public void Context_preserves_original_module_package_relationships_in_ledger_while_system_topology_remains_containment_only()
     {
         RunOnStaThread(() =>
         {
@@ -292,9 +292,18 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(
                 expectedRelationships,
                 graph.GraphEdges.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal));
+            var expectedLedgerRelationships = new[]
+            {
+                "com.acme.orders.web->com.acme.orders.persistence",
+                "com.other.sales.web->com.other.sales.persistence",
+                "orders->com.vendor.billing.api",
+                "sales->com.vendor.billing.api"
+            };
             Assert.Equal(
-                expectedRelationships,
+                expectedLedgerRelationships,
                 ledger.Dependencies.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal));
+            Assert.Equal(2, ledger.Dependencies.Count(edge => edge.IsInternal));
+            Assert.Equal(2, ledger.Dependencies.Count(edge => !edge.IsInternal));
             Assert.Empty(landscape.Relationships);
             Assert.Equal(4, landscape.UnpromotedRelationshipCount);
             Assert.Empty(landscape.TopologyEdges);
@@ -331,7 +340,9 @@ public sealed class DependencyGraphViewModelTests
             landscape.Update(context);
 
             Assert.Single(graph.GraphEdges);
-            Assert.Single(ledger.Dependencies);
+            Assert.Equal(2, ledger.Dependencies.Count);
+            Assert.Single(ledger.Dependencies.Where(edge => edge.IsInternal));
+            Assert.Single(ledger.Dependencies.Where(edge => !edge.IsInternal));
             Assert.Empty(landscape.Relationships);
             Assert.Equal(2, landscape.UnpromotedRelationshipCount);
 
@@ -339,6 +350,8 @@ public sealed class DependencyGraphViewModelTests
 
             Assert.Equal(2, graph.GraphEdges.Count);
             Assert.Equal(2, ledger.Dependencies.Count);
+            Assert.Single(ledger.Dependencies.Where(edge => edge.IsInternal));
+            Assert.Single(ledger.Dependencies.Where(edge => !edge.IsInternal));
             Assert.Empty(landscape.Relationships);
             Assert.Equal(2, landscape.UnpromotedRelationshipCount);
         });

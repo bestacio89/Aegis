@@ -64,15 +64,17 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
-    public void NavigationInventory_ContainsTwelveUniqueDestinationsAcrossSixSections()
+    public void NavigationInventory_ContainsThirteenUniqueDestinationsAcrossSixSections()
     {
         RunOnSta(() =>
         {
             var workspace = CreateWorkspace();
 
             workspace.Sections.Should().HaveCount(6);
-            workspace.Tabs.Should().HaveCount(12);
+            workspace.Tabs.Should().HaveCount(13);
             workspace.Tabs.Select(tab => tab.Name).Should().OnlyHaveUniqueItems();
+            workspace.Sections.Single(section => section.Name == "System").Tabs
+                .Select(tab => tab.Name).Should().Equal("System Overview", "System Topology");
         });
     }
 

@@ -86,7 +86,12 @@ public sealed class DependencyGraphAutomationTests
             graphNodePeer.GetHelpText().Should().Contain("Incoming relationships");
             graphNodeButton.IsTabStop.Should().BeTrue();
 
-            var viewport = controls.OfType<ScrollViewer>().Should().ContainSingle().Which;
+            var viewport = GetVisualDescendants(view)
+                .OfType<ScrollViewer>()
+                .Single(scrollViewer => string.Equals(
+                    scrollViewer.Name,
+                    "GraphViewport",
+                    StringComparison.Ordinal));
             var viewportPeer = UIElementAutomationPeer.CreatePeerForElement(viewport);
             viewportPeer.Should().NotBeNull();
             viewportPeer!.GetName().Should().Be("Dependency graph viewport");

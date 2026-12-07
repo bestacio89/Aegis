@@ -236,7 +236,7 @@ public sealed class SystemLandscapeViewModelTests
                     [
                         new ArchitectureGraphEvidenceReference
                         {
-                            Domain = ArchitectureGraphEvidenceDomain.NativeSemantic,
+                            Domain = ArchitectureGraphEvidenceDomain.SemanticRelationship,
                             OccurrenceIndex = 10,
                             EvidenceId = "application-domain-10",
                             ProviderId = "roslyn"
@@ -256,7 +256,7 @@ public sealed class SystemLandscapeViewModelTests
                     [
                         new ArchitectureGraphEvidenceReference
                         {
-                            Domain = ArchitectureGraphEvidenceDomain.NativeSemantic,
+                            Domain = ArchitectureGraphEvidenceDomain.SemanticRelationship,
                             OccurrenceIndex = 11,
                             EvidenceId = "application-domain-11",
                             ProviderId = "roslyn"
@@ -281,7 +281,7 @@ public sealed class SystemLandscapeViewModelTests
                     Domain = ArchitectureGraphEdgeDomain.DataAccess,
                     Scope = "Production",
                     RelationshipCount = 1,
-                    RelationshipKinds = [ArchitectureRelationshipKind.Reads]
+                    RelationshipKinds = [ArchitectureRelationshipKind.DataRead]
                 },
                 new ArchitectureGraphEdge
                 {
@@ -386,7 +386,7 @@ public sealed class SystemLandscapeViewModelTests
             && relationship.Target == "Domain"
             && relationship.Scope == "Test");
         Assert.Contains(viewModel.Relationships, relationship =>
-            relationship.Source == "Domain" && relationship.Target == "Orders DB");
+            relationship.Source == "Domain" && relationship.Target == "Orders database");
         Assert.Contains(viewModel.Relationships, relationship =>
             relationship.IsInternalToGroup && relationship.Source == "Application");
         Assert.DoesNotContain(viewModel.Relationships, relationship =>

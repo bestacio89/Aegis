@@ -207,11 +207,11 @@ public sealed class SystemLandscapeViewModelTests
                 Logical("application", "Application"),
                 Logical("domain", "Domain"),
                 Logical("contracts", "Contracts"),
-                Code("application-api", "HeroService.Api", "C#"),
-                Code("application-handler", "HeroService.Application", "C#"),
-                Code("domain-model", "HeroService.Domain", "C#"),
-                Code("contracts-model", "HeroService.Contracts", "C#"),
-                Code("unclassified", "HeroService.Unknown", "C#"),
+                Code("application-api", "HeroService.Api", "C#", "C#", "/repo/application-api"),
+                Code("application-handler", "HeroService.Application", "C#", "C#", "/repo/application-handler"),
+                Code("domain-model", "HeroService.Domain", "C#", "C#", "/repo/domain"),
+                Code("contracts-model", "HeroService.Contracts", "C#", "C#", "/repo/contracts"),
+                Code("unclassified", "HeroService.Unknown", "C#", "C#", "/repo/unclassified"),
                 Resource("database", "Orders database"),
                 new ArchitectureGraphNode
                 {
@@ -220,6 +220,14 @@ public sealed class SystemLandscapeViewModelTests
                     Kind = ArchitectureGraphNodeKind.BuildModule,
                     ComponentKind = "Project",
                     ModulePath = "/repo/tests"
+                },
+                new ArchitectureGraphNode
+                {
+                    Id = "domain-module",
+                    Name = "HeroService.Domain",
+                    Kind = ArchitectureGraphNodeKind.BuildModule,
+                    ComponentKind = "Project",
+                    ModulePath = "/repo/domain"
                 }
             ],
             [
@@ -276,7 +284,7 @@ public sealed class SystemLandscapeViewModelTests
                 new ArchitectureGraphEdge
                 {
                     Id = "domain-database",
-                    SourceNodeId = "domain-model",
+                    SourceNodeId = "domain-module",
                     TargetNodeId = "database",
                     Domain = ArchitectureGraphEdgeDomain.DataAccess,
                     Scope = "Production",

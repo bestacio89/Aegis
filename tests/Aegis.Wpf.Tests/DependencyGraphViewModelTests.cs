@@ -483,8 +483,8 @@ public sealed class DependencyGraphViewModelTests
         {
             var projection = new ArchitectureGraphProjection(
                 [
-                    Code("code-a", "sample.application", "Package"),
-                    Code("code-b", "sample.domain", "Package"),
+                    Code("code-a", "sample.application", "Package", "C#", "/repo/Application.csproj"),
+                    Code("code-b", "sample.domain", "Package", "C#", "/repo/Domain.csproj"),
                     Module("module-a", "Application.csproj", "/repo/Application.csproj", "Application"),
                     Module("module-b", "Domain.csproj", "/repo/Domain.csproj", "Domain")
                 ],
@@ -504,10 +504,12 @@ public sealed class DependencyGraphViewModelTests
 
             Assert.Equal("Code containers", viewModel.GraphProjection);
             Assert.Equal(2, viewModel.GraphNodes.Count);
-            Assert.Single(viewModel.GraphEdges);
+            Assert.Equal(2, viewModel.GraphEdges.Count);
             Assert.All(viewModel.GraphNodes, node =>
-                Assert.Contains(node.Name, new[] { "application", "domain" }));
-            Assert.Equal(1, viewModel.TotalDependencies);
+                Assert.Contains(node.Name, new[] { "sample.application", "sample.domain" }));
+            Assert.Contains(viewModel.GraphEdges, edge => edge.Domain == "Build");
+            Assert.Contains(viewModel.GraphEdges, edge => edge.Domain == "NativeSemantic");
+            Assert.Equal(2, viewModel.TotalDependencies);
 
             viewModel.GraphProjection = "Build modules";
 
@@ -515,6 +517,42 @@ public sealed class DependencyGraphViewModelTests
             Assert.Single(viewModel.GraphEdges);
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "Application.csproj", "Domain.csproj" }));
+            Assert.Equal(1, viewModel.TotalDependencies);
+        });
+    }
+
+    [Fact]
+    public void Code_container_projection_does_not_promote_ambiguous_module_ownership()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("application-a", "sample.application.api", "Package", "Java", "/repo/application"),
+                    Code("application-b", "sample.application.domain", "Package", "Java", "/repo/application"),
+                    Code("domain", "sample.domain", "Package", "Java", "/repo/domain"),
+                    Module("application-module", "application", "/repo/application", "Application"),
+                    Module("domain-module", "domain", "/repo/domain", "Domain")
+                ],
+                [
+                    Edge("application-domain-build", "application-module", "domain-module",
+                        ArchitectureGraphEdgeDomain.Build,
+                        ArchitectureRelationshipKind.BuildProjectReference)
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.Equal("Code containers", viewModel.GraphProjection);
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.Empty(viewModel.GraphEdges);
+            Assert.Equal(0, viewModel.TotalDependencies);
+
+            viewModel.GraphProjection = "Build modules";
+
+            Assert.Equal(2, viewModel.GraphNodes.Count);
+            Assert.Single(viewModel.GraphEdges);
             Assert.Equal(1, viewModel.TotalDependencies);
         });
     }

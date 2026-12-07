@@ -28,10 +28,10 @@ public sealed class ArchitectureRelationshipVisualizationTests
     {
         RunOnStaThread(() =>
         {
-            var projection = CreateProjection();
+            var context = CreateContext();
             var viewModel = new DependencyGraphViewModel();
 
-            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+            viewModel.Update(context);
 
             viewModel.GraphEdges.Should().HaveCount(2);
             viewModel.GraphEdges.Should().OnlyContain(edge => edge.BundleMemberCount == 2);
@@ -62,7 +62,7 @@ public sealed class ArchitectureRelationshipVisualizationTests
     {
         var viewModel = new SystemLandscapeViewModel();
 
-        viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = CreateProjection() });
+        viewModel.Update(CreateContext());
 
         viewModel.TopologyEdges.Should().HaveCount(2);
         viewModel.TopologyEdges.Should().OnlyContain(edge => edge.BundleMemberCount == 2);
@@ -83,6 +83,34 @@ public sealed class ArchitectureRelationshipVisualizationTests
         test.StrokeDashArray.ToArray().Should().Equal(5d, 2d);
         test.StrokeThickness.Should().BeGreaterThan(production.StrokeThickness);
     }
+
+    private static ProjectArchitectureContext CreateContext() =>
+        new()
+        {
+            ArchitectureGraphProjection = CreateProjection(),
+            ArchitecturalComponents =
+            [
+                new ArchitecturalComponentContext { Id = "logical:orders", Name = "Orders", Role = "Service" },
+                new ArchitecturalComponentContext { Id = "logical:shared", Name = "Shared", Role = "Library" }
+            ],
+            ArchitecturalComponentMemberships =
+            [
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "code:orders",
+                    ArchitecturalComponentId = "logical:orders",
+                    ClassificationSource = ArchitectureClassificationSource.ExplicitMapping,
+                    Confidence = 1
+                },
+                new ArchitecturalComponentMembership
+                {
+                    CodeComponentId = "code:shared",
+                    ArchitecturalComponentId = "logical:shared",
+                    ClassificationSource = ArchitectureClassificationSource.ExplicitMapping,
+                    Confidence = 1
+                }
+            ]
+        };
 
     private static ArchitectureGraphProjection CreateProjection()
     {
@@ -113,6 +141,38 @@ public sealed class ArchitectureRelationshipVisualizationTests
 
         return new ArchitectureGraphProjection(
             [
+                new ArchitectureGraphNode
+                {
+                    Id = "logical:orders",
+                    Name = "Orders",
+                    Kind = ArchitectureGraphNodeKind.LogicalComponent,
+                    ComponentKind = "Service"
+                },
+                new ArchitectureGraphNode
+                {
+                    Id = "logical:shared",
+                    Name = "Shared",
+                    Kind = ArchitectureGraphNodeKind.LogicalComponent,
+                    ComponentKind = "Library"
+                },
+                new ArchitectureGraphNode
+                {
+                    Id = "code:orders",
+                    Name = "Orders",
+                    Kind = ArchitectureGraphNodeKind.CodeComponent,
+                    ComponentKind = "Project",
+                    Language = "C#",
+                    ModulePath = "/repo/orders"
+                },
+                new ArchitectureGraphNode
+                {
+                    Id = "code:shared",
+                    Name = "Shared",
+                    Kind = ArchitectureGraphNodeKind.CodeComponent,
+                    ComponentKind = "Project",
+                    Language = "C#",
+                    ModulePath = "/repo/shared"
+                },
                 new ArchitectureGraphNode
                 {
                     Id = "module:orders",

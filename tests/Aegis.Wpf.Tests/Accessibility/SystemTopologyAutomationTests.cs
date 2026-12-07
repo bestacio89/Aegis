@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,7 +14,7 @@ namespace Aegis.Wpf.Tests.Accessibility;
 public sealed class SystemTopologyAutomationTests
 {
     [Fact]
-    public void InteractiveSystemTopologyControls_ExposeNonEmptyAutomationNames()
+    public void NodifyTopologyNodes_ExposeAccessibleControlsAndCannotBeDragged()
     {
         RunOnSta(() =>
         {
@@ -24,14 +25,25 @@ public sealed class SystemTopologyAutomationTests
 
             application.Resources.MergedDictionaries.Add(LoadTheme());
 
+            var codeContainer = new SystemLandscapeCodeContainerViewModel(
+                "w0-test-container",
+                "Payments.Api",
+                "C#",
+                "Project",
+                "ExplicitMapping",
+                0.95,
+                "Explicitly mapped test container.");
+            var region = new SystemLandscapeRegionViewModel(
+                "w0-test-region",
+                "Payments",
+                "Business",
+                "Representative logical region used to exercise the Nodify node template.",
+                [],
+                [codeContainer],
+                false);
+
             var landscape = new SystemLandscapeViewModel();
-            landscape.TopologyNodes.Add(new SystemLandscapeTopologyNodeViewModel
-            {
-                Id = "w0-test-node",
-                Name = "Payments",
-                Category = "Logical region",
-                Detail = "Representative topology node used to exercise the node template."
-            });
+            landscape.RootRegions.Add(region);
 
             var viewModel = new SystemTopologyViewModel(landscape);
             var view = new SystemTopologyView
@@ -43,23 +55,29 @@ public sealed class SystemTopologyAutomationTests
             view.Arrange(new Rect(0, 0, 1280, 900));
             view.UpdateLayout();
 
-            var interactiveControls = GetVisualDescendants(view)
-                .OfType<Control>()
-                .Where(control => control is Button or ComboBox or ListBox)
+            var buttons = GetVisualDescendants(view)
+                .OfType<Button>()
                 .ToArray();
 
-            interactiveControls.Should().NotBeEmpty(
-                "the topology view must realize its accessible component-selection control");
-
-            foreach (var control in interactiveControls)
+            buttons.Should().NotBeEmpty();
+            foreach (var button in buttons)
             {
-                var peer = UIElementAutomationPeer.CreatePeerForElement(control);
-                peer.Should().NotBeNull(
-                    $"the {control.GetType().Name} control must expose a WPF automation peer");
-
-                peer!.GetName().Should().NotBeNullOrWhiteSpace(
-                    $"the authored {control.GetType().Name} control must expose an accessible name");
+                AutomationProperties.GetName(button).Should().NotBeNullOrWhiteSpace();
+                var peer = UIElementAutomationPeer.CreatePeerForElement(button);
+                peer.Should().NotBeNull();
+                peer!.GetName().Should().NotBeNullOrWhiteSpace();
             }
+
+            buttons.Should().Contain(button =>
+                AutomationProperties.GetName(button) == "Business: Payments");
+
+            var itemContainers = GetVisualDescendants(view)
+                .OfType<Nodify.ItemContainer>()
+                .ToArray();
+
+            itemContainers.Should().ContainSingle();
+            itemContainers.Should().OnlyContain(container =>
+                !container.IsDraggable && !container.IsSelectable);
         });
     }
 
@@ -82,9 +100,7 @@ public sealed class SystemTopologyAutomationTests
 
             var childCount = VisualTreeHelper.GetChildrenCount(current);
             for (var index = childCount - 1; index >= 0; index--)
-            {
                 pending.Push(VisualTreeHelper.GetChild(current, index));
-            }
         }
     }
 

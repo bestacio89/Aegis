@@ -14,62 +14,103 @@ public sealed class SystemTopologyViewModelTests
         var viewModel = new SystemTopologyViewModel(landscape);
 
         viewModel.Landscape.Should().BeSameAs(landscape);
+        viewModel.Breadcrumbs.Should().ContainSingle()
+            .Which.Id.Should().Be("aegis:assessment-root");
     }
 
     [Fact]
-    public void SelectNode_ChangesOnlyTopologySelectionState()
+    public void NavigateInto_ChangesVisibleLevelWithoutChangingCanonicalIdentity()
     {
+        var codeContainer = new SystemLandscapeCodeContainerViewModel(
+            "code:orders",
+            "Orders.Application",
+            "C#",
+            "Project",
+            "ExplicitMapping",
+            0.96,
+            "Explicitly mapped.");
+
+        var region = new SystemLandscapeRegionViewModel(
+            "region:orders",
+            "Orders",
+            "Business",
+            "Order management",
+            [],
+            [codeContainer],
+            false);
+
         var landscape = new SystemLandscapeViewModel();
-        var first = new SystemLandscapeTopologyNodeViewModel
-        {
-            Id = "system",
-            Name = "System",
-            Category = "Logical component",
-            IsRegion = true
-        };
-        var second = new SystemLandscapeTopologyNodeViewModel
-        {
-            Id = "database",
-            Name = "Orders database",
-            Category = "External resource"
-        };
-        landscape.TopologyNodes.Add(first);
-        landscape.TopologyNodes.Add(second);
+        landscape.RootRegions.Add(region);
 
         var viewModel = new SystemTopologyViewModel(landscape);
+        var regionNode = viewModel.VisibleNodes.Single();
 
-        viewModel.SelectNodeCommand.Execute(first);
+        viewModel.NavigateIntoCommand.Execute(regionNode);
 
-        viewModel.SelectedNode.Should().BeSameAs(first);
-        first.IsSelected.Should().BeTrue();
-        first.IsRelated.Should().BeFalse();
-        first.IsDimmed.Should().BeFalse();
-        second.IsSelected.Should().BeFalse();
-        second.IsRelated.Should().BeFalse();
-        second.IsDimmed.Should().BeFalse();
-
-        viewModel.SelectNodeCommand.Execute(first);
-
-        viewModel.SelectedNode.Should().BeNull();
-        first.IsSelected.Should().BeFalse();
+        viewModel.CurrentNode.Id.Should().Be("region:orders");
+        viewModel.Breadcrumbs.Should().HaveCount(2);
+        viewModel.VisibleNodes.Should().ContainSingle()
+            .Which.Id.Should().Be("code:orders");
     }
 
     [Fact]
-    public void SelectionDoesNotCreateOrRequireRelationshipEdges()
+    public void BreadcrumbNavigation_ReturnsToRequestedAncestor()
     {
+        var child = new SystemLandscapeRegionViewModel(
+            "region:child",
+            "Child",
+            "Business",
+            string.Empty,
+            [],
+            [],
+            false);
+        var root = new SystemLandscapeRegionViewModel(
+            "region:root",
+            "Root",
+            "Business",
+            string.Empty,
+            [child],
+            [],
+            false);
+
         var landscape = new SystemLandscapeViewModel();
-        landscape.TopologyNodes.Add(new SystemLandscapeTopologyNodeViewModel
-        {
-            Id = "component",
-            Name = "Component",
-            Category = "Logical component",
-            IsRegion = true
-        });
+        landscape.RootRegions.Add(root);
 
         var viewModel = new SystemTopologyViewModel(landscape);
-        viewModel.SelectNodeCommand.Execute(landscape.TopologyNodes.Single());
+        var rootNode = viewModel.VisibleNodes.Single();
+        viewModel.NavigateIntoCommand.Execute(rootNode);
+        var childNode = viewModel.VisibleNodes.Single();
+        viewModel.NavigateIntoCommand.Execute(childNode);
 
+        viewModel.NavigateToBreadcrumbCommand.Execute(rootNode);
+
+        viewModel.CurrentNode.Id.Should().Be("region:root");
+        viewModel.Breadcrumbs.Should().HaveCount(2);
+        viewModel.VisibleNodes.Should().ContainSingle()
+            .Which.Id.Should().Be("region:child");
+    }
+
+    [Fact]
+    public void Selection_DoesNotCreateDependencyRelationships()
+    {
+        var landscape = new SystemLandscapeViewModel();
+        var region = new SystemLandscapeRegionViewModel(
+            "region:system",
+            "System",
+            "Business",
+            string.Empty,
+            [],
+            [],
+            false);
+        landscape.RootRegions.Add(region);
+
+        var viewModel = new SystemTopologyViewModel(landscape);
+        var node = viewModel.VisibleNodes.Single();
+
+        viewModel.SelectNodeCommand.Execute(node);
+
+        viewModel.SelectedNode.Should().BeSameAs(node);
         landscape.TopologyEdges.Should().BeEmpty();
-        viewModel.SelectedNode.Should().NotBeNull();
+        landscape.Relationships.Should().BeEmpty();
     }
 }

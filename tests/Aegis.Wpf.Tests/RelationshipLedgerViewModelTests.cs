@@ -89,6 +89,73 @@ public sealed class RelationshipLedgerViewModelTests
     }
 
     [Fact]
+    public void Update_PreservesOriginalEdgesCollapsedIntoOnePackageGroup()
+    {
+        RunOnStaThread(() =>
+        {
+            var evidence = new ArchitectureGraphEvidenceReference
+            {
+                Domain = ArchitectureGraphEvidenceDomain.SemanticRelationship,
+                OccurrenceIndex = 12,
+                EvidenceId = "csharp-module-edge-12",
+                ProviderId = "roslyn"
+            };
+            var context = new ProjectArchitectureContext
+            {
+                ProjectName = "Collapsed package relationships",
+                ArchitectureGraphProjection = new ArchitectureGraphProjection(
+                    [
+                        new ArchitectureGraphNode
+                        {
+                            Id = "code:service",
+                            Name = "sample.application.services",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent,
+                            Language = "Java",
+                            ComponentKind = "Package",
+                            ModulePath = "/repo"
+                        },
+                        new ArchitectureGraphNode
+                        {
+                            Id = "code:handler",
+                            Name = "sample.application.handlers",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent,
+                            Language = "Java",
+                            ComponentKind = "Package",
+                            ModulePath = "/repo"
+                        }
+                    ],
+                    [
+                        new ArchitectureGraphEdge
+                        {
+                            Id = "original-internal-edge",
+                            SourceNodeId = "code:service",
+                            TargetNodeId = "code:handler",
+                            Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                            Scope = "Production",
+                            RelationshipCount = 3,
+                            ProviderRelationshipKind = "Calls",
+                            RelationshipKinds = [ArchitectureRelationshipKind.Calls],
+                            Evidence = [evidence]
+                        }
+                    ],
+                    [])
+            };
+
+            var viewModel = new RelationshipLedgerViewModel();
+            viewModel.Update(context);
+
+            var relationship = Assert.Single(viewModel.Dependencies);
+            Assert.Equal("original-internal-edge", relationship.GraphEdgeId);
+            Assert.Equal("sample.application.services", relationship.Source);
+            Assert.Equal("sample.application.handlers", relationship.Target);
+            Assert.True(relationship.IsInternal);
+            Assert.Equal(3, relationship.RelationshipCount);
+            Assert.Equal(1, relationship.EvidenceOccurrenceCount);
+            Assert.Contains("SemanticRelationship[12]:csharp-module-edge-12", relationship.EvidenceReferences);
+        });
+    }
+
+    [Fact]
     public void Update_PresentsProviderKindWhenNormalizedRelationshipKindIsUnknown()
     {
         RunOnStaThread(() =>

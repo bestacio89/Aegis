@@ -204,8 +204,12 @@ public sealed class ArchitectureExplorerProjectionBuilder
         return new ArchitectureExplorerNodeViewModel(
             container.Id,
             container.Name,
-            "Code container",
-            detail,
+            nodeKind == ArchitectureExplorerNodeKind.UnresolvedCodeContainer
+                ? "Unresolved code container"
+                : "Code container",
+            nodeKind == ArchitectureExplorerNodeKind.UnresolvedCodeContainer
+                ? $"Responsibility unresolved. {detail}"
+                : detail,
             Array.Empty<ArchitectureExplorerNodeViewModel>(),
             Array.AsReadOnly(new[] { container.Id }))
         {

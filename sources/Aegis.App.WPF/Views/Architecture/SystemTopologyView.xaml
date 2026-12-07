@@ -187,18 +187,23 @@
                                                 AutomationProperties.HelpText="{Binding AutomationHelpText}">
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Category}"
-                                                           FontSize="11"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
                                                            Foreground="{StaticResource Brush.AccentStructural}" />
                                                 <TextBlock Text="{Binding Name}"
                                                            FontSize="14"
                                                            FontWeight="SemiBold"
                                                            TextWrapping="Wrap"
                                                            Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding ChildCountLabel}"
+                                                           FontSize="12"
+                                                           Foreground="{StaticResource Brush.TextMuted}"
+                                                           Margin="0,5,0,0" />
                                             </StackPanel>
                                         </Button>
                                         <TextBlock Grid.Row="1"
                                                    Text="{Binding Detail}"
-                                                   FontSize="11"
+                                                   FontSize="12"
                                                    Foreground="{StaticResource Brush.TextMuted}"
                                                    TextWrapping="Wrap"
                                                    TextTrimming="CharacterEllipsis"

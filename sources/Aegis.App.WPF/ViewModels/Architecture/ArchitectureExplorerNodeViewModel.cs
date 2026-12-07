@@ -22,6 +22,8 @@ public sealed record ArchitectureExplorerNodeViewModel(
 
     public bool HasChildren => Children.Count > 0;
 
+    public string ChildCountLabel => HasChildren ? $"{Children.Count} ELEMENTS" : string.Empty;
+
     public Visibility NavigationVisibility =>
         HasChildren ? Visibility.Visible : Visibility.Collapsed;
 

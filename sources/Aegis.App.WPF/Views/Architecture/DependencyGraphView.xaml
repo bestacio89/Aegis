@@ -142,13 +142,13 @@
                                            ToolTip="{Binding Name}" />
                                 <TextBlock Grid.Row="1" Text="{Binding Layer}"
                                            Foreground="{StaticResource Brush.TextMuted}"
-                                           FontSize="10" Margin="0,4,0,0"
+                                           FontSize="12" Margin="0,4,0,0"
                                            TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding Layer}" />
                                 <TextBlock Grid.Row="1"
                                            Text="{Binding RelationshipCount, StringFormat={}{0} relationships}"
                                            Foreground="{StaticResource Brush.AccentStructural}"
-                                           FontSize="9" HorizontalAlignment="Right"
+                                           FontSize="12" HorizontalAlignment="Right"
                                            VerticalAlignment="Bottom" />
                             </Grid>
                         </Border>
@@ -198,7 +198,7 @@
                         Margin="0,6,12,0" TextWrapping="Wrap" MaxWidth="900" />
                     <TextBlock
                         Text="{Binding ClassificationCoverageSummary}"
-                        Foreground="{StaticResource Brush.TextMuted}" FontSize="10"
+                        Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
                         Margin="0,5,12,0" TextWrapping="Wrap" MaxWidth="900" />
                 </StackPanel>
                 <Border Grid.Column="1" Background="{StaticResource Brush.PanelElevated}"
@@ -209,10 +209,10 @@
                         <TextBlock Text="{Binding FilteredDependencies, StringFormat={}{0:N0}}"
                                    Style="{StaticResource Text.KpiValue}" FontSize="22" />
                         <TextBlock Text="{Binding TotalDependencies, StringFormat='of {0:N0} relationships'}"
-                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="11" />
+                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="12" />
                         <TextBlock Text="{Binding TestRelationshipCount, StringFormat='{}{0:N0} test-scope records included'}"
-                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="10" />
-                        <TextBlock Text="{Binding BasePackageLabel}" Foreground="{StaticResource Brush.TextMuted}" FontSize="10" Margin="0,6,0,0" />
+                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="12" />
+                        <TextBlock Text="{Binding BasePackageLabel}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,6,0,0" />
                         <TextBlock Text="PACKAGE DEPTH" Style="{StaticResource Text.Eyebrow}" Margin="0,8,0,3" />
                         <ComboBox Style="{StaticResource GraphFilterComboBox}"
                                   ItemsSource="{Binding DepthOptions}"
@@ -302,7 +302,7 @@
                         <TextBlock Grid.Row="0" Grid.Column="0"
                                    Text="ARROWS REPRESENT DETECTOR-REPORTED SOURCE → TARGET DEPENDENCIES"
                                    Foreground="{StaticResource Brush.TextMuted}"
-                                   FontSize="9" FontWeight="SemiBold"
+                                   FontSize="12" FontWeight="SemiBold"
                                    VerticalAlignment="Center" TextWrapping="Wrap" />
                         <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Content="−" Style="{StaticResource GraphToolbarButton}"
@@ -311,7 +311,7 @@
                                     AutomationProperties.Name="Zoom out dependency graph" />
                             <TextBlock Text="{Binding GraphZoomLabel}"
                                        Foreground="{StaticResource Brush.TextPrimary}"
-                                       FontSize="11" MinWidth="48" TextAlignment="Center"
+                                       FontSize="12" MinWidth="48" TextAlignment="Center"
                                        VerticalAlignment="Center" />
                             <Button Content="+" Style="{StaticResource GraphToolbarButton}"
                                     Command="{Binding ZoomInCommand}"
@@ -333,7 +333,7 @@
                         </StackPanel>
                         <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
                                    Text="RELATIONSHIP LEGEND  Solid: native semantic · dashed: data access · dotted: build · dash-dot: configuration · thicker: test scope"
-                                   FontSize="10" Foreground="{StaticResource Brush.TextMuted}"
+                                   FontSize="12" Foreground="{StaticResource Brush.TextMuted}"
                                    Margin="0,6,0,0" TextWrapping="Wrap" />
                     </Grid>
                     <ScrollViewer x:Name="GraphViewport" Grid.Row="1"
@@ -368,7 +368,7 @@
                                             <StackPanel Margin="0,18,0,0">
                                                 <TextBlock Text="{Binding Name}"
                                                            Foreground="{StaticResource Brush.AccentStructural}"
-                                                           FontSize="11" FontWeight="SemiBold"
+                                                           FontSize="12" FontWeight="SemiBold"
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding Name}" />
                                                 <Border Height="1" Background="{StaticResource Brush.Line}"
@@ -501,17 +501,17 @@
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="16,4,16,16">
                             <TextBlock Text="INCOMING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="10" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                       FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
                             <TextBlock Text="{Binding SelectedGraphNode.IncomingCount, TargetNullValue='—'}"
                                        Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
                             <TextBlock Text="OUTGOING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="10" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                       FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
                             <TextBlock Text="{Binding SelectedGraphNode.OutgoingCount, TargetNullValue='—'}"
                                        Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
                             <TextBlock Text="GRAPH SEMANTICS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="10" FontWeight="SemiBold" Margin="0,18,0,4" />
+                                       FontSize="12" FontWeight="SemiBold" Margin="0,18,0,4" />
                             <TextBlock Text="Edges preserve the source-to-target direction reported by the detector. Repeated source-target pairs are represented as one visual edge; the relationship ledger retains the individual records."
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="11"
+                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </ScrollViewer>

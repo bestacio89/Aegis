@@ -371,6 +371,51 @@ public sealed class ArchitecturalComponentClassificationTests
         Assert.Empty(context.ArchitectureClassificationDiagnostics);
     }
 
+    [Theory]
+    [InlineData("C#")]
+    [InlineData("Java")]
+    [InlineData("Kotlin")]
+    [InlineData("TypeScript")]
+    [InlineData("Python")]
+    public void Multiple_declared_test_modules_share_one_logical_tests_group(string language)
+    {
+        var first = CodeComponent("unit-tests", "sample.unit.tests", language);
+        first.BuildModulePath = "/workspace/tests/unit";
+        var second = CodeComponent("integration-tests", "sample.integration.tests", language);
+        second.BuildModulePath = "/workspace/tests/integration";
+        var context = CreateContext(first, second);
+        context.Modules.AddRange(
+        [
+            new ProjectModuleContext
+            {
+                Name = "UnitTests",
+                Path = "/workspace/tests/unit",
+                ProjectKind = "Test",
+                IsTestProject = true,
+                Roles = [ProjectModuleRole.Test]
+            },
+            new ProjectModuleContext
+            {
+                Name = "IntegrationTests",
+                Path = "/workspace/tests/integration",
+                ProjectKind = "Test",
+                IsTestProject = true,
+                Roles = [ProjectModuleRole.Test]
+            }
+        ]);
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        Assert.Equal(2, context.ArchitecturalComponentMemberships.Count);
+        Assert.All(context.ArchitecturalComponentMemberships,
+            membership => Assert.Equal("Tests", GetRole(context, membership.CodeComponentId)));
+        Assert.Single(context.ArchitecturalComponents);
+        Assert.Equal("Tests", context.ArchitecturalComponents[0].Name);
+        Assert.Equal(
+            context.ArchitecturalComponentMemberships[0].ArchitecturalComponentId,
+            context.ArchitecturalComponentMemberships[1].ArchitecturalComponentId);
+    }
+
     [Fact]
     public void Declared_test_support_module_is_not_collapsed_into_shared_or_production_library()
     {

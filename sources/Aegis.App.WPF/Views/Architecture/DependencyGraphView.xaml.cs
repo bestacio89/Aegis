@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using Aegis.Wpf.ViewModels.Architecture;
 
@@ -10,9 +11,21 @@ public partial class DependencyGraphView : UserControl
         InitializeComponent();
     }
 
-    private void GraphViewport_OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    private void GraphViewport_OnLoaded(object sender, RoutedEventArgs e) =>
+        UpdateViewportMeasurement(sender);
+
+    private void GraphViewport_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
+        UpdateViewportMeasurement(sender);
+
+    private void GraphViewport_OnScrollChanged(object sender, ScrollChangedEventArgs e) =>
+        UpdateViewportMeasurement(sender);
+
+    private void UpdateViewportMeasurement(object sender)
     {
-        if (DataContext is DependencyGraphViewModel viewModel)
-            viewModel.UpdateViewportSize(e.ViewportWidth, e.ViewportHeight);
+        if (sender is ScrollViewer viewport
+            && DataContext is DependencyGraphViewModel viewModel)
+        {
+            viewModel.UpdateViewportSize(viewport.ViewportWidth, viewport.ViewportHeight);
+        }
     }
 }

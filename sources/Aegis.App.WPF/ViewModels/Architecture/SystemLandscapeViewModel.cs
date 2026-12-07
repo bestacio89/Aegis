@@ -745,8 +745,12 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                 var identity = (evidence.Domain, evidence.OccurrenceIndex);
                 if (_evidence.TryGetValue(identity, out var existing))
                 {
-                    if (existing != evidence)
+                    if (!string.Equals(existing.EvidenceId, evidence.EvidenceId, StringComparison.Ordinal)
+                        || !string.Equals(existing.ProviderId, evidence.ProviderId, StringComparison.Ordinal)
+                        || !existing.FilePaths.SequenceEqual(evidence.FilePaths, StringComparer.Ordinal))
+                    {
                         HasConflictingEvidenceOccurrences = true;
+                    }
                 }
                 else
                 {

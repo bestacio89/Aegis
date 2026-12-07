@@ -174,109 +174,126 @@
     </UserControl.Resources>
 
     <Grid Margin="10">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="300" />
-            <ColumnDefinition Width="*" MinWidth="0" />
-        </Grid.ColumnDefinitions>
-        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="0,0,10,0">
-        <Border  Style="{StaticResource Card.Structural}" Margin="0,0,0,10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel>
+                <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="DEPENDENCY GRAPH" Style="{StaticResource Text.Eyebrow}"
                                Foreground="{StaticResource Brush.AccentStructural}" />
                     <TextBlock Text="{Binding ProjectName}" Style="{StaticResource Text.Title}"
-                               Margin="0,5,0,0" TextWrapping="Wrap" />
-                    <TextBlock
-                        Text="{Binding ProjectionDescription}"
-                        Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
-                        Margin="0,6,12,0" TextWrapping="Wrap" MaxWidth="900" />
-                    <TextBlock
-                        Text="{Binding ClassificationCoverageSummary}"
-                        Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
-                        Margin="0,5,12,0" TextWrapping="Wrap" MaxWidth="900" />
+                               Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ClassificationCoverageSummary}"
+                               Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
+                               Margin="0,4,12,0" TextWrapping="Wrap" />
                 </StackPanel>
-                <Border Grid.Column="1" Background="{StaticResource Brush.PanelElevated}"
-                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                        CornerRadius="4" Padding="12,8" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock Text="VISIBLE / TOTAL" Style="{StaticResource Text.Eyebrow}" />
-                        <TextBlock Text="{Binding FilteredDependencies, StringFormat={}{0:N0}}"
-                                   Style="{StaticResource Text.KpiValue}" FontSize="22" />
-                        <TextBlock Text="{Binding TotalDependencies, StringFormat='of {0:N0} relationships'}"
-                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="12" />
-                        <TextBlock Text="{Binding TestRelationshipCount, StringFormat='{}{0:N0} test-scope records included'}"
-                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="12" />
-                        <TextBlock Text="{Binding BasePackageLabel}" Foreground="{StaticResource Brush.TextMuted}" FontSize="12" Margin="0,6,0,0" />
-                        <TextBlock Text="PACKAGE DEPTH" Style="{StaticResource Text.Eyebrow}" Margin="0,8,0,3" />
-                        <ComboBox Style="{StaticResource GraphFilterComboBox}"
-                                  ItemsSource="{Binding DepthOptions}"
-                                  SelectedItem="{Binding RollupDepth, Mode=TwoWay}"
-                                  MinWidth="88" />
-                    </StackPanel>
-                </Border>
+                <UniformGrid Grid.Column="1" Columns="3" MinWidth="390">
+                    <Border Style="{StaticResource Card.Kpi}" MinHeight="64">
+                        <StackPanel>
+                            <TextBlock Text="{Binding NodeCountLabel}" Style="{StaticResource Text.Eyebrow}" />
+                            <TextBlock Text="{Binding ComponentCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Kpi}" MinHeight="64">
+                        <StackPanel>
+                            <TextBlock Text="{Binding GroupingLabel}" Style="{StaticResource Text.Eyebrow}" />
+                            <TextBlock Text="{Binding LayerCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Kpi}" MinHeight="64">
+                        <StackPanel>
+                            <TextBlock Text="DIRECTED RELATIONSHIPS" Style="{StaticResource Text.Eyebrow}" />
+                            <TextBlock Text="{Binding TotalDependencies}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
             </Grid>
         </Border>
 
-        <UniformGrid  Columns="3" Margin="-6,0,-6,4">
-            <Border Style="{StaticResource Card.Kpi}" Width="Auto" Height="Auto" MinHeight="76">
-                <StackPanel>
-                    <TextBlock Text="{Binding NodeCountLabel}" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding ComponentCount}" Style="{StaticResource Text.KpiValue}" FontSize="24" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card.Kpi}" Width="Auto" Height="Auto" MinHeight="76">
-                <StackPanel>
-                    <TextBlock Text="{Binding GroupingLabel}" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding LayerCount}" Style="{StaticResource Text.KpiValue}" FontSize="24" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card.Kpi}" Width="Auto" Height="Auto" MinHeight="76">
-                <StackPanel>
-                    <TextBlock Text="DIRECTED RELATIONSHIPS" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding TotalDependencies}" Style="{StaticResource Text.KpiValue}" FontSize="24" />
-                </StackPanel>
-            </Border>
-        </UniformGrid>
-
-        <Grid  Margin="0,4,0,10">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="190" />
-                <ColumnDefinition Width="190" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="*" MinWidth="0" />
             </Grid.ColumnDefinitions>
-            <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="Search components, layers, dependency types, or evidence files"
-                     MinHeight="38" Padding="12,8" Margin="0,0,10,0"
-                     Background="{StaticResource Brush.PanelElevated}"
-                     Foreground="{StaticResource Brush.TextPrimary}"
-                     BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                     VerticalContentAlignment="Center" />
-            <ComboBox Grid.Column="1" Style="{StaticResource GraphFilterComboBox}"
-                      ItemsSource="{Binding GraphProjectionOptions}"
-                      SelectedItem="{Binding GraphProjection, Mode=TwoWay}"
-                      Margin="0,0,10,0"
-                      ToolTip="Choose between build modules, language-level code containers, and logical architectural components" />
-            <ComboBox Grid.Column="2" Style="{StaticResource GraphFilterComboBox}"
-                      ItemsSource="{Binding LayerFilters}"
-                      SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
-                      Margin="0,0,10,0" />
-            <Button Grid.Column="3" Content="Clear filters"
-                    Command="{Binding ClearFiltersCommand}"
-                    Padding="14,8" MinHeight="38"
-                    Background="{StaticResource Brush.PanelElevated}"
-                    Foreground="{StaticResource Brush.TextPrimary}"
-                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" />
-        </Grid>
 
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,10,0">
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="GRAPH PROJECTION" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <ComboBox Style="{StaticResource GraphFilterComboBox}"
+                                      ItemsSource="{Binding GraphProjectionOptions}"
+                                      SelectedItem="{Binding GraphProjection, Mode=TwoWay}"
+                                      Margin="0,8,0,0"
+                                      ToolTip="Choose build modules, code containers, or logical architectural components" />
+                            <TextBlock Text="{Binding ProjectionDescription}" FontSize="12"
+                                       Foreground="{StaticResource Brush.TextMuted}"
+                                       TextWrapping="Wrap" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Border>
 
-            </StackPanel>
-        </ScrollViewer>
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="FILTERS" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <TextBlock Text="Search" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,4" />
+                            <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search components, layers, dependency types, or evidence files"
+                                     MinHeight="38" Padding="10,7"
+                                     Background="{StaticResource Brush.PanelElevated}"
+                                     Foreground="{StaticResource Brush.TextPrimary}"
+                                     BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                                     VerticalContentAlignment="Center" />
+                            <TextBlock Text="Layer" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,4" />
+                            <ComboBox Style="{StaticResource GraphFilterComboBox}"
+                                      ItemsSource="{Binding LayerFilters}"
+                                      SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" />
+                            <Button Content="Clear filters" Command="{Binding ClearFiltersCommand}"
+                                    Padding="12,7" MinHeight="36" Margin="0,12,0,0"
+                                    Background="{StaticResource Brush.PanelElevated}"
+                                    Foreground="{StaticResource Brush.TextPrimary}"
+                                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="ROLLUP" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <TextBlock Text="{Binding BasePackageLabel}" FontSize="12"
+                                       Foreground="{StaticResource Brush.TextMuted}"
+                                       TextWrapping="Wrap" Margin="0,8,0,0" />
+                            <TextBlock Text="Package depth" FontSize="12" FontWeight="SemiBold"
+                                       Margin="0,10,0,4" />
+                            <ComboBox Style="{StaticResource GraphFilterComboBox}"
+                                      ItemsSource="{Binding DepthOptions}"
+                                      SelectedItem="{Binding RollupDepth, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card.Structural}" Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="VISIBLE RELATIONSHIPS" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <TextBlock Text="{Binding FilteredDependencies, StringFormat={}{0:N0}}"
+                                       Style="{StaticResource Text.KpiValue}" FontSize="24" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding TotalDependencies, StringFormat='of {0:N0} total'}"
+                                       FontSize="12" Foreground="{StaticResource Brush.TextMuted}" />
+                            <TextBlock Text="{Binding TestRelationshipCount, StringFormat='{}{0:N0} test-scope records included'}"
+                                       FontSize="12" Foreground="{StaticResource Brush.TextMuted}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         <Grid Grid.Column="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MinWidth="0" />
@@ -521,6 +538,7 @@
                     </ScrollViewer>
                 </Grid>
             </Border>
+        </Grid>
         </Grid>
     </Grid>
 </UserControl>

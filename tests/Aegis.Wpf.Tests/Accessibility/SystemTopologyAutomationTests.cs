@@ -73,13 +73,16 @@ public sealed class SystemTopologyAutomationTests
                 .ToArray();
 
             navigationButtons.Should().NotBeEmpty();
-            navigationButtons.Should().OnlyContain(button =>
-                button.Background is SolidColorBrush background
-                && background.Color == Color.FromRgb(0x16, 0x1D, 0x2E)
-                && button.Foreground is SolidColorBrush foreground
-                && foreground.Color == Color.FromRgb(0xE8, 0xED, 0xF4)
-                && button.BorderBrush is SolidColorBrush border
-                && border.Color == Color.FromRgb(0x64, 0x74, 0x8B));
+            Assert.All(navigationButtons, button =>
+            {
+                var background = Assert.IsType<SolidColorBrush>(button.Background);
+                var foreground = Assert.IsType<SolidColorBrush>(button.Foreground);
+                var border = Assert.IsType<SolidColorBrush>(button.BorderBrush);
+
+                background.Color.Should().Be(Color.FromRgb(0x16, 0x1D, 0x2E));
+                foreground.Color.Should().Be(Color.FromRgb(0xE8, 0xED, 0xF4));
+                border.Color.Should().Be(Color.FromRgb(0x64, 0x74, 0x8B));
+            });
 
             var nodeButton = buttons.Single(button =>
                 AutomationProperties.GetName(button) == "Business: Payments");

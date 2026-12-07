@@ -24,6 +24,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly ArchitectureGraphViewOptions _architectureGraphOptions = new();
     private readonly DependencyGraphViewModel _dependencyGraph;
     private readonly SystemLandscapeViewModel _systemLandscape;
+    private readonly SystemTopologyViewModel _systemTopology;
     private readonly ClassificationIntelligenceViewModel _businessView;
     private readonly ClassificationIntelligenceViewModel _servicesView;
     private readonly RelationshipLedgerViewModel _relationshipLedger;
@@ -63,6 +64,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         _dependencyGraph = new DependencyGraphViewModel(_architectureGraphOptions);
         _systemLandscape = new SystemLandscapeViewModel(_architectureGraphOptions);
+        _systemTopology = new SystemTopologyViewModel(_systemLandscape);
         var classificationProjectionBuilder = new ClassificationIntelligenceProjectionBuilder();
         _businessView = new ClassificationIntelligenceViewModel(classificationProjectionBuilder, businessView: true);
         _servicesView = new ClassificationIntelligenceViewModel(classificationProjectionBuilder, businessView: false);
@@ -409,6 +411,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         _architectureOverview.Update(report, context);
         _systemLandscape.Update(context);
+        _systemTopology.RefreshProjection();
         _dependencyGraph.Update(context);
         _relationshipLedger.Update(context);
         _unprojectedEvidence.Update(context);

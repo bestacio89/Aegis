@@ -32,6 +32,20 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
         RefreshVisibleNodes();
     }
 
+    /// <summary>
+    /// Rebuilds the explorer hierarchy from the latest completed landscape projection.
+    /// A new assessment starts at the root so stale navigation nodes cannot survive refresh.
+    /// </summary>
+    public void RefreshProjection()
+    {
+        _root = _projectionBuilder.Build(Landscape);
+        _current = _root;
+        Breadcrumbs.Clear();
+        Breadcrumbs.Add(_root);
+        SelectedNode = null;
+        RefreshVisibleNodes();
+    }
+
     public SystemLandscapeViewModel Landscape { get; }
 
     public ObservableCollection<ArchitectureExplorerNodeViewModel> VisibleNodes { get; } = [];

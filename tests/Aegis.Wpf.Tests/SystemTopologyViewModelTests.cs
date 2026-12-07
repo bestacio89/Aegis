@@ -116,6 +116,51 @@ public sealed class SystemTopologyViewModelTests
     }
 
     [Fact]
+    public void RefreshProjection_RebuildsNodesAfterLandscapeIsPopulated()
+    {
+        var landscape = new SystemLandscapeViewModel();
+        var viewModel = new SystemTopologyViewModel(landscape);
+
+        viewModel.VisibleNodes.Should().BeEmpty();
+
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:payments", "Payments", "Business", "Payment processing", [], [], false));
+
+        viewModel.RefreshProjection();
+
+        viewModel.VisibleNodes.Should().ContainSingle()
+            .Which.Id.Should().Be("region:payments");
+        viewModel.EmptyStateVisibility.Should().Be(Visibility.Collapsed);
+        viewModel.CurrentScopeName.Should().Be("Assessed system");
+    }
+
+    [Fact]
+    public void RefreshProjection_ResetsStaleNavigationAndSelectionForNewAssessment()
+    {
+        var landscape = new SystemLandscapeViewModel();
+        var firstChild = new SystemLandscapeRegionViewModel(
+            "region:first-child", "First child", "Business", string.Empty, [], [], false);
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:first", "First", "Business", string.Empty, [firstChild], [], false));
+
+        var viewModel = new SystemTopologyViewModel(landscape);
+        viewModel.NavigateIntoCommand.Execute(viewModel.VisibleNodes.Single());
+        viewModel.SelectNodeCommand.Execute(viewModel.VisibleNodes.Single());
+
+        landscape.RootRegions.Clear();
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:second", "Second", "Business", string.Empty, [], [], false));
+
+        viewModel.RefreshProjection();
+
+        viewModel.Breadcrumbs.Should().ContainSingle()
+            .Which.Id.Should().Be("aegis:assessment-root");
+        viewModel.VisibleNodes.Should().ContainSingle()
+            .Which.Id.Should().Be("region:second");
+        viewModel.SelectedNode.Should().BeNull();
+    }
+
+    [Fact]
     public void ViewportResize_RepositionsVisibleNodesWithoutChangingTheirIdentity()
     {
         var landscape = new SystemLandscapeViewModel();
@@ -143,8 +188,8 @@ public sealed class SystemTopologyViewModelTests
             .ToArray();
 
         resized.Select(item => item.Id).Should().Equal(initial.Select(item => item.Id));
-        resized.Select((item, index) => item.Location != initial[index].Location)
-            .Should().ContainTrue();
+        resized.Where((item, index) => item.Location != initial[index].Location)
+            .Should().NotBeEmpty();
     }
 
     [Fact]

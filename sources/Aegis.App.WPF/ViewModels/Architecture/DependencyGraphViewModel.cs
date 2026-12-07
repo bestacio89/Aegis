@@ -290,7 +290,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                         return (Edge: edge, SourceGroupKey: codeSource, TargetGroupKey: codeTarget);
                     }
 
-                    return (Edge: (Aegis.Shared.Architecture.Models.ArchitectureGraphRollupEdge?)null,
+                    return (Edge: (ArchitectureGraphRollupEdge?)null,
                         SourceGroupKey: string.Empty, TargetGroupKey: string.Empty);
                 })
                 .Where(item => item.Edge is not null)

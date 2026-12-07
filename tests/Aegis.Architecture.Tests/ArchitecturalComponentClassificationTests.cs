@@ -379,10 +379,16 @@ public sealed class ArchitecturalComponentClassificationTests
     [InlineData("Python")]
     public void Multiple_declared_test_modules_share_one_logical_tests_group(string language)
     {
-        var first = CodeComponent("unit-tests", "sample.unit.tests", language);
-        first.BuildModulePath = "/workspace/tests/unit";
-        var second = CodeComponent("integration-tests", "sample.integration.tests", language);
-        second.BuildModulePath = "/workspace/tests/integration";
+        var first = CodeComponent(
+            "unit-tests",
+            "sample.unit.tests",
+            language,
+            "/workspace/tests/unit");
+        var second = CodeComponent(
+            "integration-tests",
+            "sample.integration.tests",
+            language,
+            "/workspace/tests/integration");
         var context = CreateContext(first, second);
         context.Modules.AddRange(
         [
@@ -592,7 +598,8 @@ public sealed class ArchitecturalComponentClassificationTests
     private static ArchitectureComponentContext CodeComponent(
         string id,
         string qualifiedName,
-        string language) =>
+        string language,
+        string buildModulePath = "/workspace") =>
         new()
         {
             Id = id,
@@ -601,7 +608,7 @@ public sealed class ArchitecturalComponentClassificationTests
             Language = language,
             ComponentKind = "Package",
             BuildModuleName = "sample",
-            BuildModulePath = "/workspace",
+            BuildModulePath = buildModulePath,
             ProductionSymbolCount = 3
         };
 

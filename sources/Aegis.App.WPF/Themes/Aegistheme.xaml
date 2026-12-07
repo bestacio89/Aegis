@@ -12,6 +12,16 @@
     <SolidColorBrush x:Key="Brush.ControlBorder"  Color="#64748B"/>
     <Color x:Key="Color.TopologyNodeSurface">#202B40</Color>
     <SolidColorBrush x:Key="Brush.TopologyNodeSurface" Color="{StaticResource Color.TopologyNodeSurface}"/>
+    <SolidColorBrush x:Key="Brush.TopologyCodeSurface" Color="#1C3038"/>
+    <SolidColorBrush x:Key="Brush.TopologyCollectionSurface" Color="#252A3A"/>
+    <SolidColorBrush x:Key="Brush.TopologyUnresolvedSurface" Color="#302C24"/>
+    <SolidColorBrush x:Key="Brush.TopologyBuildSurface" Color="#302B22"/>
+    <SolidColorBrush x:Key="Brush.TopologyExternalSurface" Color="#25332F"/>
+    <SolidColorBrush x:Key="Brush.TopologyCodeBorder" Color="#638A9D"/>
+    <SolidColorBrush x:Key="Brush.TopologyCollectionBorder" Color="#777FAD"/>
+    <SolidColorBrush x:Key="Brush.TopologyUnresolvedBorder" Color="#E8A23D"/>
+    <SolidColorBrush x:Key="Brush.TopologyBuildBorder" Color="#A88A50"/>
+    <SolidColorBrush x:Key="Brush.TopologyExternalBorder" Color="#7F9B8C"/>
     <SolidColorBrush x:Key="Brush.FocusRing"      Color="#4FA8D8"/>
 
     <!-- Text -->

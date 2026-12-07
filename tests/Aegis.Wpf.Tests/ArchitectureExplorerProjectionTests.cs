@@ -182,6 +182,92 @@ public sealed class ArchitectureExplorerProjectionTests
             .Should().Equal(fallback.Select(node => (node.Id, node.Location, node.CardWidth)));
     }
 
+    [Fact]
+    public void Build_AssignsExplicitPresentationKindsWithoutChangingElementIdentity()
+    {
+        var landscape = new SystemLandscapeViewModel();
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:commerce",
+            "Commerce",
+            "Business",
+            "Commerce capability",
+            [],
+            [
+                new SystemLandscapeCodeContainerViewModel(
+                    "code:orders",
+                    "Orders.Api",
+                    "C#",
+                    "Project",
+                    "ExplicitMapping",
+                    0.96,
+                    "Explicitly mapped.")
+            ],
+            false));
+        landscape.UnresolvedResponsibilityContainers.Add(
+            new SystemLandscapeCodeContainerViewModel(
+                "code:unresolved",
+                "Unknown.Project",
+                "C#",
+                "Project",
+                "Unclassified",
+                0,
+                "No unique owner."));
+        landscape.BuildModules.Add(new SystemLandscapeElementViewModel(
+            "module:build", "Root.Build", "MSBuild", "Build module", false));
+        landscape.ExternalResources.Add(new SystemLandscapeElementViewModel(
+            "resource:database", "Orders database", "Database", "External database", false));
+
+        var root = new ArchitectureExplorerProjectionBuilder().Build(landscape);
+
+        root.NodeKind.Should().Be(ArchitectureExplorerNodeKind.SystemRoot);
+        root.Children.Single(node => node.Id == "region:commerce")
+            .NodeKind.Should().Be(ArchitectureExplorerNodeKind.LogicalComponent);
+        root.Children.Single(node => node.Id == "collection:unresolved-responsibility")
+            .NodeKind.Should().Be(ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup);
+        root.Children.Single(node => node.Id == "collection:unresolved-responsibility")
+            .Children.Single().NodeKind.Should().Be(ArchitectureExplorerNodeKind.UnresolvedCodeContainer);
+        root.Children.Single(node => node.Id == "collection:build-modules")
+            .NodeKind.Should().Be(ArchitectureExplorerNodeKind.Collection);
+        root.Children.Single(node => node.Id == "collection:build-modules")
+            .Children.Single().NodeKind.Should().Be(ArchitectureExplorerNodeKind.BuildModule);
+        root.Children.Single(node => node.Id == "collection:external-resources")
+            .Children.Single().NodeKind.Should().Be(ArchitectureExplorerNodeKind.ExternalResource);
+
+        var logical = root.Children.Single(node => node.Id == "region:commerce");
+        logical.Children.Single().NodeKind.Should().Be(ArchitectureExplorerNodeKind.CodeContainer);
+        logical.Children.Single().ContributingElementIds.Should().ContainSingle()
+            .Which.Should().Be("code:orders");
+    }
+
+    [Fact]
+    public void Layout_UsesNodeKindAsDeterministicPrimaryOrderingKey()
+    {
+        var logical = new ArchitectureExplorerNodeViewModel(
+            "logical:1", "Same", "Same", string.Empty, [], [])
+        {
+            NodeKind = ArchitectureExplorerNodeKind.LogicalComponent
+        };
+        var external = new ArchitectureExplorerNodeViewModel(
+            "external:1", "Same", "Same", string.Empty, [], [])
+        {
+            NodeKind = ArchitectureExplorerNodeKind.ExternalResource
+        };
+        var code = new ArchitectureExplorerNodeViewModel(
+            "code:1", "Same", "Same", string.Empty, [], [])
+        {
+            NodeKind = ArchitectureExplorerNodeKind.CodeContainer
+        };
+
+        var arranged = new ArchitectureExplorerLayout().Arrange(
+            [logical, external, code],
+            new Size(1280, 800));
+
+        arranged.Select(node => node.NodeKind).Should().Equal(
+            ArchitectureExplorerNodeKind.LogicalComponent,
+            ArchitectureExplorerNodeKind.CodeContainer,
+            ArchitectureExplorerNodeKind.ExternalResource);
+    }
+
     private static ArchitectureExplorerNodeViewModel[] CreateNodes(int count) =>
         Enumerable.Range(0, count)
             .Select(index => new ArchitectureExplorerNodeViewModel(

@@ -98,6 +98,8 @@ public sealed class SystemTopologyAutomationTests
                 .Which.Color.Should().Be(Color.FromRgb(0x20, 0x2B, 0x40));
             nodeBorder.BorderBrush.Should().BeOfType<SolidColorBrush>()
                 .Which.Color.Should().Be(Color.FromRgb(0x64, 0x74, 0x8B));
+            viewModel.VisibleNodes.Single().NodeKind.Should()
+                .Be(ArchitectureExplorerNodeKind.LogicalComponent);
 
             var itemContainers = GetVisualDescendants(view)
                 .OfType<Nodify.ItemContainer>()

@@ -100,7 +100,8 @@ public sealed class ArchitectureExplorerProjectionBuilder
                 "Build modules",
                 "Build structure",
                 "Build modules are shown as discovered build structure, not as C4 containers.",
-                buildModuleNodes));
+                buildModuleNodes,
+                ArchitectureExplorerNodeKind.Collection));
         }
 
         var externalResourceNodes = landscape.ExternalResources
@@ -116,7 +117,8 @@ public sealed class ArchitectureExplorerProjectionBuilder
                 "External resources",
                 "External resources",
                 "External resources are displayed without inferring deployment or runtime topology.",
-                externalResourceNodes));
+                externalResourceNodes,
+                ArchitectureExplorerNodeKind.Collection));
         }
 
         var orderedRootChildren = OrderNodes(rootChildren);

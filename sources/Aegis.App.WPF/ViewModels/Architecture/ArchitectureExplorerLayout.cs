@@ -46,7 +46,8 @@ public sealed class ArchitectureExplorerLayout
             MaximumCardWidth);
 
         var ordered = nodes
-            .OrderBy(node => node.Category, StringComparer.Ordinal)
+            .OrderBy(node => node.NodeKind)
+            .ThenBy(node => node.Category, StringComparer.Ordinal)
             .ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(node => node.Id, StringComparer.Ordinal)
             .ToArray();

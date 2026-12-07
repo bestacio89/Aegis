@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:nodify="clr-namespace:Nodify;assembly=Nodify"
+    xmlns:architecture="clr-namespace:Aegis.Wpf.ViewModels.Architecture"
     Background="{StaticResource Brush.Ink}"
     Foreground="{StaticResource Brush.TextPrimary}"
     FontFamily="{StaticResource Font.Body}">
@@ -12,6 +13,49 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/Nodify;component/Themes/Dark.xaml" />
             </ResourceDictionary.MergedDictionaries>
+        <Style x:Key="Topology.NodeCard" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{StaticResource Brush.TopologyNodeSurface}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="12" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.CodeContainer}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyCodeSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyCodeBorder}" />
+                    <Setter Property="CornerRadius" Value="3" />
+                    <Setter Property="Padding" Value="10" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.Collection}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyCollectionSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                    <Setter Property="BorderThickness" Value="1,2,1,1" />
+                    <Setter Property="CornerRadius" Value="8" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyUnresolvedSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyUnresolvedBorder}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                    <Setter Property="CornerRadius" Value="4" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.UnresolvedCodeContainer}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyUnresolvedSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyUnresolvedBorder}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                    <Setter Property="CornerRadius" Value="4" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.BuildModule}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyBuildSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyBuildBorder}" />
+                    <Setter Property="CornerRadius" Value="2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.ExternalResource}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyExternalSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyExternalBorder}" />
+                    <Setter Property="CornerRadius" Value="10" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="Topology.NavigationButton" TargetType="{x:Type Button}">
             <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
             <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
@@ -124,11 +168,7 @@
                         <nodify:NodifyEditor.ItemTemplate>
                             <DataTemplate>
                                 <Border Width="{Binding CardWidth}" MinHeight="164"
-                                        Background="{StaticResource Brush.TopologyNodeSurface}"
-                                        BorderBrush="{StaticResource Brush.ControlBorder}"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="12">
+                                        Style="{StaticResource Topology.NodeCard}">
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />

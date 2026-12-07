@@ -61,3 +61,23 @@ Subsequent C8 checkpoints must retain the same invariants:
 3. Unresolved and conflicting observations remain visible or explicitly counted.
 4. Nodify types remain confined to the WPF presentation boundary.
 5. The Relationship Ledger remains authoritative for dependency evidence.
+
+## C8-A2 — enterprise system-map visual grammar
+
+The explorer uses an explicit WPF presentation kind to select a visual treatment. This is not a canonical architecture classification and does not introduce new semantic evidence.
+
+| Presentation kind | Visual distinction |
+| --- | --- |
+| System root | Prominent assessment identity and inventory summary in the view header |
+| Logical component | Structural architecture card |
+| Code container | Compact technical card with implementation and classification detail |
+| Collection | Framed navigable group |
+| Unresolved responsibility group and code container | Explicit warning surface and border treatment |
+| Build module | Build-structure surface |
+| External resource | Separate resource surface |
+
+The visual grammar combines shape, border weight, spacing, category labels, and semantic theme tokens. Colour is supplementary and never the sole carrier of meaning. All colours are shared theme resources; the view contains no hard-coded application colours.
+
+Presentation kind is assigned only from the existing System Landscape source collection. The explorer does not infer a C4 level, ownership, deployment placement, or runtime behavior. Node identity, child membership, contributing element IDs, and Relationship Ledger evidence remain unchanged.
+
+The deterministic layout uses presentation kind as its first ordering key, followed by category, case-insensitive name, and ordinal identity. Identical input hierarchy and viewport dimensions therefore retain stable ordering and positions.

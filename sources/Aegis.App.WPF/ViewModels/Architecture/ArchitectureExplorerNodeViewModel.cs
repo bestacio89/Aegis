@@ -14,6 +14,8 @@ public sealed record ArchitectureExplorerNodeViewModel(
     IReadOnlyList<ArchitectureExplorerNodeViewModel> Children,
     IReadOnlyList<string> ContributingElementIds)
 {
+    public ArchitectureExplorerNodeKind NodeKind { get; init; } = ArchitectureExplorerNodeKind.LogicalComponent;
+
     public Point Location { get; init; }
 
     public double CardWidth { get; init; } = 292;

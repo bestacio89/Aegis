@@ -37,6 +37,18 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
+    public void SystemOverviewAndTopology_ShareOneProjectionInstance()
+    {
+        var workspace = CreateWorkspace();
+        var overview = workspace.Tabs.Single(tab => tab.Name == "System Overview")
+            .ViewModel.Should().BeOfType<SystemOverviewViewModel>().Subject;
+        var topology = workspace.Tabs.Single(tab => tab.Name == "System Topology")
+            .ViewModel.Should().BeOfType<SystemTopologyViewModel>().Subject;
+
+        overview.Landscape.Should().BeSameAs(topology.Landscape);
+    }
+
+    [Fact]
     public void Constructor_SelectsSystemOverviewAsTheInitialDestination()
     {
         var workspace = CreateWorkspace();

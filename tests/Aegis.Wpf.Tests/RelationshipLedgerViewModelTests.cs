@@ -37,6 +37,8 @@ public sealed class RelationshipLedgerViewModelTests
                             Id = "module:api",
                             Name = "Api",
                             Kind = ArchitectureGraphNodeKind.BuildModule,
+                            Language = "C#",
+                            ComponentKind = "Project",
                             ModulePath = sourcePath
                         },
                         new ArchitectureGraphNode
@@ -44,6 +46,8 @@ public sealed class RelationshipLedgerViewModelTests
                             Id = "module:orders",
                             Name = "Orders",
                             Kind = ArchitectureGraphNodeKind.BuildModule,
+                            Language = "C#",
+                            ComponentKind = "Project",
                             ModulePath = targetPath
                         }
                     ],
@@ -103,6 +107,39 @@ public sealed class RelationshipLedgerViewModelTests
             var context = new ProjectArchitectureContext
             {
                 ProjectName = "Collapsed package relationships",
+                SemanticAnalysisRuns =
+                [
+                    new SemanticAnalysisRun
+                    {
+                        Language = "Java",
+                        ProjectPath = "/repo",
+                        Symbols =
+                        [
+                            new SemanticSymbol
+                            {
+                                Id = "application",
+                                Name = "Application",
+                                ContainerName = "sample"
+                            },
+                            new SemanticSymbol
+                            {
+                                Id = "spring-boot-application",
+                                Name = "SpringBootApplication",
+                                QualifiedName = "org.springframework.boot.autoconfigure.SpringBootApplication"
+                            }
+                        ],
+                        Relationships =
+                        [
+                            new SemanticRelationship
+                            {
+                                Id = "application-annotation",
+                                SourceSymbolId = "application",
+                                TargetSymbolId = "spring-boot-application",
+                                Kind = SemanticRelationshipKind.UsesAnnotation
+                            }
+                        ]
+                    }
+                ],
                 ArchitectureGraphProjection = new ArchitectureGraphProjection(
                     [
                         new ArchitectureGraphNode

@@ -37,6 +37,13 @@ public sealed partial class ArchitectureGraphNodeViewModel : ObservableObject
 
     public int RelationshipCount => IncomingCount + OutgoingCount;
 
+    public string AutomationName => $"{Name}, {Layer} architecture node";
+
+    public string AutomationHelpText =>
+        $"Architecture graph node. Layer: {Layer}. Incoming relationships: {IncomingCount:N0}. "
+        + $"Outgoing relationships: {OutgoingCount:N0}. Total relationships: {RelationshipCount:N0}. "
+        + $"Stable identity: {Id}.";
+
     public double Left { get; }
 
     public double Top { get; }

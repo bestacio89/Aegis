@@ -234,7 +234,9 @@
                                       ItemsSource="{Binding GraphProjectionOptions}"
                                       SelectedItem="{Binding GraphProjection, Mode=TwoWay}"
                                       Margin="0,8,0,0"
-                                      ToolTip="Choose build modules, code containers, or logical architectural components" />
+                                      ToolTip="Choose build modules, code containers, or logical architectural components"
+                                      AutomationProperties.Name="Graph projection"
+                                      AutomationProperties.HelpText="Choose the architecture abstraction displayed in the dependency graph." />
                             <TextBlock Text="{Binding ProjectionDescription}" FontSize="12"
                                        Foreground="{StaticResource Brush.TextMuted}"
                                        TextWrapping="Wrap" Margin="0,8,0,0" />
@@ -252,16 +254,22 @@
                                      Background="{StaticResource Brush.PanelElevated}"
                                      Foreground="{StaticResource Brush.TextPrimary}"
                                      BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                                     VerticalContentAlignment="Center" />
+                                     VerticalContentAlignment="Center"
+                                     AutomationProperties.Name="Search dependency graph"
+                                     AutomationProperties.HelpText="Search component names, architecture layers, dependency types, and evidence file paths." />
                             <TextBlock Text="Layer" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,4" />
                             <ComboBox Style="{StaticResource GraphFilterComboBox}"
                                       ItemsSource="{Binding LayerFilters}"
-                                      SelectedItem="{Binding SelectedLayer, Mode=TwoWay}" />
+                                      SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
+                                      AutomationProperties.Name="Filter by architecture layer"
+                                      AutomationProperties.HelpText="Show relationships connected to the selected architecture layer." />
                             <Button Content="Clear filters" Command="{Binding ClearFiltersCommand}"
                                     Padding="12,7" MinHeight="36" Margin="0,12,0,0"
                                     Background="{StaticResource Brush.PanelElevated}"
                                     Foreground="{StaticResource Brush.TextPrimary}"
-                                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" />
+                                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                                    AutomationProperties.Name="Clear dependency graph filters"
+                                    AutomationProperties.HelpText="Reset the graph search and architecture layer filters." />
                         </StackPanel>
                     </Border>
 
@@ -276,7 +284,9 @@
                                        Margin="0,10,0,4" />
                             <ComboBox Style="{StaticResource GraphFilterComboBox}"
                                       ItemsSource="{Binding DepthOptions}"
-                                      SelectedItem="{Binding RollupDepth, Mode=TwoWay}" />
+                                      SelectedItem="{Binding RollupDepth, Mode=TwoWay}"
+                                      AutomationProperties.Name="Package rollup depth"
+                                      AutomationProperties.HelpText="Set the package grouping depth used by graph projections." />
                         </StackPanel>
                     </Border>
 
@@ -361,7 +371,9 @@
                                   CanContentScroll="False"
                                   Loaded="GraphViewport_OnLoaded"
                                   SizeChanged="GraphViewport_OnSizeChanged"
-                                  ScrollChanged="GraphViewport_OnScrollChanged">
+                                  ScrollChanged="GraphViewport_OnScrollChanged"
+                                  AutomationProperties.Name="Dependency graph viewport"
+                                  AutomationProperties.HelpText="Scrollable directed dependency graph. Arrows preserve detector-reported source-to-target direction; use the Relationship Ledger for individual relationship and evidence records.">
                         <Canvas Width="{Binding ScaledGraphWidth}" Height="{Binding ScaledGraphHeight}"
                                 Background="{StaticResource Brush.Panel}">
                             <Canvas Width="{Binding GraphWidth}" Height="{Binding GraphHeight}">
@@ -443,7 +455,9 @@
                                         <Button Style="{StaticResource GraphNodeButton}"
                                                 Command="{Binding DataContext.SelectGraphNodeCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                                 CommandParameter="{Binding}"
-                                                ToolTip="Select to isolate incoming and outgoing relationships">
+                                                ToolTip="Select to isolate incoming and outgoing relationships"
+                                                AutomationProperties.Name="{Binding AutomationName}"
+                                                AutomationProperties.HelpText="{Binding AutomationHelpText}">
                                             <TextBlock Text="{Binding Name}" />
                                         </Button>
                                     </DataTemplate>

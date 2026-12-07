@@ -375,7 +375,7 @@ public sealed class SystemLandscapeViewModelTests
         Assert.Equal(
             new[] { "application", "contracts", "domain" },
             viewModel.TopologyNodes.Where(node => node.IsRegion)
-                .Select(node => node.Id).OrderBy(id => id, StringComparer.Ordinal));
+                .SelectMany(node => node.LeafComponentIds).OrderBy(id => id, StringComparer.Ordinal));
         Assert.Contains(viewModel.TopologyNodes, node => node.Id == "database" && !node.IsRegion);
         Assert.DoesNotContain(viewModel.TopologyNodes, node =>
             node.Id.Contains("application-api", StringComparison.Ordinal)

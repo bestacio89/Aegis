@@ -10,10 +10,10 @@ using Xunit;
 namespace Aegis.Wpf.Tests.Accessibility;
 
 [Collection("WPF STA")]
-public sealed class SystemLandscapeAutomationTests
+public sealed class SystemTopologyAutomationTests
 {
     [Fact]
-    public void InteractiveSystemLandscapeControls_ExposeNonEmptyAutomationNames()
+    public void InteractiveSystemTopologyControls_ExposeNonEmptyAutomationNames()
     {
         RunOnSta(() =>
         {
@@ -24,8 +24,8 @@ public sealed class SystemLandscapeAutomationTests
 
             application.Resources.MergedDictionaries.Add(LoadTheme());
 
-            var viewModel = new SystemLandscapeViewModel();
-            viewModel.TopologyNodes.Add(new SystemLandscapeTopologyNodeViewModel
+            var landscape = new SystemLandscapeViewModel();
+            landscape.TopologyNodes.Add(new SystemLandscapeTopologyNodeViewModel
             {
                 Id = "w0-test-node",
                 Name = "Payments",
@@ -33,7 +33,8 @@ public sealed class SystemLandscapeAutomationTests
                 Detail = "Representative topology node used to exercise the node template."
             });
 
-            var view = new SystemLandscapeView
+            var viewModel = new SystemTopologyViewModel(landscape);
+            var view = new SystemTopologyView
             {
                 DataContext = viewModel
             };
@@ -48,7 +49,7 @@ public sealed class SystemLandscapeAutomationTests
                 .ToArray();
 
             interactiveControls.Should().NotBeEmpty(
-                "the view must realize its authored buttons, filters, lists, and representative topology node");
+                "the topology view must realize its accessible component-selection control");
 
             foreach (var control in interactiveControls)
             {

@@ -106,8 +106,11 @@ public sealed class ArchitectureWorkspaceViewModelTests
     {
         var graphOptions = new ArchitectureGraphViewOptions();
 
+        var systemProjection = new SystemLandscapeViewModel(graphOptions);
+
         return new ArchitectureWorkspaceViewModel(
-            new SystemLandscapeViewModel(graphOptions),
+            new SystemOverviewViewModel(systemProjection),
+            new SystemTopologyViewModel(systemProjection),
             new ArchitectureOverviewViewModel(),
             new DependencyGraphViewModel(graphOptions),
             new RelationshipLedgerViewModel(graphOptions),

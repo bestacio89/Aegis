@@ -121,14 +121,14 @@ public sealed class DependencyGraphViewModelTests
         viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
 
         Assert.Equal("Code containers", viewModel.GraphProjection);
-        Assert.Equal(2, viewModel.GraphEdges.Count);
-        Assert.Equal(2, viewModel.TotalDependencies);
+        Assert.Single(viewModel.GraphEdges);
+        Assert.Equal(1, viewModel.TotalDependencies);
 
         viewModel.GraphProjection = "Architectural components";
 
         Assert.Equal("ARCHITECTURAL COMPONENTS", viewModel.NodeCountLabel);
-        Assert.Equal(2, viewModel.GraphEdges.Count);
-        Assert.Equal(2, viewModel.TotalDependencies);
+        Assert.Single(viewModel.GraphEdges);
+        Assert.Equal(1, viewModel.TotalDependencies);
     }
 
     [Fact]
@@ -295,18 +295,9 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(
                 expectedRelationships,
                 ledger.Dependencies.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal));
-            Assert.Equal(
-                expectedRelationships,
-                landscape.Relationships
-                    .Where(edge => !edge.IsInternalToGroup)
-                    .Select(edge => $"{edge.Source}->{edge.Target}")
-                    .OrderBy(value => value, StringComparer.Ordinal));
-            Assert.Equal(
-                new[] { "orders-internal", "sales-internal" },
-                landscape.Relationships
-                    .Where(edge => edge.IsInternalToGroup)
-                    .Select(edge => edge.EdgeId)
-                    .OrderBy(value => value, StringComparer.Ordinal));
+            Assert.Empty(landscape.Relationships);
+            Assert.Equal(4, landscape.UnpromotedRelationshipCount);
+            Assert.Empty(landscape.TopologyEdges);
             Assert.Equal(
                 new[] { "com.vendor.billing.api", "com.vendor.billing.api", "orders", "sales" },
                 graph.GraphNodes.Select(node => node.Name).OrderBy(value => value, StringComparer.Ordinal));
@@ -314,7 +305,7 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
-    public void Shared_depth_produces_identical_relationship_sets_in_graph_ledger_and_landscape()
+    public void Shared_depth_changes_code_projection_without_changing_system_landscape()
     {
         RunOnStaThread(() =>
         {
@@ -341,18 +332,15 @@ public sealed class DependencyGraphViewModelTests
 
             Assert.Single(graph.GraphEdges);
             Assert.Single(ledger.Dependencies);
-            Assert.Single(landscape.Relationships.Where(edge => !edge.IsInternalToGroup));
-            Assert.Single(landscape.Relationships.Where(edge => edge.IsInternalToGroup));
+            Assert.Empty(landscape.Relationships);
+            Assert.Equal(2, landscape.UnpromotedRelationshipCount);
 
             options.Depth = 2;
 
             Assert.Equal(2, graph.GraphEdges.Count);
             Assert.Equal(2, ledger.Dependencies.Count);
-            Assert.Equal(2, landscape.Relationships.Count);
-            Assert.All(landscape.Relationships, edge => Assert.False(edge.IsInternalToGroup));
-            Assert.Equal(
-                graph.GraphEdges.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal),
-                landscape.Relationships.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal));
+            Assert.Empty(landscape.Relationships);
+            Assert.Equal(2, landscape.UnpromotedRelationshipCount);
         });
     }
 
@@ -385,10 +373,12 @@ public sealed class DependencyGraphViewModelTests
 
             var graphIds = graph.GraphEdges.Select(edge => edge.GraphEdgeId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
             var ledgerIds = ledger.Dependencies.Select(edge => edge.GraphEdgeId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-            var landscapeIds = landscape.Relationships.Select(edge => edge.EdgeId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
             Assert.Equal(2, graphIds.Length);
             Assert.Equal(ledgerIds, graphIds);
-            Assert.Equal(landscapeIds, graphIds);
+            Assert.Empty(landscape.Relationships);
+            Assert.Empty(landscape.TopologyEdges);
+            Assert.Equal(2, landscape.BuildModuleCount);
+            Assert.Equal(0, landscape.UnpromotedRelationshipCount);
         });
     }
 

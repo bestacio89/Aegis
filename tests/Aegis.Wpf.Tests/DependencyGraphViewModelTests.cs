@@ -476,6 +476,49 @@ public sealed class DependencyGraphViewModelTests
         });
     }
 
+    [Fact]
+    public void Projection_modes_show_only_relationships_between_their_own_node_kind()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("code-a", "sample.application", "Package"),
+                    Code("code-b", "sample.domain", "Package"),
+                    Module("module-a", "Application.csproj", "/repo/Application.csproj", "Application"),
+                    Module("module-b", "Domain.csproj", "/repo/Domain.csproj", "Domain")
+                ],
+                [
+                    Edge("code-dependency", "code-a", "code-b"),
+                    Edge("build-to-code", "module-a", "code-a",
+                        ArchitectureGraphEdgeDomain.Build,
+                        ArchitectureRelationshipKind.BuildProjectReference),
+                    Edge("build-dependency", "module-a", "module-b",
+                        ArchitectureGraphEdgeDomain.Build,
+                        ArchitectureRelationshipKind.BuildProjectReference)
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.Equal("Code containers", viewModel.GraphProjection);
+            Assert.Equal(2, viewModel.GraphNodes.Count);
+            Assert.Single(viewModel.GraphEdges);
+            Assert.All(viewModel.GraphNodes, node =>
+                Assert.Contains(node.Name, new[] { "sample.application", "sample.domain" }));
+            Assert.Equal(1, viewModel.TotalDependencies);
+
+            viewModel.GraphProjection = "Build modules";
+
+            Assert.Equal(2, viewModel.GraphNodes.Count);
+            Assert.Single(viewModel.GraphEdges);
+            Assert.All(viewModel.GraphNodes, node =>
+                Assert.Contains(node.Name, new[] { "Application.csproj", "Domain.csproj" }));
+            Assert.Equal(1, viewModel.TotalDependencies);
+        });
+    }
+
     private static ArchitectureComponentContext Component(string id, string qualifiedName) =>
         new()
         {

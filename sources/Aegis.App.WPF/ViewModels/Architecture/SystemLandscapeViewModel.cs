@@ -541,8 +541,19 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                 Scope = edge.Scope,
                 RelationshipCount = edge.RelationshipCount,
                 LeafEdgeIds = edge.LeafEdgeIds,
+                EvidenceFiles = edge.EvidenceFiles,
                 Evidence = edge.Evidence
             });
+        }
+
+        foreach (var bundle in TopologyEdges.GroupBy(edge => edge.BundleKey, StringComparer.Ordinal))
+        {
+            var members = bundle.OrderBy(edge => edge.Domain, StringComparer.Ordinal)
+                .ThenBy(edge => edge.Scope, StringComparer.Ordinal)
+                .ThenBy(edge => edge.Id, StringComparer.Ordinal)
+                .ToArray();
+            foreach (var member in members)
+                member.BundleMemberCount = members.Length;
         }
 
         var ordered = TopologyNodes.OrderBy(node => node.IsRegion ? 0 : 1)

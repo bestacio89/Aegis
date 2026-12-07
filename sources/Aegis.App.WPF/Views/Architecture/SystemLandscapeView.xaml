@@ -61,6 +61,9 @@
                     <TextBlock Text="Logical regions establish placement. Code boundaries are nested only when every contributing leaf has one consistent, valid owner."
                                Foreground="{StaticResource Brush.TextMuted}" FontSize="11" Margin="0,4,0,8"
                                TextWrapping="Wrap" />
+                    <TextBlock Text="RELATIONSHIP LEGEND  Solid: native semantic · dashed: data access · dotted: build · dash-dot: configuration · thicker: test scope"
+                               FontSize="10" Foreground="{StaticResource Brush.TextMuted}"
+                               Margin="8,0,8,8" TextWrapping="Wrap" />
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                   MaxHeight="720" CanContentScroll="False">
                         <Canvas Width="{Binding TopologyCanvasSize.Width}"
@@ -125,10 +128,14 @@
                                     <DataTemplate>
                                         <Canvas IsHitTestVisible="False">
                                             <Path Data="{Binding Route}" Stroke="{StaticResource Brush.TextMuted}"
-                                                  StrokeThickness="{Binding StrokeThickness}" Opacity="{Binding StrokeOpacity}" />
+                                                  StrokeThickness="{Binding StrokeThickness}"
+                                                  StrokeDashArray="{Binding StrokeDashArray}"
+                                                  Opacity="{Binding StrokeOpacity}"
+                                                  ToolTip="{Binding EvidenceLabel}" />
                                             <Path Data="{Binding ArrowHead}" Fill="{StaticResource Brush.TextMuted}"
                                                   Stroke="{StaticResource Brush.TextMuted}" StrokeThickness="0.8"
-                                                  Opacity="{Binding ArrowOpacity}" />
+                                                  Opacity="{Binding ArrowOpacity}"
+                                                  ToolTip="{Binding EvidenceLabel}" />
                                         </Canvas>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

@@ -1,3 +1,4 @@
+using Aegis.Shared.Architecture.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Windows.Media;
 
@@ -10,9 +11,15 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
         string domain,
         string scope,
         string relationshipKind,
+        string sourceNodeId,
+        string targetNodeId,
         string source,
         string target,
         int relationshipCount,
+        IReadOnlyList<string> contributingLeafEdgeIds,
+        IReadOnlyList<ArchitectureGraphEvidenceReference> evidence,
+        IReadOnlyList<string> evidenceFiles,
+        int bundleMemberCount,
         double left,
         double top,
         Geometry lineGeometry,
@@ -22,9 +29,15 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
         Domain = domain;
         Scope = scope;
         RelationshipKind = relationshipKind;
+        SourceNodeId = sourceNodeId;
+        TargetNodeId = targetNodeId;
         Source = source;
         Target = target;
         RelationshipCount = relationshipCount;
+        ContributingLeafEdgeIds = contributingLeafEdgeIds;
+        Evidence = evidence;
+        EvidenceFiles = evidenceFiles;
+        BundleMemberCount = bundleMemberCount;
         Left = left;
         Top = top;
         LineGeometry = lineGeometry;
@@ -35,15 +48,31 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
     public string Domain { get; }
     public string Scope { get; }
     public string RelationshipKind { get; }
+    public string SourceNodeId { get; }
+    public string TargetNodeId { get; }
     public string Source { get; }
     public string Target { get; }
     public int RelationshipCount { get; }
-    public int EvidenceCount => RelationshipCount;
+    public IReadOnlyList<string> ContributingLeafEdgeIds { get; }
+    public IReadOnlyList<ArchitectureGraphEvidenceReference> Evidence { get; }
+    public IReadOnlyList<string> EvidenceFiles { get; }
+    public int EvidenceCount => Evidence.Count;
+    public int BundleMemberCount { get; }
+    public string BundleKey => $"{SourceNodeId}→{TargetNodeId}";
+    public string BundleLabel => BundleMemberCount > 1
+        ? $"{BundleMemberCount:N0} directed relationship members; each member retains its own domain, scope, leaf IDs, and evidence."
+        : "Single directed relationship member.";
     public double Left { get; }
     public double Top { get; }
     public Geometry LineGeometry { get; }
     public Geometry ArrowGeometry { get; }
-    public string EvidenceLabel => $"{Domain} · {Scope} · {RelationshipKind} · {RelationshipCount:N0} relationship(s)";
+    public DoubleCollection StrokeDashArray => ArchitectureRelationshipVisualGrammar.GetDashArray(Domain);
+    public double StrokeThickness => string.Equals(Scope, "Test", StringComparison.OrdinalIgnoreCase) ? 2.2 : 1.5;
+    public string EvidenceDetails => string.Join("; ", Evidence.Select(item =>
+        $"{item.Domain}[{item.OccurrenceIndex}] {item.EvidenceId} ({item.ProviderId})"
+        + (item.FilePaths.Count == 0 ? string.Empty : $" [{string.Join(", ", item.FilePaths)}]")));
+    public string EvidenceLabel =>
+        $"{Domain} · {Scope} · {RelationshipKind} · {RelationshipCount:N0} relationship(s) · {EvidenceCount:N0} evidence occurrence(s) · {ContributingLeafEdgeIds.Count:N0} leaf edge(s) [{string.Join(", ", ContributingLeafEdgeIds)}]. {BundleLabel} {EvidenceDetails} Files: {string.Join(", ", EvidenceFiles)}";
 
     [ObservableProperty]
     private bool isHighlighted;

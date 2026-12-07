@@ -483,8 +483,8 @@ public sealed class DependencyGraphViewModelTests
         {
             var projection = new ArchitectureGraphProjection(
                 [
-                    Code("code-a", "sample.application", "Package", "C#", "/repo/Application.csproj"),
-                    Code("code-b", "sample.domain", "Package", "C#", "/repo/Domain.csproj"),
+                    Code("code-a", "sample.application", "Project", "C#", "/repo/Application.csproj"),
+                    Code("code-b", "sample.domain", "Project", "C#", "/repo/Domain.csproj"),
                     Module("module-a", "Application.csproj", "/repo/Application.csproj", "Application"),
                     Module("module-b", "Domain.csproj", "/repo/Domain.csproj", "Domain")
                 ],

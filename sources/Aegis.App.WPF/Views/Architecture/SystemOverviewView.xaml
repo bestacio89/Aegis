@@ -1,0 +1,230 @@
+<UserControl
+    x:Class="Aegis.Wpf.Views.Architecture.SystemOverviewView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:archivm="clr-namespace:Aegis.Wpf.ViewModels.Architecture"
+    Background="{StaticResource Brush.Ink}"
+    Foreground="{StaticResource Brush.TextPrimary}"
+    FontFamily="{StaticResource Font.Body}">
+
+    <UserControl.Resources>
+        <DataTemplate DataType="{x:Type archivm:SystemLandscapeRegionViewModel}">
+            <Border Background="{StaticResource Brush.PanelElevated}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="{Binding Role}" Style="{StaticResource Text.Eyebrow}"
+                               Foreground="{StaticResource Brush.AccentStructural}" />
+                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
+                               Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding Description}" FontSize="12"
+                               Foreground="{StaticResource Brush.TextMuted}"
+                               TextWrapping="Wrap" Margin="0,5,0,0" />
+                    <TextBlock Text="IMPLEMENTATION CONTAINERS" Style="{StaticResource Text.Eyebrow}"
+                               Margin="0,12,0,5" />
+                    <ItemsControl ItemsSource="{Binding CodeContainers}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource Brush.Panel}"
+                                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                                        CornerRadius="4" Padding="9,7" Margin="0,0,0,5">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontSize="12"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding ImplementationKind}" FontSize="12"
+                                                   Foreground="{StaticResource Brush.TextMuted}" />
+                                        <TextBlock Text="{Binding ClassificationSource}" FontSize="12"
+                                                   Foreground="{StaticResource Brush.AccentStructural}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="CHILD COMPONENTS" Style="{StaticResource Text.Eyebrow}"
+                               Margin="0,10,0,5" />
+                    <ItemsControl ItemsSource="{Binding Children}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type archivm:SystemLandscapeElementViewModel}">
+            <Border Background="{StaticResource Brush.PanelElevated}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="4" Padding="9,7" Margin="0,0,0,6">
+                <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Detail}" FontSize="12"
+                               Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type archivm:SystemLandscapeCodeContainerViewModel}">
+            <Border Background="{StaticResource Brush.PanelElevated}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="4" Padding="9,7" Margin="0,0,0,6">
+                <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding ImplementationKind}" FontSize="12"
+                               Foreground="{StaticResource Brush.TextMuted}" />
+                    <TextBlock Text="{Binding ClassificationSource}" FontSize="12"
+                               Foreground="{StaticResource Brush.AccentStructural}" />
+                    <TextBlock Text="{Binding ClassificationExplanation}" FontSize="12"
+                               Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Style="{StaticResource Card.Structural}" Padding="16" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="SYSTEM OVERVIEW" Style="{StaticResource Text.Eyebrow}"
+                           Foreground="{StaticResource Brush.AccentStructural}" />
+                <TextBlock Text="{Binding Landscape.ProjectName}" Style="{StaticResource Text.Title}"
+                           Margin="0,5,0,0" />
+                <TextBlock Text="System inventory, logical ownership, implementation boundaries and declared external resources. Relationships and graph navigation are handled in their dedicated views."
+                           FontSize="12" Foreground="{StaticResource Brush.TextMuted}"
+                           TextWrapping="Wrap" Margin="0,6,0,0" />
+                <TextBlock Text="{Binding Landscape.BasePackageLabel}" FontSize="12"
+                           Foreground="{StaticResource Brush.TextMuted}" Margin="0,5,0,0" />
+            </StackPanel>
+        </Border>
+
+        <UniformGrid Grid.Row="1" Columns="6" Margin="-4,0,-4,0">
+            <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
+                <StackPanel>
+                    <TextBlock Text="LOGICAL COMPONENTS" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.LogicalRegionCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
+                <StackPanel>
+                    <TextBlock Text="CODE CONTAINERS" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.CodeContainerCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
+                <StackPanel>
+                    <TextBlock Text="BUILD MODULES" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.BuildModuleCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
+                <StackPanel>
+                    <TextBlock Text="EXTERNAL RESOURCES" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.ExternalResourceCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
+                <StackPanel>
+                    <TextBlock Text="DECLARED INTEGRATIONS" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.DeclaredIntegrationCount}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card.Kpi}" MinHeight="72">
+                <StackPanel>
+                    <TextBlock Text="UNCLASSIFIED CONTAINERS" Style="{StaticResource Text.Eyebrow}" />
+                    <TextBlock Text="{Binding Landscape.UnclassifiedCodeContainers.Count}" Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.25*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card.Structural}" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                        <TextBlock Text="LOGICAL COMPONENT INVENTORY" Style="{StaticResource Text.Eyebrow}"
+                                   Foreground="{StaticResource Brush.AccentStructural}" />
+                        <TextBlock Text="Ownership and containment are shown from resolved architecture metadata."
+                                   FontSize="12" Foreground="{StaticResource Brush.TextMuted}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Landscape.RootRegions}" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="BUILD MODULE INVENTORY" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <ItemsControl ItemsSource="{Binding Landscape.BuildModules}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="EXTERNAL SYSTEMS &amp; RESOURCES" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <ItemsControl ItemsSource="{Binding Landscape.ExternalResources}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="UNCLASSIFIED / UNRESOLVED CONTAINERS" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <ItemsControl ItemsSource="{Binding Landscape.UnclassifiedCodeContainers}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Structural}" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="DECLARED INTEGRATIONS" Style="{StaticResource Text.Eyebrow}"
+                                       Foreground="{StaticResource Brush.AccentStructural}" />
+                            <ItemsControl ItemsSource="{Binding Landscape.DeclaredIntegrations}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource Brush.PanelElevated}"
+                                                BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                                                CornerRadius="4" Padding="9,7" Margin="0,0,0,6">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding SourceModuleName}" FontSize="12" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding TargetModuleName, StringFormat='→ {0}'}"
+                                                           FontSize="12" Foreground="{StaticResource Brush.TextMuted}" />
+                                                <TextBlock Text="{Binding InteractionPattern}" FontSize="12" />
+                                                <TextBlock Text="{Binding Protocol}" FontSize="12"
+                                                           Foreground="{StaticResource Brush.TextMuted}" />
+                                                <TextBlock Text="{Binding EvidenceOrigin}" FontSize="12"
+                                                           Foreground="{StaticResource Brush.AccentStructural}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Structural}" Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="PROJECTION DIAGNOSTICS" Style="{StaticResource Text.Eyebrow}" />
+                            <ItemsControl ItemsSource="{Binding Landscape.ProjectionDiagnostics}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontSize="12"
+                                                   Foreground="{StaticResource Brush.TextMuted}"
+                                                   TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

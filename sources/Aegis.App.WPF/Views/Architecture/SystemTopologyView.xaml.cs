@@ -2,9 +2,9 @@ using System.Windows.Controls;
 
 namespace Aegis.Wpf.Views.Architecture;
 
-public partial class SystemLandscapeView : UserControl
+public partial class SystemTopologyView : UserControl
 {
-    public SystemLandscapeView()
+    public SystemTopologyView()
     {
         InitializeComponent();
     }

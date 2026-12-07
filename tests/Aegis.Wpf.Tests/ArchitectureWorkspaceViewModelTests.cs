@@ -18,7 +18,8 @@ public sealed class ArchitectureWorkspaceViewModelTests
 
         workspace.Tabs.Select(tab => tab.Name)
             .Should().Equal(
-                "System Landscape",
+                "System Overview",
+                "System Topology",
                 "Overview",
                 "Business View",
                 "Services View",
@@ -36,17 +37,19 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
-    public void Constructor_SelectsSystemLandscapeAsTheInitialDestination()
+    public void Constructor_SelectsSystemOverviewAsTheInitialDestination()
     {
         var workspace = CreateWorkspace();
 
         workspace.SelectedSection.Should().BeSameAs(workspace.Sections[0]);
         workspace.SelectedTab.Should().BeSameAs(workspace.Sections[0].Tabs[0]);
         workspace.ActiveContent.Should().BeSameAs(workspace.SelectedTab!.ViewModel);
-        workspace.SectionViewCount.Should().Be(1);
+        workspace.SectionViewCount.Should().Be(2);
     }
 
     [Theory]
+    [InlineData("System Overview", "System")]
+    [InlineData("System Topology", "System")]
     [InlineData("Business View", "Classification")]
     [InlineData("Services View", "Classification")]
     [InlineData("Relationship Ledger", "Dependencies")]
@@ -76,6 +79,7 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Theory]
+    [InlineData("System Landscape", "System Overview")]
     [InlineData("Rules", "Rules & Metrics")]
     [InlineData("Rules & Findings", "Rules & Metrics")]
     [InlineData("rules & metrics", "Rules & Metrics")]
@@ -131,7 +135,8 @@ public sealed class ArchitectureWorkspaceViewModelTests
     {
         var builder = new ClassificationIntelligenceProjectionBuilder();
         return new ArchitectureWorkspaceViewModel(
-            new SystemLandscapeViewModel(),
+            new SystemOverviewViewModel(new SystemLandscapeViewModel()),
+            new SystemTopologyViewModel(new SystemLandscapeViewModel()),
             new ArchitectureOverviewViewModel(),
             new DependencyGraphViewModel(),
             new RelationshipLedgerViewModel(),

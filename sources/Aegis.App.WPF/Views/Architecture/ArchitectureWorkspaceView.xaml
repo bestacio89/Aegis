@@ -8,8 +8,11 @@
     Foreground="{StaticResource Brush.TextPrimary}">
 
     <UserControl.Resources>
-        <DataTemplate DataType="{x:Type archivm:SystemLandscapeViewModel}">
-            <artchiviews:SystemLandscapeView />
+        <DataTemplate DataType="{x:Type archivm:SystemOverviewViewModel}">
+            <artchiviews:SystemOverviewView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type archivm:SystemTopologyViewModel}">
+            <artchiviews:SystemTopologyView />
         </DataTemplate>
         <DataTemplate DataType="{x:Type archivm:ClassificationIntelligenceViewModel}">
             <artchiviews:ClassificationIntelligenceView />

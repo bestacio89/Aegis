@@ -604,7 +604,9 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
         foreach (var node in ordered)
             TopologyNodes.Add(node);
 
-        TopologyCanvasSize = SystemLandscapeTopologyLayout.Arrange(TopologyNodes, TopologyEdges);
+        // System topology represents containment only. Relationship edges belong to the
+        // Relationship Ledger and must not influence node placement or imply communication.
+        TopologyCanvasSize = SystemLandscapeTopologyLayout.Arrange(TopologyNodes, []);
         OnPropertyChanged(nameof(TopologyCanvasSize));
     }
 

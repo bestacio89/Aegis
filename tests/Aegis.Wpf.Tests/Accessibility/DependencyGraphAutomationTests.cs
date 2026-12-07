@@ -41,7 +41,7 @@ public sealed class DependencyGraphAutomationTests
 
             var controls = GetVisualDescendants(view)
                 .OfType<Control>()
-                .Where(control => control is Button or ToggleButton or ComboBox or TextBox)
+                .Where(control => control is Button or ComboBox or TextBox)
                 .ToArray();
 
             controls.Should().NotBeEmpty();
@@ -62,8 +62,7 @@ public sealed class DependencyGraphAutomationTests
                     "Zoom out dependency graph",
                     "Zoom in dependency graph",
                     "Fit dependency graph to view",
-                    "Reset dependency graph zoom",
-                    "Toggle component inspector"
+                    "Reset dependency graph zoom"
                 ]);
 
             controls.Should().OnlyContain(control =>
@@ -71,6 +70,15 @@ public sealed class DependencyGraphAutomationTests
                 var peer = UIElementAutomationPeer.CreatePeerForElement(control);
                 return peer is not null && !string.IsNullOrWhiteSpace(peer.GetName());
             }, "every interactive graph control must have a stable accessible name");
+
+            var inspectorToggle = GetVisualDescendants(view)
+                .OfType<ToggleButton>()
+                .Single(toggle =>
+                    UIElementAutomationPeer.CreatePeerForElement(toggle)?.GetName()
+                    == "Toggle component inspector");
+            var inspectorTogglePeer = UIElementAutomationPeer.CreatePeerForElement(inspectorToggle);
+            inspectorTogglePeer.Should().NotBeNull();
+            inspectorTogglePeer!.GetName().Should().Be("Toggle component inspector");
 
             var graphNode = viewModel.GraphNodes.Should().ContainSingle().Which;
             var graphNodeButton = controls

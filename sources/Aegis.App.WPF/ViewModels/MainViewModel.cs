@@ -81,7 +81,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         _architectureWorkspace = new ArchitectureWorkspaceViewModel(
             new SystemOverviewViewModel(_systemLandscape),
-            _systemTopology,
+            new SystemTopologyViewModel(_systemLandscape),
             _architectureOverview,
             _dependencyGraph,
             _relationshipLedger,

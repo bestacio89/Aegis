@@ -118,7 +118,10 @@ public sealed class SystemTopologyViewModelTests
     [Fact]
     public void RefreshProjection_RebuildsNodesAfterLandscapeIsPopulated()
     {
-        var landscape = new SystemLandscapeViewModel();
+        var landscape = new SystemLandscapeViewModel
+        {
+            ProjectName = "Payments system"
+        };
         var viewModel = new SystemTopologyViewModel(landscape);
 
         viewModel.VisibleNodes.Should().BeEmpty();
@@ -131,7 +134,7 @@ public sealed class SystemTopologyViewModelTests
         viewModel.VisibleNodes.Should().ContainSingle()
             .Which.Id.Should().Be("region:payments");
         viewModel.EmptyStateVisibility.Should().Be(Visibility.Collapsed);
-        viewModel.CurrentScopeName.Should().Be("Assessed system");
+        viewModel.CurrentScopeName.Should().Be("Payments system");
     }
 
     [Fact]

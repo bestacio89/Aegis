@@ -80,7 +80,10 @@ public sealed class SystemTopologyAutomationTests
                 var border = Assert.IsType<SolidColorBrush>(button.BorderBrush);
 
                 background.Color.Should().Be(Color.FromRgb(0x16, 0x1D, 0x2E));
-                foreground.Color.Should().Be(Color.FromRgb(0xE8, 0xED, 0xF4));
+                var expectedForeground = button.IsEnabled
+                    ? Color.FromRgb(0xE8, 0xED, 0xF4)
+                    : Color.FromRgb(0x7C, 0x8D, 0xA6);
+                foreground.Color.Should().Be(expectedForeground);
                 border.Color.Should().Be(Color.FromRgb(0x64, 0x74, 0x8B));
             });
 

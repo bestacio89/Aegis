@@ -1,5 +1,6 @@
 using Aegis.Wpf.ViewModels.Architecture;
 using FluentAssertions;
+using System.Windows;
 using Xunit;
 
 namespace Aegis.Wpf.Tests;
@@ -124,26 +125,71 @@ public sealed class ArchitectureExplorerProjectionTests
     public void Layout_IsStableWhenInputEnumerationChanges()
     {
         var layout = new ArchitectureExplorerLayout();
-        var nodes = new[]
-        {
-            CreateNode("b", "Beta"),
-            CreateNode("a", "Alpha"),
-            CreateNode("c", "Charlie")
-        };
+        var nodes = CreateNodes(10);
 
-        var first = layout.Arrange(nodes);
-        var second = layout.Arrange(nodes.Reverse().ToArray());
+        var first = layout.Arrange(nodes, new Size(1440, 900));
+        var second = layout.Arrange(nodes.Reverse().ToArray(), new Size(1440, 900));
 
-        first.Select(node => (node.Id, node.Location))
-            .Should().Equal(second.Select(node => (node.Id, node.Location)));
+        first.Select(node => (node.Id, node.Location, node.CardWidth))
+            .Should().Equal(second.Select(node => (node.Id, node.Location, node.CardWidth)));
     }
 
-    private static ArchitectureExplorerNodeViewModel CreateNode(string id, string name) =>
-        new(
-            id,
-            name,
-            "Logical component",
-            string.Empty,
-            Array.Empty<ArchitectureExplorerNodeViewModel>(),
-            Array.AsReadOnly(Array.Empty<string>()));
+    [Fact]
+    public void Layout_UsesAvailableWidthToAdaptColumnCountAndCardWidth()
+    {
+        var layout = new ArchitectureExplorerLayout();
+        var nodes = CreateNodes(12);
+
+        var compact = layout.Arrange(nodes, new Size(900, 760));
+        var expanded = layout.Arrange(nodes, new Size(1800, 760));
+
+        compact.Select(node => node.Location.X).Distinct().Should().HaveCountLessThan(
+            expanded.Select(node => node.Location.X).Distinct().Count());
+        expanded[0].CardWidth.Should().NotBe(compact[0].CardWidth);
+        compact[0].CardWidth.Should().BeInRange(260, 360);
+        expanded[0].CardWidth.Should().BeInRange(260, 360);
+    }
+
+    [Fact]
+    public void Layout_UsesAvailableHeightToDistributeRowsWithoutChangingIdentity()
+    {
+        var layout = new ArchitectureExplorerLayout();
+        var nodes = CreateNodes(10);
+
+        var compact = layout.Arrange(nodes, new Size(1200, 680));
+        var expanded = layout.Arrange(nodes, new Size(1200, 1100));
+
+        var compactRows = compact.Select(node => node.Location.Y).Distinct().Order().ToArray();
+        var expandedRows = expanded.Select(node => node.Location.Y).Distinct().Order().ToArray();
+
+        compactRows.Should().HaveCount(3);
+        expandedRows.Should().HaveCount(3);
+        (expandedRows[1] - expandedRows[0]).Should().BeGreaterThan(
+            compactRows[1] - compactRows[0]);
+        expanded.Select(node => node.Id).Should().Equal(compact.Select(node => node.Id));
+    }
+
+    [Fact]
+    public void Layout_UsesDeterministicFallbackForInvalidViewportDimensions()
+    {
+        var layout = new ArchitectureExplorerLayout();
+        var nodes = CreateNodes(8);
+
+        var invalid = layout.Arrange(nodes, new Size(double.NaN, 0));
+        var fallback = layout.Arrange(nodes, new Size(1280, 800));
+
+        invalid.Select(node => (node.Id, node.Location, node.CardWidth))
+            .Should().Equal(fallback.Select(node => (node.Id, node.Location, node.CardWidth)));
+    }
+
+    private static ArchitectureExplorerNodeViewModel[] CreateNodes(int count) =>
+        Enumerable.Range(0, count)
+            .Select(index => new ArchitectureExplorerNodeViewModel(
+                $"component:{index:D2}",
+                $"Component {index:D2}",
+                "Logical component",
+                "Architecture element detail.",
+                Array.Empty<ArchitectureExplorerNodeViewModel>(),
+                Array.AsReadOnly(new[] { $"component:{index:D2}" })))
+            .ToArray();
 }

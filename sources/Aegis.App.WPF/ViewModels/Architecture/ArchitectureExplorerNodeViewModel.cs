@@ -16,6 +16,8 @@ public sealed record ArchitectureExplorerNodeViewModel(
 {
     public Point Location { get; init; }
 
+    public double CardWidth { get; init; } = 292;
+
     public bool HasChildren => Children.Count > 0;
 
     public Visibility NavigationVisibility =>

@@ -103,6 +103,42 @@ public sealed class SystemTopologyAutomationTests
         });
     }
 
+    [Fact]
+    public void InspectorWidth_AdaptsToAvailableWorkspaceWidth()
+    {
+        RunOnSta(() =>
+        {
+            var application = Application.Current ?? new Application
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown
+            };
+
+            application.Resources.MergedDictionaries.Add(LoadTheme());
+
+            var view = new SystemTopologyView
+            {
+                DataContext = new SystemTopologyViewModel(new SystemLandscapeViewModel())
+            };
+
+            view.Measure(new Size(1280, 900));
+            view.Arrange(new Rect(0, 0, 1280, 900));
+            view.UpdateLayout();
+
+            var workspace = view.FindName("TopologyWorkspace").Should().BeOfType<Grid>().Subject;
+            var compactWidth = workspace.ColumnDefinitions[2].Width.Value;
+
+            view.Measure(new Size(1800, 1000));
+            view.Arrange(new Rect(0, 0, 1800, 1000));
+            view.UpdateLayout();
+
+            var expandedWidth = workspace.ColumnDefinitions[2].Width.Value;
+
+            compactWidth.Should().BeInRange(240, 380);
+            expandedWidth.Should().BeGreaterThan(compactWidth);
+            expandedWidth.Should().BeLessThanOrEqualTo(380);
+        });
+    }
+
     private static ResourceDictionary LoadTheme() =>
         new()
         {

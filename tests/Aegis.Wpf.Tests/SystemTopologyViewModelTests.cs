@@ -1,5 +1,6 @@
 using Aegis.Wpf.ViewModels.Architecture;
 using FluentAssertions;
+using System.Windows;
 using Xunit;
 
 namespace Aegis.Wpf.Tests;
@@ -112,5 +113,58 @@ public sealed class SystemTopologyViewModelTests
         viewModel.SelectedNode.Should().BeSameAs(node);
         landscape.TopologyEdges.Should().BeEmpty();
         landscape.Relationships.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ViewportResize_RepositionsVisibleNodesWithoutChangingTheirIdentity()
+    {
+        var landscape = new SystemLandscapeViewModel();
+        for (var index = 0; index < 10; index++)
+        {
+            landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+                $"region:{index:D2}",
+                $"Region {index:D2}",
+                "Business",
+                string.Empty,
+                [],
+                [],
+                false));
+        }
+
+        var viewModel = new SystemTopologyViewModel(landscape);
+        var initial = viewModel.VisibleNodes
+            .Select(node => (node.Id, node.Location))
+            .ToArray();
+
+        viewModel.UpdateViewportSize(new Size(1800, 1100));
+
+        var resized = viewModel.VisibleNodes
+            .Select(node => (node.Id, node.Location))
+            .ToArray();
+
+        resized.Select(item => item.Id).Should().Equal(initial.Select(item => item.Id));
+        resized.Select((item, index) => item.Location != initial[index].Location)
+            .Should().ContainTrue();
+    }
+
+    [Fact]
+    public void ViewportResize_IgnoresTransientInvalidMeasurements()
+    {
+        var landscape = new SystemLandscapeViewModel();
+        landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
+            "region:system",
+            "System",
+            "Business",
+            string.Empty,
+            [],
+            [],
+            false));
+
+        var viewModel = new SystemTopologyViewModel(landscape);
+        var initial = viewModel.VisibleNodes.Single().Location;
+
+        viewModel.UpdateViewportSize(new Size(0, double.NaN));
+
+        viewModel.VisibleNodes.Single().Location.Should().Be(initial);
     }
 }

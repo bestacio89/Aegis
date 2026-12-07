@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Windows;
 
 namespace Aegis.Wpf.ViewModels.Architecture;
@@ -16,6 +15,7 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
     private readonly ArchitectureExplorerLayout _layout;
     private ArchitectureExplorerNodeViewModel _root;
     private ArchitectureExplorerNodeViewModel _current;
+    private Size _viewportSize = new(1280, 800);
 
     public SystemTopologyViewModel(
         SystemLandscapeViewModel landscape,
@@ -30,8 +30,6 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
         _current = _root;
         Breadcrumbs.Add(_root);
         RefreshVisibleNodes();
-
-        Landscape.PropertyChanged += HandleLandscapePropertyChanged;
     }
 
     public SystemLandscapeViewModel Landscape { get; }
@@ -66,6 +64,28 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
     public string SelectionStatus => SelectedNode is null
         ? "Select an element to inspect its identity and classification evidence."
         : $"Selected {SelectedNode.Category}: {SelectedNode.Name}.";
+
+    /// <summary>
+    /// Updates the presentation layout for the currently available canvas size.
+    /// Invalid or transient zero-sized measurements are ignored.
+    /// </summary>
+    public void UpdateViewportSize(Size viewportSize)
+    {
+        if (!double.IsFinite(viewportSize.Width)
+            || !double.IsFinite(viewportSize.Height)
+            || viewportSize.Width <= 0
+            || viewportSize.Height <= 0)
+        {
+            return;
+        }
+
+        var normalizedSize = new Size(viewportSize.Width, viewportSize.Height);
+        if (_viewportSize == normalizedSize)
+            return;
+
+        _viewportSize = normalizedSize;
+        RefreshVisibleNodes();
+    }
 
     [RelayCommand]
     private void SelectNode(ArchitectureExplorerNodeViewModel? node)
@@ -130,27 +150,11 @@ public sealed partial class SystemTopologyViewModel : ObservableObject
         RefreshVisibleNodes();
     }
 
-    private void HandleLandscapePropertyChanged(object? sender, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(SystemLandscapeViewModel.TopologyCanvasSize))
-            RefreshProjection();
-    }
-
-    private void RefreshProjection()
-    {
-        _root = _projectionBuilder.Build(Landscape);
-        _current = _root;
-        Breadcrumbs.Clear();
-        Breadcrumbs.Add(_root);
-        SelectedNode = null;
-        RefreshVisibleNodes();
-    }
-
     private void RefreshVisibleNodes()
     {
         VisibleNodes.Clear();
 
-        foreach (var node in _layout.Arrange(_current.Children))
+        foreach (var node in _layout.Arrange(_current.Children, _viewportSize))
             VisibleNodes.Add(node);
 
         OnPropertyChanged(nameof(CurrentNode));

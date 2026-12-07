@@ -42,7 +42,7 @@ The Relationship Ledger remains authoritative for individual dependency relation
 
 \`ArchitectureExplorerLayout\` sorts the currently visible sibling set by category, case-insensitive name, and ordinal identity. Positions are then assigned by a fixed three-column grid.
 
-The layout is independent of collection enumeration, UI selection, timing, and Nodify interaction state. Navigating into a node changes the visible level, not the underlying hierarchy or identity.
+The layout is viewport-aware but deterministic: the available canvas width selects a bounded column count and card width, while available height distributes rows within bounded spacing. Identical hierarchy and viewport dimensions produce identical positions. Invalid transient measurements are ignored by the view model. The layout is independent of collection enumeration, UI selection, timing, and Nodify interaction state. Navigating into a node changes the visible level, not the underlying hierarchy or identity.
 
 ## Read-only interaction contract
 

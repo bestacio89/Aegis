@@ -77,11 +77,11 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     public string ProjectionDescription => GraphProjection switch
     {
         "Architectural components" =>
-            "Logical architecture inferred or declared from code-container membership. Select a component to inspect its incoming and outgoing dependencies.",
+            "Logical architecture components and dependencies aggregated through uniquely resolved code-container membership. External resource interactions remain in System Landscape.",
         "Code containers" =>
-            "Language-native packages, namespaces, and modules. This projection preserves the semantic boundaries discovered by each language provider.",
+            "Language-native packages, namespaces, and modules. Shows directed dependencies between code containers; build-project references and system-level external interactions remain in their respective views.",
         _ =>
-            "Independently discovered build-system modules and project references. This projection describes build boundaries, not logical architecture."
+            "Build-system modules and project references. This projection describes build boundaries, not logical architecture or code-container dependencies."
     };
 
     public ObservableCollection<ArchitectureGraphNodeViewModel> GraphNodes { get; } = new();
@@ -239,15 +239,35 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 || (!_hasUserSelectedProjection && !string.Equals(GraphProjection, preferred, StringComparison.OrdinalIgnoreCase)))
                 GraphProjection = preferred;
 
-            _activeNodes = GraphProjection switch
+            var selectedNodeKind = GraphProjection switch
             {
-                "Architectural components" => logicalNodes.Select(node => new GraphNode(node.GroupKey, node.Name, node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified")).ToArray(),
-                "Code containers" => codeNodes.Select(node => new GraphNode(node.GroupKey, node.Name, node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified")).ToArray(),
-                _ => moduleNodes.Select(node => new GraphNode(node.GroupKey, node.Name, node.ComponentKind ?? "Build module")).ToArray()
+                "Architectural components" => Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.LogicalComponent,
+                "Code containers" => Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.CodeComponent,
+                _ => Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
             };
+            var selectedNodes = GraphProjection switch
+            {
+                "Architectural components" => logicalNodes,
+                "Code containers" => codeNodes,
+                _ => moduleNodes
+            };
+            _activeNodes = selectedNodes
+                .Select(node => new GraphNode(
+                    node.GroupKey,
+                    node.Name,
+                    node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified"))
+                .ToArray();
 
+            var visibleGroupKeys = selectedNodes
+                .Select(node => node.GroupKey)
+                .ToHashSet(StringComparer.Ordinal);
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
-            _activeRelations = rollup.Edges.Select(edge =>
+            _activeRelations = rollup.Edges
+                .Where(edge => visibleGroupKeys.Contains(edge.SourceGroupKey)
+                    && visibleGroupKeys.Contains(edge.TargetGroupKey)
+                    && nodesByGroup[edge.SourceGroupKey].Kind == selectedNodeKind
+                    && nodesByGroup[edge.TargetGroupKey].Kind == selectedNodeKind)
+                .Select(edge =>
             {
                 var source = nodesByGroup[edge.SourceGroupKey];
                 var target = nodesByGroup[edge.TargetGroupKey];
@@ -272,7 +292,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     edge.RelationshipCount);
             }).ToArray();
 
-            TestRelationshipCount = rollup.Edges.Where(edge => string.Equals(edge.Scope, "Test", StringComparison.OrdinalIgnoreCase)).Sum(edge => edge.RelationshipCount);
+            TestRelationshipCount = _activeRelations
+                .Where(edge => string.Equals(edge.Scope, "Test", StringComparison.OrdinalIgnoreCase))
+                .Sum(edge => edge.RelationshipCount);
             OnPropertyChanged(nameof(ProjectionDescription));
             OnPropertyChanged(nameof(ClassificationCoverageSummary));
             OnPropertyChanged(nameof(NodeCountLabel));

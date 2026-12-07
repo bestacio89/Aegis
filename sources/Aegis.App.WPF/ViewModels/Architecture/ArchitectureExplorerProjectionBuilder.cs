@@ -39,7 +39,7 @@ public sealed class ArchitectureExplorerProjectionBuilder
 
             foreach (var child in orderedChildren)
             {
-                foreach (var id in child.LeafComponentIds)
+                foreach (var id in child.ContributingElementIds)
                     contributingIds.Add(id);
             }
 
@@ -124,7 +124,7 @@ public sealed class ArchitectureExplorerProjectionBuilder
 
         foreach (var child in orderedRootChildren)
         {
-            foreach (var id in child.LeafComponentIds)
+            foreach (var id in child.ContributingElementIds)
                 rootIds.Add(id);
         }
 
@@ -234,7 +234,7 @@ public sealed class ArchitectureExplorerProjectionBuilder
 
         foreach (var child in orderedChildren)
         {
-            foreach (var componentId in child.LeafComponentIds)
+            foreach (var componentId in child.ContributingElementIds)
                 ids.Add(componentId);
         }
 

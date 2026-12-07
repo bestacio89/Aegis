@@ -12,7 +12,7 @@ public sealed record ArchitectureExplorerNodeViewModel(
     string Category,
     string Detail,
     IReadOnlyList<ArchitectureExplorerNodeViewModel> Children,
-    IReadOnlyList<string> LeafComponentIds)
+    IReadOnlyList<string> ContributingElementIds)
 {
     public Point Location { get; init; }
 
@@ -24,6 +24,8 @@ public sealed record ArchitectureExplorerNodeViewModel(
     public string AutomationName =>
         $"{Category}: {Name}";
 
+    public string ExploreAutomationName => $"Explore {Name} contents";
+
     public string AutomationHelpText
     {
         get
@@ -31,7 +33,7 @@ public sealed record ArchitectureExplorerNodeViewModel(
             var navigation = HasChildren
                 ? $" Contains {Children.Count} directly accessible elements."
                 : " No child elements are available.";
-            return string.Concat(Detail, navigation);
+            return string.Concat(Detail, $" Identity: {Id}.", navigation);
         }
     }
 }

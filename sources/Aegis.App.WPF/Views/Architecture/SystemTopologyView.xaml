@@ -146,7 +146,7 @@
                                                 Command="{Binding DataContext.NavigateIntoCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
                                                 CommandParameter="{Binding}"
                                                 Visibility="{Binding NavigationVisibility}"
-                                                AutomationProperties.Name="Explore child architecture elements" />
+                                                AutomationProperties.Name="{Binding ExploreAutomationName}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -190,8 +190,8 @@
                         <TextBlock Text="STABLE IDENTITY" Style="{StaticResource Text.Eyebrow}" Margin="0,16,0,4" />
                         <TextBlock Text="{Binding SelectedNode.Id, TargetNullValue='Not selected'}"
                                    FontSize="11" TextWrapping="Wrap" FontFamily="{StaticResource Font.Data}" />
-                        <TextBlock Text="CONTRIBUTING COMPONENT IDS" Style="{StaticResource Text.Eyebrow}" Margin="0,16,0,4" />
-                        <ItemsControl ItemsSource="{Binding SelectedNode.LeafComponentIds}">
+                        <TextBlock Text="CONTRIBUTING ELEMENT IDS" Style="{StaticResource Text.Eyebrow}" Margin="0,16,0,4" />
+                        <ItemsControl ItemsSource="{Binding SelectedNode.ContributingElementIds}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding}" FontSize="11"

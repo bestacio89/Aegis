@@ -52,9 +52,9 @@ public sealed class ArchitectureExplorerProjectionTests
         orders.Children.Should().ContainSingle()
             .Which.Id.Should().Be("code:orders");
 
-        orders.Children[0].LeafComponentIds.Should().ContainSingle()
+        orders.Children[0].ContributingElementIds.Should().ContainSingle()
             .Which.Should().Be("code:orders");
-        commerce.LeafComponentIds.Should().Contain("region:commerce");
+        commerce.ContributingElementIds.Should().Contain("region:commerce");
     }
 
     [Fact]

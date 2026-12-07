@@ -940,12 +940,14 @@ public static class ArchitecturalComponentClassifier
         string projectRoot,
         string role)
     {
-        var normalizedModuleIdentity = Uri.EscapeDataString(
-            ResolveModuleIdentity(component, projectRoot)
-                .Replace('\\', '/')
-                .ToLowerInvariant());
+        var identity = role is "tests" or "testsupport"
+            ? Path.GetFullPath(projectRoot)
+            : ResolveModuleIdentity(component, projectRoot);
 
-        return $"convention:{normalizedModuleIdentity}:{role}";
+        var normalizedIdentity = Uri.EscapeDataString(
+            identity.Replace('\\', '/').ToLowerInvariant());
+
+        return $"convention:{normalizedIdentity}:{role}";
     }
 
     private static string ToDisplayName(string role) =>

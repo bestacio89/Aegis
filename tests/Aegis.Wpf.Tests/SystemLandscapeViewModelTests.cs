@@ -156,7 +156,7 @@ public sealed class SystemLandscapeViewModelTests
     }
 
     [Fact]
-    public void Update_RepresentsMixedOwnershipWithoutAssigningTheGroupToOneRegion()
+    public void Update_ProjectsMixedCodeOwnershipThroughIndividualResolvedMembers()
     {
         var context = CreateContext(
             [
@@ -190,13 +190,16 @@ public sealed class SystemLandscapeViewModelTests
         var viewModel = new SystemLandscapeViewModel();
         viewModel.Update(context);
 
-        var mixedGroup = Assert.Single(viewModel.TopologyNodes.Where(node =>
-            !node.IsRegion && node.LeafComponentIds.Count == 2));
-        Assert.Equal("Mixed ownership", mixedGroup.Category);
-        Assert.Equal(ArchitectureClassificationStatus.Mixed, mixedGroup.ClassificationStatus);
-        Assert.Null(mixedGroup.ParentRegionId);
-        Assert.Equal(2, mixedGroup.ContributingRegionIds.Count);
-        Assert.False(mixedGroup.IsUnclassified);
+        Assert.Contains(viewModel.RootRegions, region =>
+            region.Id == "presentation"
+            && region.CodeContainers.Select(container => container.Id).SequenceEqual(["web"]));
+        Assert.Contains(viewModel.RootRegions, region =>
+            region.Id == "infrastructure"
+            && region.CodeContainers.Select(container => container.Id).SequenceEqual(["persistence"]));
+        Assert.All(viewModel.TopologyNodes, node =>
+            Assert.True(node.IsRegion || node.Category == "External resource"));
+        Assert.DoesNotContain(viewModel.TopologyNodes, node =>
+            node.LeafComponentIds.Count > 1 && !node.IsRegion);
     }
 
     [Fact]

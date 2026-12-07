@@ -46,7 +46,7 @@ public sealed class SystemLandscapeTopologyProjectionTests
         viewModel.SelectedDomain = ArchitectureGraphEdgeDomain.DataAccess.ToString();
         viewModel.SelectedScope = "Production";
 
-        viewModel.VisibleRelationships.Should().ContainSingle().Which.EdgeId.Should().Contain("data-access-edge");
+        viewModel.VisibleRelationships.Should().ContainSingle().Which.ContributingLeafEdgeIds.Should().Contain("data-access-edge");
         viewModel.TopologyNodes.Should().HaveCount(nodeCount);
         viewModel.Relationships.Should().HaveCount(2);
         viewModel.ClearInteractionCommand.Execute(null);
@@ -200,7 +200,7 @@ public sealed class SystemLandscapeTopologyProjectionTests
             new ArchitecturalComponentContext
             {
                 Id = logicalComponentId,
-                Name = logicalComponentId == "orders" ? "Orders" : "Orders",
+                Name = logicalComponentId,
                 Role = "Service"
             }
         ];

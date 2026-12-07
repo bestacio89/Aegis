@@ -342,6 +342,201 @@ public sealed class ArchitecturalComponentClassificationTests
         Assert.Empty(context.ArchitecturalComponents);
     }
 
+    [Theory]
+    [InlineData("C#")]
+    [InlineData("Java")]
+    [InlineData("Kotlin")]
+    [InlineData("TypeScript")]
+    [InlineData("Python")]
+    public void Declared_test_module_role_classifies_code_container_across_languages(string language)
+    {
+        var context = CreateContext(CodeComponent("test-project", "sample.project", language));
+        context.Modules.Add(new ProjectModuleContext
+        {
+            Name = "ProjectUnderTest",
+            Path = "/workspace",
+            ProjectKind = "Test",
+            IsTestProject = true,
+            Languages = [language],
+            Roles = [ProjectModuleRole.Test]
+        });
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Equal("Tests", GetRole(context, "test-project"));
+        Assert.Equal(ArchitectureClassificationSource.ModuleMetadata, membership.ClassificationSource);
+        Assert.Equal("module-role:tests", membership.ClassificationRuleId);
+        Assert.Equal(0.85, membership.Confidence);
+        Assert.Empty(context.ArchitectureClassificationDiagnostics);
+    }
+
+    [Theory]
+    [InlineData("C#")]
+    [InlineData("Java")]
+    [InlineData("Kotlin")]
+    [InlineData("TypeScript")]
+    [InlineData("Python")]
+    public void Multiple_declared_test_modules_share_one_logical_tests_group(string language)
+    {
+        var first = CodeComponent(
+            "unit-tests",
+            "sample.unit.tests",
+            language,
+            "/workspace/tests/unit");
+        var second = CodeComponent(
+            "integration-tests",
+            "sample.integration.tests",
+            language,
+            "/workspace/tests/integration");
+        var context = CreateContext(first, second);
+        context.Modules.AddRange(
+        [
+            new ProjectModuleContext
+            {
+                Name = "UnitTests",
+                Path = "/workspace/tests/unit",
+                ProjectKind = "Test",
+                IsTestProject = true,
+                Roles = [ProjectModuleRole.Test]
+            },
+            new ProjectModuleContext
+            {
+                Name = "IntegrationTests",
+                Path = "/workspace/tests/integration",
+                ProjectKind = "Test",
+                IsTestProject = true,
+                Roles = [ProjectModuleRole.Test]
+            }
+        ]);
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        Assert.Equal(2, context.ArchitecturalComponentMemberships.Count);
+        Assert.All(context.ArchitecturalComponentMemberships,
+            membership => Assert.Equal("Tests", GetRole(context, membership.CodeComponentId)));
+        Assert.Single(context.ArchitecturalComponents);
+        Assert.Equal("Tests", context.ArchitecturalComponents[0].Name);
+        Assert.Equal(
+            context.ArchitecturalComponentMemberships[0].ArchitecturalComponentId,
+            context.ArchitecturalComponentMemberships[1].ArchitecturalComponentId);
+    }
+
+    [Fact]
+    public void Declared_test_support_module_is_not_collapsed_into_shared_or_production_library()
+    {
+        var context = CreateContext(CodeComponent("test-support", "sample.utilities", "C#"));
+        context.Modules.Add(new ProjectModuleContext
+        {
+            Name = "TestingUtilities",
+            Path = "/workspace",
+            ProjectKind = "TestSupport",
+            IsTestSupport = true,
+            Languages = ["C#"],
+            Roles = [ProjectModuleRole.TestSupport, ProjectModuleRole.Shared]
+        });
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Equal("TestSupport", GetRole(context, "test-support"));
+        Assert.Equal("module-role:testsupport", membership.ClassificationRuleId);
+        Assert.Equal("Test Support", context.ArchitecturalComponents.Single().Name);
+    }
+
+    [Fact]
+    public void Test_source_ownership_does_not_reclassify_a_production_module_as_tests()
+    {
+        var component = new ArchitectureComponentContext
+        {
+            Id = "mixed-source-project",
+            Name = "Orders.Application",
+            QualifiedName = "Orders.Application",
+            Language = "C#",
+            ComponentKind = "Project",
+            BuildModuleName = "Orders.Application",
+            BuildModulePath = "/workspace",
+            SourceOwnerships = ["Production", "Test"],
+            ProductionSymbolCount = 8,
+            TestSymbolCount = 4
+        };
+        var context = CreateContext(component);
+        context.Modules.Add(new ProjectModuleContext
+        {
+            Name = "Orders.Application",
+            Path = "/workspace",
+            ProjectKind = "BackendApplication",
+            Roles = [ProjectModuleRole.Backend],
+            IsTestProject = false,
+            IsTestSupport = false
+        });
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Equal("Application", GetRole(context, "mixed-source-project"));
+        Assert.Equal(4, component.TestSymbolCount);
+        Assert.Equal(8, component.ProductionSymbolCount);
+    }
+
+    [Fact]
+    public void Conflicting_test_and_test_support_module_metadata_remains_unclassified()
+    {
+        var context = CreateContext(CodeComponent("conflicting-test-module", "sample.project", "C#"));
+        context.Modules.Add(new ProjectModuleContext
+        {
+            Name = "ProjectTests",
+            Path = "/workspace",
+            Roles = [ProjectModuleRole.Test, ProjectModuleRole.TestSupport]
+        });
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingModuleRoles");
+    }
+
+    [Fact]
+    public void Explicit_mapping_remains_authoritative_over_declared_test_module_role()
+    {
+        var component = new ArchitectureComponentContext
+        {
+            Id = "mapped-test-project",
+            Name = "ProjectTests",
+            QualifiedName = "ProjectTests",
+            Language = "C#",
+            ComponentKind = "Project",
+            BuildModuleName = "ProjectTests",
+            BuildModulePath = "/workspace",
+            ProductionSymbolCount = 1
+        };
+        var context = CreateContext(component);
+        context.Modules.Add(new ProjectModuleContext
+        {
+            Name = "ProjectTests",
+            Path = "/workspace",
+            IsTestProject = true,
+            Roles = [ProjectModuleRole.Test]
+        });
+
+        var configuration = new ArchitectureMapConfiguration
+        {
+            Mappings =
+            [
+                Mapping("test-override", "quality-assurance", "Quality Assurance",
+                    ArchitectureMappingMatchKind.Module, "ProjectTests")
+            ]
+        };
+
+        ArchitecturalComponentClassifier.Classify(context, configuration);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Equal("quality-assurance", membership.ArchitecturalComponentId);
+        Assert.Equal(ArchitectureClassificationSource.ExplicitMapping, membership.ClassificationSource);
+    }
+
     private static ArchitecturalComponentMembership GetMembership(
         ProjectArchitectureContext context,
         string codeComponentId) =>
@@ -403,7 +598,8 @@ public sealed class ArchitecturalComponentClassificationTests
     private static ArchitectureComponentContext CodeComponent(
         string id,
         string qualifiedName,
-        string language) =>
+        string language,
+        string buildModulePath = "/workspace") =>
         new()
         {
             Id = id,
@@ -412,7 +608,7 @@ public sealed class ArchitecturalComponentClassificationTests
             Language = language,
             ComponentKind = "Package",
             BuildModuleName = "sample",
-            BuildModulePath = "/workspace",
+            BuildModulePath = buildModulePath,
             ProductionSymbolCount = 3
         };
 

@@ -40,8 +40,8 @@ internal static class ArchitecturalRoleTaxonomy
         return roles.Length switch
         {
             0 => TaxonomyInference.NotApplicable,
-            1 => new TaxonomyInference(roles[0], false, true),
-            _ => new TaxonomyInference(null, true, true)
+            1 => new TaxonomyInference(roles[0], false, true, roles),
+            _ => new TaxonomyInference(null, true, true, roles)
         };
     }
 
@@ -78,8 +78,9 @@ internal static class ArchitecturalRoleTaxonomy
     internal sealed record TaxonomyInference(
         string? Role,
         bool IsAmbiguous,
-        bool IsApplicable)
+        bool IsApplicable,
+        IReadOnlyList<string> Roles)
     {
-        public static TaxonomyInference NotApplicable { get; } = new(null, false, false);
+        public static TaxonomyInference NotApplicable { get; } = new(null, false, false, []);
     }
 }

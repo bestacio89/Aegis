@@ -19,6 +19,10 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private const double GraphTopMargin = 88;
     private const double GraphColumnSpacing = 292;
     private const double GraphRowSpacing = 104;
+    private const double MinimumGraphZoom = 0.25;
+    private const double MaximumGraphZoom = 2.0;
+    private const double GraphZoomStep = 0.1;
+    private const double GraphFitPadding = 48;
 
     private ProjectArchitectureContext? _context;
     private readonly ArchitectureGraphViewOptions _graphOptions;
@@ -26,6 +30,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private IReadOnlyList<GraphNode> _activeNodes = [];
     private bool _refreshingProjection;
     private bool _hasUserSelectedProjection;
+    private bool _fitToView;
+    private double _viewportWidth;
+    private double _viewportHeight;
 
     public DependencyGraphViewModel(ArchitectureGraphViewOptions? graphOptions = null)
     {
@@ -64,17 +71,17 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         _ => "BUILD MODULES"
     };
 
-    public string ClassificationCoverageSummary { get; private set; } =
-        "Classification coverage is not available until an assessment is loaded.";
+    public string ResponsibilityResolutionSummary { get; private set; } =
+        "Responsibility resolution is not available until an assessment is loaded.";
 
     public string ProjectionDescription => GraphProjection switch
     {
         "Architectural components" =>
-            "Logical architecture inferred or declared from code-container membership. Select a component to inspect its incoming and outgoing dependencies.",
+            "Logical architecture components and dependencies aggregated through uniquely resolved code-container membership. External resource interactions remain in System Landscape.",
         "Code containers" =>
-            "Language-native packages, namespaces, and modules. This projection preserves the semantic boundaries discovered by each language provider.",
+            "Language-native packages, namespaces, and modules. Shows directed dependencies between code containers; build references are promoted only when each module maps to exactly one code container. Ambiguous mappings remain in Build modules and the Relationship Ledger.",
         _ =>
-            "Independently discovered build-system modules and project references. This projection describes build boundaries, not logical architecture."
+            "Build-system modules and project references. This projection describes build boundaries, not logical architecture or code-container dependencies."
     };
 
     public ObservableCollection<ArchitectureGraphNodeViewModel> GraphNodes { get; } = new();
@@ -97,6 +104,65 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     [ObservableProperty] private int layerCount;
     [ObservableProperty] private double graphWidth = 960;
     [ObservableProperty] private double graphHeight = 520;
+    [ObservableProperty] private double graphZoom = 1.0;
+    [ObservableProperty] private bool isInspectorVisible;
+
+    public double ScaledGraphWidth => Math.Ceiling(GraphWidth * GraphZoom);
+
+    public double ScaledGraphHeight => Math.Ceiling(GraphHeight * GraphZoom);
+
+    public string GraphZoomLabel => $"{GraphZoom:P0}";
+
+    partial void OnGraphZoomChanged(double value)
+    {
+        OnPropertyChanged(nameof(ScaledGraphWidth));
+        OnPropertyChanged(nameof(ScaledGraphHeight));
+        OnPropertyChanged(nameof(GraphZoomLabel));
+    }
+
+    partial void OnGraphWidthChanged(double value) =>
+        OnPropertyChanged(nameof(ScaledGraphWidth));
+
+    partial void OnGraphHeightChanged(double value) =>
+        OnPropertyChanged(nameof(ScaledGraphHeight));
+
+    public void UpdateViewportSize(double width, double height)
+    {
+        if (!double.IsFinite(width)
+            || !double.IsFinite(height)
+            || width <= 0
+            || height <= 0)
+        {
+            return;
+        }
+
+        if (Math.Abs(_viewportWidth - width) < 0.5
+            && Math.Abs(_viewportHeight - height) < 0.5)
+        {
+            return;
+        }
+
+        _viewportWidth = width;
+        _viewportHeight = height;
+
+        if (_fitToView)
+            ApplyFitZoom();
+    }
+
+    private void ApplyFitZoom()
+    {
+        if (_viewportWidth <= 0 || _viewportHeight <= 0)
+            return;
+
+        var availableWidth = Math.Max(1, _viewportWidth - GraphFitPadding);
+        var availableHeight = Math.Max(1, _viewportHeight - GraphFitPadding);
+        var widthScale = availableWidth / Math.Max(1, GraphWidth);
+        var heightScale = availableHeight / Math.Max(1, GraphHeight);
+        GraphZoom = Math.Clamp(
+            Math.Min(widthScale, heightScale),
+            MinimumGraphZoom,
+            MaximumGraphZoom);
+    }
 
     partial void OnSearchTextChanged(string value) => RefreshFilter();
 
@@ -156,13 +222,27 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             var codeNodes = rollup.Nodes.Where(node => node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.CodeComponent).ToArray();
             var moduleNodes = rollup.Nodes.Where(node => node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule).ToArray();
             var productionContainers = _context?.ProductionComponents ?? [];
-            var classifiedIds = (_context?.ArchitecturalComponentMemberships ?? [])
-                .Where(item => item.ClassificationSource != Aegis.Shared.Architecture.Enums.ArchitectureClassificationSource.Unclassified && !string.IsNullOrWhiteSpace(item.ArchitecturalComponentId))
-                .Select(item => item.CodeComponentId).ToHashSet(StringComparer.Ordinal);
-            var classified = productionContainers.Count(item => classifiedIds.Contains(item.Id));
-            var unclassified = Math.Max(0, productionContainers.Count - classified);
+            var logicalComponentIds = (_context?.ArchitecturalComponents ?? [])
+                .Where(component => !string.IsNullOrWhiteSpace(component.Id))
+                .Select(component => component.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var resolvedMemberships = (_context?.ArchitecturalComponentMemberships ?? [])
+                .Where(item => !string.IsNullOrWhiteSpace(item.CodeComponentId))
+                .GroupBy(item => item.CodeComponentId, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1)
+                .Select(group => group.Single())
+                .Where(item =>
+                    item.ClassificationSource != Aegis.Shared.Architecture.Enums.ArchitectureClassificationSource.Unclassified
+                    && !string.IsNullOrWhiteSpace(item.ArchitecturalComponentId)
+                    && double.IsFinite(item.Confidence)
+                    && item.Confidence is >= 0 and <= 1
+                    && logicalComponentIds.Contains(item.ArchitecturalComponentId))
+                .Select(item => item.CodeComponentId)
+                .ToHashSet(StringComparer.Ordinal);
+            var resolvedResponsibilities = productionContainers.Count(item => resolvedMemberships.Contains(item.Id));
+            var unresolvedResponsibilities = Math.Max(0, productionContainers.Count - resolvedResponsibilities);
             var diagnostics = _context?.ArchitectureClassificationDiagnostics.Count(item => item.AffectsCoverage) ?? 0;
-            ClassificationCoverageSummary = $"Classification coverage: {classified:N0}/{productionContainers.Count:N0} production code containers classified; {unclassified:N0} unclassified; {diagnostics:N0} coverage diagnostics.";
+            ResponsibilityResolutionSummary = $"Responsibility resolution: {resolvedResponsibilities:N0}/{productionContainers.Count:N0} production code containers have resolved architectural responsibilities; {unresolvedResponsibilities:N0} unresolved; {diagnostics:N0} coverage diagnostics.";
 
             var options = new List<string> { "Build modules" };
             if (codeNodes.Length > 0) options.Add("Code containers");
@@ -173,27 +253,82 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 || (!_hasUserSelectedProjection && !string.Equals(GraphProjection, preferred, StringComparison.OrdinalIgnoreCase)))
                 GraphProjection = preferred;
 
-            _activeNodes = GraphProjection switch
+            var selectedNodeKind = GraphProjection switch
             {
-                "Architectural components" => logicalNodes.Select(node => new GraphNode(node.GroupKey, node.Name, node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified")).ToArray(),
-                "Code containers" => codeNodes.Select(node => new GraphNode(node.GroupKey, node.Name, node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified")).ToArray(),
-                _ => moduleNodes.Select(node => new GraphNode(node.GroupKey, node.Name, node.ComponentKind ?? "Build module")).ToArray()
+                "Architectural components" => Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.LogicalComponent,
+                "Code containers" => Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.CodeComponent,
+                _ => Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
             };
+            var selectedNodes = GraphProjection switch
+            {
+                "Architectural components" => logicalNodes,
+                "Code containers" => codeNodes,
+                _ => moduleNodes
+            };
+            _activeNodes = selectedNodes
+                .Select(node => new GraphNode(
+                    node.GroupKey,
+                    node.Name,
+                    node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified"))
+                .ToArray();
 
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
-            _activeRelations = rollup.Edges.Select(edge =>
+            var codeGroupsByModulePath = codeNodes
+                .Where(node => node.LeafComponentIds.Count == 1)
+                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
+                .Where(item => item.Path is not null)
+                .GroupBy(item => item.Path!, ModulePathComparer)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single().Node.GroupKey, ModulePathComparer);
+            var codeGroupByBuildModule = moduleNodes
+                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
+                .Where(item => item.Path is not null && codeGroupsByModulePath.ContainsKey(item.Path))
+                .ToDictionary(
+                    item => item.Node.GroupKey,
+                    item => codeGroupsByModulePath[item.Path!],
+                    StringComparer.Ordinal);
+
+            var projectedRelations = rollup.Edges
+                .Select(edge =>
+                {
+                    var source = nodesByGroup[edge.SourceGroupKey];
+                    var target = nodesByGroup[edge.TargetGroupKey];
+                    if (source.Kind == selectedNodeKind && target.Kind == selectedNodeKind)
+                        return (Edge: edge, SourceGroupKey: edge.SourceGroupKey, TargetGroupKey: edge.TargetGroupKey);
+
+                    if (string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                        && source.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
+                        && target.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
+                        && codeGroupByBuildModule.TryGetValue(edge.SourceGroupKey, out var codeSource)
+                        && codeGroupByBuildModule.TryGetValue(edge.TargetGroupKey, out var codeTarget))
+                    {
+                        return (Edge: edge, SourceGroupKey: codeSource, TargetGroupKey: codeTarget);
+                    }
+
+                    return (Edge: (ArchitectureGraphRollupEdge?)null,
+                        SourceGroupKey: string.Empty, TargetGroupKey: string.Empty);
+                })
+                .Where(item => item.Edge is not null)
+                .OrderBy(item => item.SourceGroupKey, StringComparer.Ordinal)
+                .ThenBy(item => item.TargetGroupKey, StringComparer.Ordinal)
+                .ThenBy(item => item.Edge!.Domain)
+                .ThenBy(item => item.Edge!.Scope, StringComparer.Ordinal)
+                .ToArray();
+
+            _activeRelations = projectedRelations.Select(item =>
             {
-                var source = nodesByGroup[edge.SourceGroupKey];
-                var target = nodesByGroup[edge.TargetGroupKey];
+                var edge = item.Edge!;
+                var source = nodesByGroup[item.SourceGroupKey];
+                var target = nodesByGroup[item.TargetGroupKey];
                 var knownKinds = edge.RelationshipKinds.Where(kind => kind != Aegis.Shared.Architecture.Enums.ArchitectureRelationshipKind.Unknown).Select(kind => kind.ToString()).ToArray();
                 var type = knownKinds.Length > 0 ? string.Join(", ", knownKinds) : string.Join(", ", edge.ProviderRelationshipKinds);
                 var evidence = string.Join(", ", edge.Evidence.Select(item => $"{item.Domain}[{item.OccurrenceIndex}]"));
                 return new GraphRelation(
-                    $"{edge.SourceGroupKey}->{edge.TargetGroupKey}:{edge.Domain}:{edge.Scope}",
+                    $"{item.SourceGroupKey}->{item.TargetGroupKey}:{edge.Domain}:{edge.Scope}",
                     edge.Domain.ToString(),
                     edge.Scope,
-                    edge.SourceGroupKey,
-                    edge.TargetGroupKey,
+                    item.SourceGroupKey,
+                    item.TargetGroupKey,
                     source.Name,
                     target.Name,
                     source.ArchitecturalRole ?? source.ComponentKind ?? source.ResourceKind ?? source.Kind.ToString(),
@@ -206,9 +341,11 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     edge.RelationshipCount);
             }).ToArray();
 
-            TestRelationshipCount = rollup.Edges.Where(edge => string.Equals(edge.Scope, "Test", StringComparison.OrdinalIgnoreCase)).Sum(edge => edge.RelationshipCount);
+            TestRelationshipCount = _activeRelations
+                .Where(edge => string.Equals(edge.Scope, "Test", StringComparison.OrdinalIgnoreCase))
+                .Sum(edge => edge.RelationshipCount);
             OnPropertyChanged(nameof(ProjectionDescription));
-            OnPropertyChanged(nameof(ClassificationCoverageSummary));
+            OnPropertyChanged(nameof(ResponsibilityResolutionSummary));
             OnPropertyChanged(nameof(NodeCountLabel));
             OnPropertyChanged(nameof(GraphProjectionOptions));
             LayerFilters = ["All", .. _activeRelations.SelectMany(item => new[] { item.SourceLayer, item.TargetLayer })
@@ -240,6 +377,38 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     {
         SelectedGraphNode = ReferenceEquals(SelectedGraphNode, node) ? null : node;
         RefreshFilter();
+    }
+
+    [RelayCommand]
+    private void ZoomIn()
+    {
+        _fitToView = false;
+        GraphZoom = Math.Min(
+            MaximumGraphZoom,
+            Math.Round(GraphZoom + GraphZoomStep, 2));
+    }
+
+    [RelayCommand]
+    private void ZoomOut()
+    {
+        _fitToView = false;
+        GraphZoom = Math.Max(
+            MinimumGraphZoom,
+            Math.Round(GraphZoom - GraphZoomStep, 2));
+    }
+
+    [RelayCommand]
+    private void ResetGraphZoom()
+    {
+        _fitToView = false;
+        GraphZoom = 1.0;
+    }
+
+    [RelayCommand]
+    private void FitGraphToView()
+    {
+        _fitToView = true;
+        ApplyFitZoom();
     }
 
     private void RefreshFilter()
@@ -311,6 +480,8 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         {
             GraphWidth = 960;
             GraphHeight = 520;
+            if (_fitToView)
+                ApplyFitZoom();
             return;
         }
 
@@ -484,6 +655,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         GraphWidth = Math.Max(960, graphRight + 48);
         GraphHeight = Math.Max(520, graphBottom + 48);
+
+        if (_fitToView)
+            ApplyFitZoom();
     }
 
     private bool MatchesNodeFilter(GraphNode node)
@@ -527,6 +701,25 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         if (!string.IsNullOrWhiteSpace(layer))
             layers.Add(layer.Trim());
+    }
+
+    private static StringComparer ModulePathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static string? NormalizeModulePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or IOException)
+        {
+            return null;
+        }
     }
 
     private static bool Contains(string? value, string query) =>

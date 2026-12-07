@@ -6,7 +6,8 @@ namespace Aegis.Wpf.ViewModels.Architecture;
 
 public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
 {
-    private readonly SystemLandscapeViewModel _systemLandscape;
+    private readonly SystemOverviewViewModel _systemOverview;
+    private readonly SystemTopologyViewModel _systemTopology;
     private readonly ArchitectureOverviewViewModel _overview;
     private readonly DependencyGraphViewModel _dependencyGraph;
     private readonly RelationshipLedgerViewModel _relationshipLedger;
@@ -23,7 +24,8 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
     private ArchitectureTab? _selectedTab;
 
     public ArchitectureWorkspaceViewModel(
-        SystemLandscapeViewModel systemLandscape,
+        SystemOverviewViewModel systemOverview,
+        SystemTopologyViewModel systemTopology,
         ArchitectureOverviewViewModel overview,
         DependencyGraphViewModel dependencyGraph,
         RelationshipLedgerViewModel relationshipLedger,
@@ -36,7 +38,8 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
         FindingsLedgerViewModel findings,
         ReportVisualizationViewModel reports)
     {
-        _systemLandscape = systemLandscape ?? throw new ArgumentNullException(nameof(systemLandscape));
+        _systemOverview = systemOverview ?? throw new ArgumentNullException(nameof(systemOverview));
+        _systemTopology = systemTopology ?? throw new ArgumentNullException(nameof(systemTopology));
         _overview = overview ?? throw new ArgumentNullException(nameof(overview));
         _dependencyGraph = dependencyGraph ?? throw new ArgumentNullException(nameof(dependencyGraph));
         _relationshipLedger = relationshipLedger ?? throw new ArgumentNullException(nameof(relationshipLedger));
@@ -54,8 +57,11 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
             new ArchitectureWorkspaceSection(
                 "System",
                 "⌂",
-                "Explore the system landscape, its logical boundaries, implementation units, and external resources.",
-                [new ArchitectureTab("System Landscape", "⌂", _systemLandscape)]),
+                "Understand the system inventory and explore its deterministic component topology.",
+                [
+                    new ArchitectureTab("System Overview", "⌂", _systemOverview),
+                    new ArchitectureTab("System Topology", "⌗", _systemTopology)
+                ]),
             new ArchitectureWorkspaceSection(
                 "Assessment",
                 "◈",
@@ -172,6 +178,8 @@ public sealed class ArchitectureWorkspaceViewModel : INotifyPropertyChanged
             return;
 
         var normalizedName = name.Trim();
+        if (normalizedName.Equals("System Landscape", StringComparison.OrdinalIgnoreCase))
+            normalizedName = "System Overview";
         if (normalizedName.Equals("Rules", StringComparison.OrdinalIgnoreCase) ||
             normalizedName.Equals("Rules & Findings", StringComparison.OrdinalIgnoreCase))
             normalizedName = "Rules & Metrics";

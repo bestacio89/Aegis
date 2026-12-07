@@ -18,7 +18,8 @@ public sealed class ArchitectureWorkspaceViewModelTests
 
         workspace.Tabs.Select(tab => tab.Name)
             .Should().Equal(
-                "System Landscape",
+                "System Overview",
+                "System Topology",
                 "Overview",
                 "Business View",
                 "Services View",
@@ -36,17 +37,31 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Fact]
-    public void Constructor_SelectsSystemLandscapeAsTheInitialDestination()
+    public void SystemOverviewAndTopology_ShareOneProjectionInstance()
+    {
+        var workspace = CreateWorkspace();
+        var overview = workspace.Tabs.Single(tab => tab.Name == "System Overview")
+            .ViewModel.Should().BeOfType<SystemOverviewViewModel>().Which;
+        var topology = workspace.Tabs.Single(tab => tab.Name == "System Topology")
+            .ViewModel.Should().BeOfType<SystemTopologyViewModel>().Which;
+
+        overview.Landscape.Should().BeSameAs(topology.Landscape);
+    }
+
+    [Fact]
+    public void Constructor_SelectsSystemOverviewAsTheInitialDestination()
     {
         var workspace = CreateWorkspace();
 
         workspace.SelectedSection.Should().BeSameAs(workspace.Sections[0]);
         workspace.SelectedTab.Should().BeSameAs(workspace.Sections[0].Tabs[0]);
         workspace.ActiveContent.Should().BeSameAs(workspace.SelectedTab!.ViewModel);
-        workspace.SectionViewCount.Should().Be(1);
+        workspace.SectionViewCount.Should().Be(2);
     }
 
     [Theory]
+    [InlineData("System Overview", "System")]
+    [InlineData("System Topology", "System")]
     [InlineData("Business View", "Classification")]
     [InlineData("Services View", "Classification")]
     [InlineData("Relationship Ledger", "Dependencies")]
@@ -76,15 +91,19 @@ public sealed class ArchitectureWorkspaceViewModelTests
     }
 
     [Theory]
-    [InlineData("Rules", "Rules & Metrics")]
-    [InlineData("Rules & Findings", "Rules & Metrics")]
-    [InlineData("rules & metrics", "Rules & Metrics")]
-    public void SelectTab_ResolvesHistoricalAliases(string requestedName, string expectedName)
+    [InlineData("System Landscape", "System Overview", "System")]
+    [InlineData("Rules", "Rules & Metrics", "Governance")]
+    [InlineData("Rules & Findings", "Rules & Metrics", "Governance")]
+    [InlineData("rules & metrics", "Rules & Metrics", "Governance")]
+    public void SelectTab_ResolvesHistoricalAliases(
+        string requestedName,
+        string expectedName,
+        string expectedSection)
     {
         var workspace = CreateWorkspace();
         workspace.SelectTab(requestedName);
         workspace.SelectedTab!.Name.Should().Be(expectedName);
-        workspace.SelectedSection!.Name.Should().Be("Governance");
+        workspace.SelectedSection!.Name.Should().Be(expectedSection);
     }
 
     [Fact]
@@ -130,8 +149,10 @@ public sealed class ArchitectureWorkspaceViewModelTests
     private static ArchitectureWorkspaceViewModel CreateWorkspace()
     {
         var builder = new ClassificationIntelligenceProjectionBuilder();
+        var systemProjection = new SystemLandscapeViewModel();
         return new ArchitectureWorkspaceViewModel(
-            new SystemLandscapeViewModel(),
+            new SystemOverviewViewModel(systemProjection),
+            new SystemTopologyViewModel(systemProjection),
             new ArchitectureOverviewViewModel(),
             new DependencyGraphViewModel(),
             new RelationshipLedgerViewModel(),

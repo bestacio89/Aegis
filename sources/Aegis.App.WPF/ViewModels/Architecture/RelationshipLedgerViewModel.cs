@@ -115,13 +115,41 @@ public sealed partial class RelationshipLedgerViewModel : ObservableObject
             ResourceKind = node.ResourceKind, ResourceProvider = node.ResourceProvider, ResourceIdentity = node.ResourceIdentity,
             IsTestScoped = node.IsTestScoped
         }, StringComparer.Ordinal);
+        var representedLeafEdgeIds = rollup.Edges
+            .SelectMany(edge => edge.LeafEdgeIds)
+            .ToHashSet(StringComparer.Ordinal);
+        var sourceNodesById = projection.Nodes
+            .Where(node => !string.IsNullOrWhiteSpace(node.Id))
+            .GroupBy(node => node.Id, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+        var groupByLeafId = rollup.Nodes
+            .SelectMany(node => node.LeafComponentIds.Select(leafId => (LeafId: leafId, node.GroupKey)))
+            .GroupBy(item => item.LeafId, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().GroupKey, StringComparer.Ordinal);
+
+        // Rollup intentionally converts same-group edges into aggregate node counters.
+        // The ledger must still retain each original edge and its evidence occurrence.
+        // The same fallback also preserves edges whose endpoints could not be rolled up.
+        var collapsedOrUnresolvedRecords = projection.Edges
+            .Where(edge => !representedLeafEdgeIds.Contains(edge.Id))
+            .Select(edge => CreateRelationshipRecord(
+                edge,
+                sourceNodesById,
+                groupByLeafId,
+                rollup.Depth));
+
         var dependencies = rollup.Edges
             .Select(edge => CreateRelationshipRecord(edge, nodesById))
-            .Where(record => record is not null).Cast<ArchitectureRelationshipRecordViewModel>()
+            .Where(record => record is not null)
+            .Cast<ArchitectureRelationshipRecordViewModel>()
+            .Concat(collapsedOrUnresolvedRecords)
             .OrderBy(record => record.GraphDomain, StringComparer.OrdinalIgnoreCase)
             .ThenBy(record => record.Source, StringComparer.OrdinalIgnoreCase)
             .ThenBy(record => record.Target, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(record => record.GraphEdgeId, StringComparer.Ordinal).ToArray();
+            .ThenBy(record => record.GraphEdgeId, StringComparer.Ordinal)
+            .ToArray();
 
         SelectedDependency = null;
         Dependencies = new ObservableCollection<ArchitectureRelationshipRecordViewModel>(dependencies);
@@ -180,16 +208,7 @@ public sealed partial class RelationshipLedgerViewModel : ObservableObject
         {
             GraphEdgeId = $"{edge.SourceGroupKey}->{edge.TargetGroupKey}:{edge.Domain}:{edge.Scope}",
             GraphDomain = edge.Domain.ToString(),
-            RelationshipLevel = edge.Domain switch
-            {
-                ArchitectureGraphEdgeDomain.Build => "Build topology",
-                ArchitectureGraphEdgeDomain.NativeSemantic => "Native semantics",
-                ArchitectureGraphEdgeDomain.Messaging => "Messaging",
-                ArchitectureGraphEdgeDomain.Rpc => "RPC",
-                ArchitectureGraphEdgeDomain.DataAccess => "Data access",
-                ArchitectureGraphEdgeDomain.Api => "HTTP / API",
-                _ => "Unknown graph domain"
-            },
+            RelationshipLevel = GetRelationshipLevel(edge.Domain),
             Source = source.Name, SourceLayer = GetNodeClassification(source), SourceProjectPath = source.ModulePath ?? string.Empty,
             Target = target.Name, TargetLayer = GetNodeClassification(target), TargetProjectPath = target.ModulePath ?? string.Empty,
             DependencyType = type, ProviderRelationshipKind = providerKind, Direction = $"{source.Name} → {target.Name}",
@@ -200,6 +219,69 @@ public sealed partial class RelationshipLedgerViewModel : ObservableObject
             EvidenceFiles = edge.EvidenceFiles
         };
     }
+
+    private static ArchitectureRelationshipRecordViewModel CreateRelationshipRecord(
+        ArchitectureGraphEdge edge,
+        IReadOnlyDictionary<string, ArchitectureGraphNode> sourceNodesById,
+        IReadOnlyDictionary<string, string> groupByLeafId,
+        int groupDepth)
+    {
+        sourceNodesById.TryGetValue(edge.SourceNodeId, out var source);
+        sourceNodesById.TryGetValue(edge.TargetNodeId, out var target);
+        var kinds = edge.RelationshipKinds
+            .Select(kind => kind.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(kind => kind, StringComparer.Ordinal)
+            .ToArray();
+        var classified = kinds
+            .Where(kind => !kind.Equals(nameof(ArchitectureRelationshipKind.Unknown), StringComparison.Ordinal))
+            .ToArray();
+        var providerKind = edge.ProviderRelationshipKind;
+        var type = classified.Length > 0
+            ? string.Join(", ", classified)
+            : !string.IsNullOrWhiteSpace(providerKind)
+                ? providerKind
+                : kinds.Length > 0 ? string.Join(", ", kinds) : "Unclassified";
+        var isInternal = groupByLeafId.TryGetValue(edge.SourceNodeId, out var sourceGroup)
+            && groupByLeafId.TryGetValue(edge.TargetNodeId, out var targetGroup)
+            && string.Equals(sourceGroup, targetGroup, StringComparison.Ordinal);
+
+        return new ArchitectureRelationshipRecordViewModel
+        {
+            GraphEdgeId = edge.Id,
+            GraphDomain = edge.Domain.ToString(),
+            RelationshipLevel = GetRelationshipLevel(edge.Domain),
+            Source = source?.Name ?? edge.SourceNodeId,
+            SourceLayer = source is null ? "Unresolved endpoint" : GetNodeClassification(source),
+            SourceProjectPath = source?.ModulePath ?? string.Empty,
+            Target = target?.Name ?? edge.TargetNodeId,
+            TargetLayer = target is null ? "Unresolved endpoint" : GetNodeClassification(target),
+            TargetProjectPath = target?.ModulePath ?? string.Empty,
+            DependencyType = type,
+            ProviderRelationshipKind = providerKind,
+            Direction = $"{source?.Name ?? edge.SourceNodeId} → {target?.Name ?? edge.TargetNodeId}",
+            Scope = edge.Scope,
+            RelationshipCount = edge.RelationshipCount,
+            GroupDepth = groupDepth,
+            EvidenceOccurrenceCount = edge.Evidence.Count,
+            IsInternal = isInternal,
+            EvidenceReferences = FormatGraphEvidenceReferences(edge.Evidence),
+            ContributingLeafEdgeIds = [edge.Id],
+            EvidenceFiles = edge.EvidenceFiles
+        };
+    }
+
+    private static string GetRelationshipLevel(ArchitectureGraphEdgeDomain domain) =>
+        domain switch
+        {
+            ArchitectureGraphEdgeDomain.Build => "Build topology",
+            ArchitectureGraphEdgeDomain.NativeSemantic => "Native semantics",
+            ArchitectureGraphEdgeDomain.Messaging => "Messaging",
+            ArchitectureGraphEdgeDomain.Rpc => "RPC",
+            ArchitectureGraphEdgeDomain.DataAccess => "Data access",
+            ArchitectureGraphEdgeDomain.Api => "HTTP / API",
+            _ => "Unknown graph domain"
+        };
 
     private static string GetNodeClassification(ArchitectureGraphNode node) =>
         node.ResourceKind

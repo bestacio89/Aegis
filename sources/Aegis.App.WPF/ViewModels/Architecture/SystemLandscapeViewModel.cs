@@ -449,6 +449,26 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
             codeOwnerGroupByLeafId.Add(codeNode.Id, ownerGroupId);
         }
 
+        var codeOwnersByModulePath = sourceNodes.Values
+            .Where(node => node.Kind == ArchitectureGraphNodeKind.CodeComponent
+                && codeOwnerGroupByLeafId.ContainsKey(node.Id))
+            .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
+            .Where(item => item.Path is not null)
+            .GroupBy(item => item.Path!, ModulePathComparer)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(
+                group => group.Key,
+                group => codeOwnerGroupByLeafId[group.Single().Node.Id],
+                ModulePathComparer);
+        var moduleOwnerGroupById = sourceNodes.Values
+            .Where(node => node.Kind == ArchitectureGraphNodeKind.BuildModule)
+            .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
+            .Where(item => item.Path is not null && codeOwnersByModulePath.ContainsKey(item.Path))
+            .ToDictionary(
+                item => item.Node.Id,
+                item => codeOwnersByModulePath[item.Path!],
+                StringComparer.Ordinal);
+
         string? ResolveSystemEndpoint(string nodeId)
         {
             if (!sourceNodes.TryGetValue(nodeId, out var node))
@@ -460,6 +480,8 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                     regionGroupByLeafId.GetValueOrDefault(nodeId),
                 ArchitectureGraphNodeKind.CodeComponent =>
                     codeOwnerGroupByLeafId.GetValueOrDefault(nodeId),
+                ArchitectureGraphNodeKind.BuildModule =>
+                    moduleOwnerGroupById.GetValueOrDefault(nodeId),
                 ArchitectureGraphNodeKind.ExternalResource =>
                     topologyNodesById.ContainsKey(nodeId) ? nodeId : null,
                 _ => null
@@ -469,12 +491,14 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
         var aggregates = new Dictionary<SystemRelationshipKey, SystemRelationshipAggregate>();
         foreach (var edge in projection.Edges.OrderBy(edge => edge.Id, StringComparer.Ordinal))
         {
+            if (edge.Domain == ArchitectureGraphEdgeDomain.Build)
+                continue;
             if (!sourceNodes.TryGetValue(edge.SourceNodeId, out var sourceNode)
                 || !sourceNodes.TryGetValue(edge.TargetNodeId, out var targetNode))
             {
                 UnpromotedRelationshipCount++;
                 ProjectionDiagnostics.Add(
-                    $"Graph edge '{edge.Id}' is not promoted to the System Landscape because one or both source graph nodes are missing or ambiguous. The original relationship remains available in the code-level graph and Relationship Ledger.");
+                    $"Graph edge '{edge.Id}' is not promoted to the System Landscape because one or both source graph nodes are missing or ambiguous. The original relationship remains available in the Relationship Ledger and source evidence.");
                 continue;
             }
 
@@ -648,6 +672,25 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
         ArchitectureGraphNode node, string source, double confidence, string explanation) =>
         new(node.Id, node.Name, node.Language ?? "Unknown", node.ComponentKind ?? "Code component",
             source, confidence, explanation);
+
+    private static StringComparer ModulePathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static string? NormalizeModulePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or IOException)
+        {
+            return null;
+        }
+    }
 
     private static bool PathsMatch(string left, string? right)
     {

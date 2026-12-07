@@ -58,7 +58,10 @@ public sealed class ArchitectureExplorerProjectionBuilder
                     region.Role,
                     detail,
                     orderedChildren,
-                    Array.AsReadOnly(contributingIds.ToArray())));
+                    Array.AsReadOnly(contributingIds.ToArray()))
+                {
+                    NodeKind = ArchitectureExplorerNodeKind.LogicalComponent
+                });
         }
 
         var rootChildren = new List<ArchitectureExplorerNodeViewModel>();
@@ -74,7 +77,7 @@ public sealed class ArchitectureExplorerProjectionBuilder
         var unresolvedNodes = landscape.UnresolvedResponsibilityContainers
             .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
-            .Select(CreateCodeContainerNode)
+            .Select(container => CreateCodeContainerNode(container, ArchitectureExplorerNodeKind.UnresolvedCodeContainer))
             .ToArray();
 
         if (unresolvedNodes.Length > 0)
@@ -84,13 +87,14 @@ public sealed class ArchitectureExplorerProjectionBuilder
                 "Responsibility unresolved",
                 "Unresolved ownership",
                 "These code containers have no unique, evidence-backed architectural owner.",
-                unresolvedNodes));
+                unresolvedNodes,
+                ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup));
         }
 
         var buildModuleNodes = landscape.BuildModules
             .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
-            .Select(item => CreateElementNode(item, "Build module"))
+            .Select(item => CreateElementNode(item, "Build module", ArchitectureExplorerNodeKind.BuildModule))
             .ToArray();
 
         if (buildModuleNodes.Length > 0)
@@ -107,7 +111,7 @@ public sealed class ArchitectureExplorerProjectionBuilder
         var externalResourceNodes = landscape.ExternalResources
             .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
-            .Select(item => CreateElementNode(item, "External resource"))
+            .Select(item => CreateElementNode(item, "External resource", ArchitectureExplorerNodeKind.ExternalResource))
             .ToArray();
 
         if (externalResourceNodes.Length > 0)
@@ -145,7 +149,10 @@ public sealed class ArchitectureExplorerProjectionBuilder
             "Assessed system",
             detailText,
             orderedRootChildren,
-            Array.AsReadOnly(rootIds.ToArray()));
+            Array.AsReadOnly(rootIds.ToArray()))
+        {
+            NodeKind = ArchitectureExplorerNodeKind.SystemRoot
+        };
     }
 
     private static IReadOnlyList<SystemLandscapeRegionViewModel> BuildRegionPostOrder(
@@ -181,7 +188,8 @@ public sealed class ArchitectureExplorerProjectionBuilder
     }
 
     private static ArchitectureExplorerNodeViewModel CreateCodeContainerNode(
-        SystemLandscapeCodeContainerViewModel container)
+        SystemLandscapeCodeContainerViewModel container,
+        ArchitectureExplorerNodeKind nodeKind = ArchitectureExplorerNodeKind.CodeContainer)
     {
         var detail = string.Join(
             Environment.NewLine,
@@ -199,12 +207,16 @@ public sealed class ArchitectureExplorerProjectionBuilder
             "Code container",
             detail,
             Array.Empty<ArchitectureExplorerNodeViewModel>(),
-            Array.AsReadOnly(new[] { container.Id }));
+            Array.AsReadOnly(new[] { container.Id }))
+        {
+            NodeKind = nodeKind
+        };
     }
 
     private static ArchitectureExplorerNodeViewModel CreateElementNode(
         SystemLandscapeElementViewModel element,
-        string category)
+        string category,
+        ArchitectureExplorerNodeKind nodeKind)
     {
         var detail = string.Join(
             Environment.NewLine,
@@ -221,7 +233,10 @@ public sealed class ArchitectureExplorerProjectionBuilder
             category,
             detail,
             Array.Empty<ArchitectureExplorerNodeViewModel>(),
-            Array.AsReadOnly(new[] { element.Id }));
+            Array.AsReadOnly(new[] { element.Id }))
+        {
+            NodeKind = nodeKind
+        };
     }
 
     private static ArchitectureExplorerNodeViewModel CreateCollectionNode(
@@ -229,7 +244,8 @@ public sealed class ArchitectureExplorerProjectionBuilder
         string name,
         string category,
         string description,
-        IReadOnlyList<ArchitectureExplorerNodeViewModel> children)
+        IReadOnlyList<ArchitectureExplorerNodeViewModel> children,
+        ArchitectureExplorerNodeKind nodeKind)
     {
         var orderedChildren = OrderNodes(children);
         var ids = new SortedSet<string>(StringComparer.Ordinal);
@@ -246,7 +262,10 @@ public sealed class ArchitectureExplorerProjectionBuilder
             category,
             $"{description} {orderedChildren.Count} elements.",
             orderedChildren,
-            Array.AsReadOnly(ids.ToArray()));
+            Array.AsReadOnly(ids.ToArray()))
+        {
+            NodeKind = nodeKind
+        };
     }
 
     private static IReadOnlyList<ArchitectureExplorerNodeViewModel> OrderNodes(

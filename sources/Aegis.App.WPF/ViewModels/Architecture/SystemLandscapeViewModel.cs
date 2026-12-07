@@ -502,12 +502,6 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
                 continue;
             }
 
-            if (sourceNode.Kind == ArchitectureGraphNodeKind.BuildModule
-                || targetNode.Kind == ArchitectureGraphNodeKind.BuildModule)
-            {
-                continue;
-            }
-
             var sourceId = ResolveSystemEndpoint(edge.SourceNodeId);
             var targetId = ResolveSystemEndpoint(edge.TargetNodeId);
             if (sourceId is null || targetId is null)

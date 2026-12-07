@@ -506,7 +506,7 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(2, viewModel.GraphNodes.Count);
             Assert.Single(viewModel.GraphEdges);
             Assert.All(viewModel.GraphNodes, node =>
-                Assert.Contains(node.Name, new[] { "sample.application", "sample.domain" }));
+                Assert.Contains(node.Name, new[] { "application", "domain" }));
             Assert.Equal(1, viewModel.TotalDependencies);
 
             viewModel.GraphProjection = "Build modules";

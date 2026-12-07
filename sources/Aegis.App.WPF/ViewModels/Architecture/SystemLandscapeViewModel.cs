@@ -40,6 +40,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
     [ObservableProperty] private int externalResourceCount;
     [ObservableProperty] private int relationshipCount;
     [ObservableProperty] private int unprojectedEvidenceCount;
+    [ObservableProperty] private int unpromotedRelationshipCount;
     [ObservableProperty] private int declaredIntegrationCount;
 
     public ObservableCollection<SystemLandscapeRegionViewModel> RootRegions { get; } = [];
@@ -468,10 +469,26 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
         var aggregates = new Dictionary<SystemRelationshipKey, SystemRelationshipAggregate>();
         foreach (var edge in projection.Edges.OrderBy(edge => edge.Id, StringComparer.Ordinal))
         {
+            if (!sourceNodes.TryGetValue(edge.SourceNodeId, out var sourceNode)
+                || !sourceNodes.TryGetValue(edge.TargetNodeId, out var targetNode))
+            {
+                UnpromotedRelationshipCount++;
+                ProjectionDiagnostics.Add(
+                    $"Graph edge '{edge.Id}' is not promoted to the System Landscape because one or both source graph nodes are missing or ambiguous. The original relationship remains available in the code-level graph and Relationship Ledger.");
+                continue;
+            }
+
+            if (sourceNode.Kind == ArchitectureGraphNodeKind.BuildModule
+                || targetNode.Kind == ArchitectureGraphNodeKind.BuildModule)
+            {
+                continue;
+            }
+
             var sourceId = ResolveSystemEndpoint(edge.SourceNodeId);
             var targetId = ResolveSystemEndpoint(edge.TargetNodeId);
             if (sourceId is null || targetId is null)
             {
+                UnpromotedRelationshipCount++;
                 var unresolved = sourceId is null && targetId is null
                     ? "both endpoints"
                     : sourceId is null ? "source endpoint" : "target endpoint";
@@ -616,7 +633,7 @@ public sealed partial class SystemLandscapeViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectionStatus));
         OnPropertyChanged(nameof(HasActiveInteractionFilter));
         LogicalRegionCount = CodeContainerCount = BuildModuleCount = ExternalResourceCount = 0;
-        RelationshipCount = UnprojectedEvidenceCount = DeclaredIntegrationCount = 0;
+        RelationshipCount = UnprojectedEvidenceCount = UnpromotedRelationshipCount = DeclaredIntegrationCount = 0;
     }
 
     private void CopyDeclaredIntegrations(ProjectArchitectureContext context)

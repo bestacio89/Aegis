@@ -12,6 +12,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/Nodify;component/Themes/Dark.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="Brush.TopologyNodeSurface" Color="#202B40" />
+            <SolidColorBrush x:Key="Brush.TopologyNodeBorder" Color="#64748B" />
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -52,6 +54,7 @@
                         IsEnabled="{Binding CanNavigateBack}"
                         Margin="0,0,12,0"
                         Padding="12,5"
+                        Foreground="{StaticResource Brush.TextPrimary}"
                         AutomationProperties.Name="Navigate to parent architecture level" />
                 <ItemsControl ItemsSource="{Binding Breadcrumbs}">
                     <ItemsControl.ItemsPanel>
@@ -66,6 +69,7 @@
                                     CommandParameter="{Binding}"
                                     Margin="0,0,8,0"
                                     Padding="8,4"
+                                    Foreground="{StaticResource Brush.TextPrimary}"
                                     AutomationProperties.Name="{Binding AutomationName}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -100,8 +104,8 @@
                         <nodify:NodifyEditor.ItemTemplate>
                             <DataTemplate>
                                 <Border Width="292" MinHeight="132"
-                                        Background="{StaticResource Brush.PanelElevated}"
-                                        BorderBrush="{StaticResource Brush.Line}"
+                                        Background="{StaticResource Brush.TopologyNodeSurface}"
+                                        BorderBrush="{StaticResource Brush.TopologyNodeBorder}"
                                         BorderThickness="1"
                                         CornerRadius="6"
                                         Padding="12">
@@ -116,6 +120,7 @@
                                                 Background="Transparent"
                                                 BorderThickness="0"
                                                 Padding="0"
+                                                Foreground="{StaticResource Brush.TextPrimary}"
                                                 Command="{Binding DataContext.SelectNodeCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
                                                 CommandParameter="{Binding}"
                                                 AutomationProperties.Name="{Binding AutomationName}"
@@ -143,6 +148,8 @@
                                                 Content="Explore contents"
                                                 HorizontalAlignment="Right"
                                                 Padding="8,3"
+                                                Foreground="{StaticResource Brush.AccentStructural}"
+                                                Background="Transparent"
                                                 Command="{Binding DataContext.NavigateIntoCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
                                                 CommandParameter="{Binding}"
                                                 Visibility="{Binding NavigationVisibility}"

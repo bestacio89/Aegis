@@ -14,7 +14,7 @@ namespace Aegis.Wpf.Tests.Accessibility;
 public sealed class SystemTopologyAutomationTests
 {
     [Fact]
-    public void NodifyTopologyNodes_ExposeAccessibleControlsAndCannotBeDragged()
+    public void NodifyTopologyNodes_ExposeAccessibleControlsCannotBeDraggedAndRemainReadable()
     {
         RunOnSta(() =>
         {
@@ -68,8 +68,17 @@ public sealed class SystemTopologyAutomationTests
                 peer!.GetName().Should().NotBeNullOrWhiteSpace();
             }
 
-            buttons.Should().Contain(button =>
+            var nodeButton = buttons.Single(button =>
                 AutomationProperties.GetName(button) == "Business: Payments");
+            nodeButton.Foreground.Should().BeOfType<SolidColorBrush>()
+                .Which.Color.Should().Be(Color.FromRgb(0xE8, 0xED, 0xF4));
+
+            var nodeBorder = FindVisualAncestor<Border>(nodeButton);
+            nodeBorder.Should().NotBeNull();
+            nodeBorder!.Background.Should().BeOfType<SolidColorBrush>()
+                .Which.Color.Should().Be(Color.FromRgb(0x20, 0x2B, 0x40));
+            nodeBorder.BorderBrush.Should().BeOfType<SolidColorBrush>()
+                .Which.Color.Should().Be(Color.FromRgb(0x64, 0x75, 0x8B));
 
             var itemContainers = GetVisualDescendants(view)
                 .OfType<Nodify.ItemContainer>()
@@ -88,6 +97,22 @@ public sealed class SystemTopologyAutomationTests
                 "pack://application:,,,/Aegis.Wpf;component/Themes/Aegistheme.xaml",
                 UriKind.Absolute)
         };
+
+    private static T? FindVisualAncestor<T>(DependencyObject child)
+        where T : DependencyObject
+    {
+        var current = VisualTreeHelper.GetParent(child);
+
+        while (current is not null)
+        {
+            if (current is T ancestor)
+                return ancestor;
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return null;
+    }
 
     private static IEnumerable<DependencyObject> GetVisualDescendants(DependencyObject root)
     {

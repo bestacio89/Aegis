@@ -340,6 +340,8 @@
                                   HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Auto"
                                   CanContentScroll="False"
+                                  Loaded="GraphViewport_OnLoaded"
+                                  SizeChanged="GraphViewport_OnSizeChanged"
                                   ScrollChanged="GraphViewport_OnScrollChanged">
                         <Canvas Width="{Binding ScaledGraphWidth}" Height="{Binding ScaledGraphHeight}"
                                 Background="{StaticResource Brush.Panel}">

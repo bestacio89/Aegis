@@ -200,6 +200,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     target.ArchitecturalRole ?? target.ComponentKind ?? target.ResourceKind ?? target.Kind.ToString(),
                     string.IsNullOrWhiteSpace(type) ? "Unclassified" : type,
                     evidence,
+                    edge.LeafEdgeIds,
+                    edge.Evidence,
+                    edge.EvidenceFiles,
                     edge.RelationshipCount);
             }).ToArray();
 
@@ -448,9 +451,15 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     dependency.Domain,
                     dependency.Scope,
                     dependency.DependencyType,
+                    dependency.SourceId,
+                    dependency.TargetId,
                     source.Name,
                     target.Name,
                     dependency.RelationshipCount,
+                    dependency.LeafEdgeIds,
+                    dependency.Evidence,
+                    dependency.EvidenceFiles,
+                    ordered.Length,
                     left,
                     top,
                     lineGeometry,
@@ -537,6 +546,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         string TargetLayer,
         string DependencyType,
         string File,
+        IReadOnlyList<string> LeafEdgeIds,
+        IReadOnlyList<ArchitectureGraphEvidenceReference> Evidence,
+        IReadOnlyList<string> EvidenceFiles,
         int RelationshipCount);
 
     private sealed class DependencyPairComparer : IEqualityComparer<(string Source, string Target)>

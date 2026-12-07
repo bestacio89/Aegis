@@ -187,10 +187,14 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0"
-                               Text="ARROWS REPRESENT DETECTOR-REPORTED SOURCE → TARGET DEPENDENCIES"
-                               Foreground="{StaticResource Brush.TextMuted}"
-                               FontSize="9" FontWeight="SemiBold" Margin="8,4,8,10" />
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="ARROWS REPRESENT DETECTOR-REPORTED SOURCE → TARGET DEPENDENCIES"
+                                   Foreground="{StaticResource Brush.TextMuted}"
+                                   FontSize="9" FontWeight="SemiBold" Margin="8,4,8,4" />
+                        <TextBlock Text="RELATIONSHIP LEGEND  Solid: native semantic · dashed: data access · dotted: build · dash-dot: configuration · thicker: test scope"
+                                   FontSize="10" Foreground="{StaticResource Brush.TextMuted}"
+                                   Margin="8,0,8,8" TextWrapping="Wrap" />
+                    </StackPanel>
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Auto" CanContentScroll="False">
                         <Canvas Width="{Binding GraphWidth}" Height="{Binding GraphHeight}"
@@ -243,7 +247,9 @@
                                     <DataTemplate>
                                         <Grid ToolTip="{Binding EvidenceLabel}">
                                             <Path Data="{Binding LineGeometry}" Stretch="None"
-                                                  Stroke="{StaticResource Brush.TextMuted}" StrokeThickness="1.5" />
+                                                  Stroke="{StaticResource Brush.TextMuted}"
+                                                  StrokeThickness="{Binding StrokeThickness}"
+                                                  StrokeDashArray="{Binding StrokeDashArray}" />
                                             <Path Data="{Binding ArrowGeometry}" Stretch="None"
                                                   Stroke="{StaticResource Brush.TextMuted}"
                                                   Fill="{StaticResource Brush.TextMuted}" StrokeThickness="1.5" />

@@ -107,19 +107,126 @@ public static class ArchitecturalComponentClassifier
                 continue;
             }
 
+            var declaredModuleResponsibility = ResolveDeclaredModuleResponsibility(codeComponent, context);
+            if (declaredModuleResponsibility.IsAmbiguous)
+            {
+                diagnostics.Add(new ArchitectureClassificationDiagnostic
+                {
+                    Code = "ArchitectureClassificationConflictingModuleRoles",
+                    Severity = "Warning",
+                    Message = $"Code container '{codeComponent.QualifiedName}' belongs to a build module with conflicting test responsibilities.",
+                    CodeComponentId = codeComponent.Id,
+                    Language = codeComponent.Language,
+                    ModulePath = codeComponent.BuildModulePath,
+                    AffectsCoverage = true
+                });
+
+                context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
+                    codeComponent,
+                    "Conflicting Test and TestSupport module metadata prevents a deterministic classification."));
+                continue;
+            }
+
+            if (declaredModuleResponsibility.Role is not null)
+            {
+                var moduleRole = declaredModuleResponsibility.Role;
+                var moduleRoleId = CreateConventionComponentId(
+                    codeComponent,
+                    context.RootPath,
+                    moduleRole.ToLowerInvariant());
+                var moduleRoleName = moduleRole == "Tests" ? "Tests" : "Test Support";
+                AddMembership(
+                    context,
+                    componentMembers,
+                    componentMetadata,
+                    codeComponent,
+                    moduleRoleId,
+                    moduleRoleName,
+                    moduleRole,
+                    null,
+                    ArchitectureClassificationSource.ModuleMetadata,
+                    ConventionConfidence,
+                    $"module-role:{moduleRole.ToLowerInvariant()}",
+                    declaredModuleResponsibility.MatchedIdentity,
+                    $"The owning build module declares the language-neutral '{moduleRole}' responsibility.");
+                continue;
+            }
+
             var taxonomyInference = ArchitecturalRoleTaxonomy.Infer(
                 codeComponent.Language,
                 [codeComponent.QualifiedName, codeComponent.Name, codeComponent.BuildModuleName]);
+
+            var hasAmbiguousCSharpLayerEvidence =
+                codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+                && diagnostics.Any(diagnostic =>
+                    diagnostic.Code == "ModuleLayerHintsAmbiguous"
+                    && !string.IsNullOrWhiteSpace(diagnostic.ModulePath)
+                    && PathsEqual(
+                        diagnostic.ModulePath,
+                        codeComponent.BuildModulePath,
+                        context.RootPath));
+
+            if (hasAmbiguousCSharpLayerEvidence)
+            {
+                diagnostics.Add(new ArchitectureClassificationDiagnostic
+                {
+                    Code = "ArchitectureClassificationConflictingConventions",
+                    Severity = "Warning",
+                    Message = $"C# code container '{codeComponent.QualifiedName}' has conflicting project and source-folder layer evidence.",
+                    CodeComponentId = codeComponent.Id,
+                    Language = codeComponent.Language,
+                    ModulePath = codeComponent.BuildModulePath,
+                    AffectsCoverage = true
+                });
+
+                context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
+                    codeComponent,
+                    "Conflicting project-name and source-folder layer evidence prevents a reliable C# classification."));
+                continue;
+            }
 
             if (taxonomyInference.IsApplicable)
             {
                 if (taxonomyInference.IsAmbiguous)
                 {
+                    var csharpLayer = codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+                        ? ResolveModuleLayer(codeComponent, context)
+                        : (Role: (string?)null, Confidence: 0d);
+
+                    if (csharpLayer.Role is not null
+                        && csharpLayer.Confidence == 0.85
+                        && taxonomyInference.Roles.Contains(csharpLayer.Role, StringComparer.OrdinalIgnoreCase))
+                    {
+                        var resolvedCSharpRole = taxonomyInference.Roles.First(role =>
+                            string.Equals(role, csharpLayer.Role, StringComparison.OrdinalIgnoreCase));
+                        var resolvedCSharpComponentId = CreateConventionComponentId(
+                            codeComponent,
+                            context.RootPath,
+                            resolvedCSharpRole.ToLowerInvariant());
+                        AddMembership(
+                            context,
+                            componentMembers,
+                            componentMetadata,
+                            codeComponent,
+                            resolvedCSharpComponentId,
+                            resolvedCSharpRole,
+                            resolvedCSharpRole,
+                            null,
+                            ArchitectureClassificationSource.Convention,
+                            ConventionConfidence,
+                            $"taxonomy:csharp:{resolvedCSharpRole.ToLowerInvariant()}:corroborated-layer",
+                            resolvedCSharpRole,
+                            $"Conflicting C# naming signals were resolved by the unique source-folder layer hint '{resolvedCSharpRole}' (confidence {csharpLayer.Confidence:F2}).");
+                        continue;
+                    }
+
                     diagnostics.Add(new ArchitectureClassificationDiagnostic
                     {
                         Code = "ArchitectureClassificationConflictingConventions",
                         Severity = "Warning",
-                        Message = $"Code container '{codeComponent.QualifiedName}' contains conflicting canonical taxonomy signals.",
+                        Message = $"Code container '{codeComponent.QualifiedName}' contains conflicting canonical taxonomy signals that could not be resolved by an independent source-folder layer hint.",
                         CodeComponentId = codeComponent.Id,
                         Language = codeComponent.Language,
                         ModulePath = codeComponent.BuildModulePath,
@@ -129,7 +236,7 @@ public static class ArchitecturalComponentClassifier
                     context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
                         context,
                         codeComponent,
-                        "Conflicting cross-language taxonomy signals require an explicit architecture mapping."));
+                        "Conflicting taxonomy signals remain unresolved; an explicit architecture mapping or stronger independent layer evidence is required."));
                     continue;
                 }
 
@@ -669,7 +776,14 @@ public static class ArchitecturalComponentClassifier
             .OrderBy(value => value, StringComparer.Ordinal)
             .ToArray();
 
-        var moduleLayer = ResolveModuleLayer(component, context);
+        var moduleLayerResolution = ResolveModuleLayer(component, context);
+        var moduleLayer = moduleLayerResolution.Role;
+        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+            && moduleLayerResolution.Confidence < 0.85)
+        {
+            moduleLayer = null;
+        }
+
         if (tokens.Length > 1 && moduleLayer is not null && tokens.Contains(moduleLayer, StringComparer.Ordinal))
             return new ConventionInference(moduleLayer, false);
 
@@ -683,23 +797,84 @@ public static class ArchitecturalComponentClassifier
             : new ConventionInference(moduleLayer, false);
     }
 
-    private static string? ResolveModuleLayer(
+    private static ModuleResponsibilityInference ResolveDeclaredModuleResponsibility(
         ArchitectureComponentContext component,
         ProjectArchitectureContext context)
     {
         if (string.IsNullOrWhiteSpace(component.BuildModulePath))
-            return null;
+            return ModuleResponsibilityInference.None;
+
+        var matchingModules = context.Modules
+            .Where(module => !string.IsNullOrWhiteSpace(module.Path)
+                && PathsEqual(module.Path, component.BuildModulePath, context.RootPath))
+            .OrderBy(module => module.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var responsibilities = new HashSet<string>(StringComparer.Ordinal);
+        var matchedIdentities = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var module in matchingModules)
+        {
+            var moduleResponsibilities = new HashSet<string>(StringComparer.Ordinal);
+
+            if (module.Roles.Contains(ProjectModuleRole.Test)
+                || module.IsTestProject
+                || module.ProjectKind.Equals("Test", StringComparison.OrdinalIgnoreCase))
+            {
+                moduleResponsibilities.Add("Tests");
+            }
+
+            if (module.Roles.Contains(ProjectModuleRole.TestSupport)
+                || module.IsTestSupport
+                || module.ProjectKind.Equals("TestSupport", StringComparison.OrdinalIgnoreCase))
+            {
+                moduleResponsibilities.Add("TestSupport");
+            }
+
+            if (moduleResponsibilities.Count > 1)
+                return ModuleResponsibilityInference.Ambiguous;
+
+            if (moduleResponsibilities.Count == 0)
+                continue;
+
+            responsibilities.Add(moduleResponsibilities.Single());
+            matchedIdentities.Add(string.IsNullOrWhiteSpace(module.Name)
+                ? module.Path
+                : module.Name);
+        }
+
+        if (responsibilities.Count > 1)
+            return ModuleResponsibilityInference.Ambiguous;
+
+        return responsibilities.Count == 0
+            ? ModuleResponsibilityInference.None
+            : new ModuleResponsibilityInference(
+                responsibilities.Single(),
+                false,
+                string.Join(", ", matchedIdentities));
+    }
+
+    private static (string? Role, double Confidence) ResolveModuleLayer(
+        ArchitectureComponentContext component,
+        ProjectArchitectureContext context)
+    {
+        if (string.IsNullOrWhiteSpace(component.BuildModulePath))
+            return (null, 0);
 
         var module = context.Modules.FirstOrDefault(candidate =>
             !string.IsNullOrWhiteSpace(candidate.Path)
             && PathComparer.Equals(
                 Path.GetFullPath(candidate.Path),
                 Path.GetFullPath(component.BuildModulePath)));
-        var layer = module?.Layers.FirstOrDefault()?.Name?.Trim().ToLowerInvariant();
+        var layer = module?.Layers.FirstOrDefault();
 
-        return layer is not null && ConventionalRoles.Contains(layer, StringComparer.Ordinal)
-            ? layer
-            : null;
+        if (layer is null)
+            return (null, 0);
+
+        var role = layer.Name?.Trim().ToLowerInvariant();
+        return role is not null && ConventionalRoles.Contains(role, StringComparer.Ordinal)
+            ? (role, layer.Confidence)
+            : (null, layer.Confidence);
     }
 
     private static void AddMembership(
@@ -797,6 +972,16 @@ public static class ArchitecturalComponentClassifier
         IReadOnlyCollection<ArchitectureComponentMapping> Candidates)
     {
         public static ExplicitMatch None { get; } = new(null, false, []);
+    }
+
+    private sealed record ModuleResponsibilityInference(
+        string? Role,
+        bool IsAmbiguous,
+        string? MatchedIdentity)
+    {
+        public static ModuleResponsibilityInference None { get; } = new(null, false, null);
+
+        public static ModuleResponsibilityInference Ambiguous { get; } = new(null, true, null);
     }
 
     private sealed record ConventionInference(string? Role, bool Ambiguous);

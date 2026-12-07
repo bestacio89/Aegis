@@ -55,6 +55,147 @@ public sealed class ArchitecturalRoleTaxonomyTests
     }
 
     [Fact]
+    public void Csharp_conflicting_taxonomy_signals_are_resolved_by_high_confidence_matching_layer()
+    {
+        var component = Component("component", "C#", "sample.domain.infrastructure");
+        var context = CreateContext("C#", "sample.domain.infrastructure");
+        context.ArchitectureComponents = [component];
+        context.Modules =
+        [
+            new ProjectModuleContext
+            {
+                Name = "Kernel",
+                Path = "/workspace",
+                Layers = [new ProjectLayerContext { Name = "Domain", Confidence = 0.85 }]
+            }
+        ];
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.NotNull(membership.ArchitecturalComponentId);
+        Assert.Equal(ArchitectureClassificationSource.Convention, membership.ClassificationSource);
+        Assert.Equal("Domain", Assert.Single(context.ArchitecturalComponents).Role);
+        Assert.Equal("taxonomy:csharp:domain:corroborated-layer", membership.ClassificationRuleId);
+        Assert.DoesNotContain(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+    }
+
+    [Fact]
+    public void Csharp_conflicting_taxonomy_signals_remain_unclassified_with_weak_layer_evidence()
+    {
+        var context = CreateContext("C#", "sample.domain.infrastructure");
+        context.Modules =
+        [
+            new ProjectModuleContext
+            {
+                Name = "Kernel",
+                Path = "/workspace",
+                Layers = [new ProjectLayerContext { Name = "Domain", Confidence = 0.25 }]
+            }
+        ];
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+    }
+
+    [Fact]
+    public void Csharp_conflicting_taxonomy_signals_are_not_resolved_by_project_name_layer_evidence()
+    {
+        var context = CreateContext("C#", "sample.domain.infrastructure");
+        context.Modules =
+        [
+            new ProjectModuleContext
+            {
+                Name = "Kernel",
+                Path = "/workspace",
+                Layers = [new ProjectLayerContext { Name = "Domain", Confidence = 0.90 }]
+            }
+        ];
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+    }
+
+    [Fact]
+    public void Csharp_unique_taxonomy_role_remains_unclassified_when_layer_hints_conflict()
+    {
+        var context = CreateContext("C#", "sample.domain");
+        context.ArchitectureClassificationDiagnostics =
+        [
+            new ArchitectureClassificationDiagnostic
+            {
+                Code = "ModuleLayerHintsAmbiguous",
+                ModulePath = "/workspace",
+                AffectsCoverage = true
+            }
+        ];
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+    }
+
+    [Fact]
+    public void Csharp_unique_folder_layer_resolves_taxonomy_conflict_when_candidate_matches()
+    {
+        var context = CreateContext("C#", "sample.domain.infrastructure");
+        context.Modules =
+        [
+            new ProjectModuleContext
+            {
+                Name = "Kernel",
+                Path = "/workspace",
+                Layers = [new ProjectLayerContext { Name = "Infrastructure", Confidence = 0.85 }]
+            }
+        ];
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.NotNull(membership.ArchitecturalComponentId);
+        Assert.Equal("Infrastructure", Assert.Single(context.ArchitecturalComponents).Role);
+        Assert.Equal(
+            "taxonomy:csharp:infrastructure:corroborated-layer",
+            membership.ClassificationRuleId);
+    }
+
+    [Fact]
+    public void Non_csharp_conflicting_taxonomy_signals_remain_unclassified_even_with_matching_layer()
+    {
+        var context = CreateContext("Python", "sample.domain.infrastructure");
+        context.Modules =
+        [
+            new ProjectModuleContext
+            {
+                Name = "Kernel",
+                Path = "/workspace",
+                Layers = [new ProjectLayerContext { Name = "Domain", Confidence = 0.95 }]
+            }
+        ];
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+    }
+
+    [Fact]
     public void Business_services_and_application_remain_distinct_roles()
     {
         var context = new ProjectArchitectureContext

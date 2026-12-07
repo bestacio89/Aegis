@@ -19,6 +19,10 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private const double GraphTopMargin = 88;
     private const double GraphColumnSpacing = 292;
     private const double GraphRowSpacing = 104;
+    private const double MinimumGraphZoom = 0.25;
+    private const double MaximumGraphZoom = 2.0;
+    private const double GraphZoomStep = 0.1;
+    private const double GraphFitPadding = 48;
 
     private ProjectArchitectureContext? _context;
     private readonly ArchitectureGraphViewOptions _graphOptions;
@@ -26,6 +30,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private IReadOnlyList<GraphNode> _activeNodes = [];
     private bool _refreshingProjection;
     private bool _hasUserSelectedProjection;
+    private bool _fitToView;
+    private double _viewportWidth;
+    private double _viewportHeight;
 
     public DependencyGraphViewModel(ArchitectureGraphViewOptions? graphOptions = null)
     {
@@ -97,6 +104,65 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     [ObservableProperty] private int layerCount;
     [ObservableProperty] private double graphWidth = 960;
     [ObservableProperty] private double graphHeight = 520;
+    [ObservableProperty] private double graphZoom = 1.0;
+    [ObservableProperty] private bool isInspectorVisible;
+
+    public double ScaledGraphWidth => Math.Ceiling(GraphWidth * GraphZoom);
+
+    public double ScaledGraphHeight => Math.Ceiling(GraphHeight * GraphZoom);
+
+    public string GraphZoomLabel => $"{GraphZoom:P0}";
+
+    partial void OnGraphZoomChanged(double value)
+    {
+        OnPropertyChanged(nameof(ScaledGraphWidth));
+        OnPropertyChanged(nameof(ScaledGraphHeight));
+        OnPropertyChanged(nameof(GraphZoomLabel));
+    }
+
+    partial void OnGraphWidthChanged(double value) =>
+        OnPropertyChanged(nameof(ScaledGraphWidth));
+
+    partial void OnGraphHeightChanged(double value) =>
+        OnPropertyChanged(nameof(ScaledGraphHeight));
+
+    public void UpdateViewportSize(double width, double height)
+    {
+        if (!double.IsFinite(width)
+            || !double.IsFinite(height)
+            || width <= 0
+            || height <= 0)
+        {
+            return;
+        }
+
+        if (Math.Abs(_viewportWidth - width) < 0.5
+            && Math.Abs(_viewportHeight - height) < 0.5)
+        {
+            return;
+        }
+
+        _viewportWidth = width;
+        _viewportHeight = height;
+
+        if (_fitToView)
+            ApplyFitZoom();
+    }
+
+    private void ApplyFitZoom()
+    {
+        if (_viewportWidth <= 0 || _viewportHeight <= 0)
+            return;
+
+        var availableWidth = Math.Max(1, _viewportWidth - GraphFitPadding);
+        var availableHeight = Math.Max(1, _viewportHeight - GraphFitPadding);
+        var widthScale = availableWidth / Math.Max(1, GraphWidth);
+        var heightScale = availableHeight / Math.Max(1, GraphHeight);
+        GraphZoom = Math.Clamp(
+            Math.Min(widthScale, heightScale),
+            MinimumGraphZoom,
+            MaximumGraphZoom);
+    }
 
     partial void OnSearchTextChanged(string value) => RefreshFilter();
 
@@ -242,6 +308,38 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         RefreshFilter();
     }
 
+    [RelayCommand]
+    private void ZoomIn()
+    {
+        _fitToView = false;
+        GraphZoom = Math.Min(
+            MaximumGraphZoom,
+            Math.Round(GraphZoom + GraphZoomStep, 2));
+    }
+
+    [RelayCommand]
+    private void ZoomOut()
+    {
+        _fitToView = false;
+        GraphZoom = Math.Max(
+            MinimumGraphZoom,
+            Math.Round(GraphZoom - GraphZoomStep, 2));
+    }
+
+    [RelayCommand]
+    private void ResetGraphZoom()
+    {
+        _fitToView = false;
+        GraphZoom = 1.0;
+    }
+
+    [RelayCommand]
+    private void FitGraphToView()
+    {
+        _fitToView = true;
+        ApplyFitZoom();
+    }
+
     private void RefreshFilter()
     {
         var selectedNodeId = SelectedGraphNode?.Id;
@@ -311,6 +409,8 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         {
             GraphWidth = 960;
             GraphHeight = 520;
+            if (_fitToView)
+                ApplyFitZoom();
             return;
         }
 
@@ -484,6 +584,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         GraphWidth = Math.Max(960, graphRight + 48);
         GraphHeight = Math.Max(520, graphBottom + 48);
+
+        if (_fitToView)
+            ApplyFitZoom();
     }
 
     private bool MatchesNodeFilter(GraphNode node)

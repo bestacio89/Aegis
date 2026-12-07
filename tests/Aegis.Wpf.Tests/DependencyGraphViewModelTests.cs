@@ -1,4 +1,6 @@
+using System.IO;
 using System.Threading;
+using System.Xml.Linq;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Wpf.ViewModels.Architecture;
@@ -9,6 +11,97 @@ namespace Aegis.Wpf.Tests;
 [Collection("WPF STA")]
 public sealed class DependencyGraphViewModelTests
 {
+    [Fact]
+    public void FitGraphToView_scales_canvas_without_changing_deterministic_node_positions()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("application", "Application", "Package", role: "Application"),
+                    Code("domain", "Domain", "Package", role: "Domain")
+                ],
+                [Edge("application-domain", "application", "domain")],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            var originalPositions = viewModel.GraphNodes
+                .OrderBy(node => node.Id, StringComparer.Ordinal)
+                .Select(node => (node.Id, node.Left, node.Top))
+                .ToArray();
+
+            viewModel.UpdateViewportSize(1200, 700);
+            viewModel.FitGraphToViewCommand.Execute(null);
+
+            Assert.True(viewModel.GraphZoom > 1.0);
+            Assert.True(viewModel.ScaledGraphWidth <= 1200);
+            Assert.True(viewModel.ScaledGraphHeight <= 700);
+            Assert.Equal(
+                originalPositions,
+                viewModel.GraphNodes
+                    .OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)));
+
+            viewModel.ZoomInCommand.Execute(null);
+            Assert.True(viewModel.GraphZoom > 1.0);
+
+            viewModel.ZoomOutCommand.Execute(null);
+            Assert.True(viewModel.GraphZoom > 1.0);
+
+            viewModel.ResetGraphZoomCommand.Execute(null);
+            Assert.Equal(1.0, viewModel.GraphZoom);
+
+            Assert.False(viewModel.IsInspectorVisible);
+            viewModel.IsInspectorVisible = true;
+            Assert.True(viewModel.IsInspectorVisible);
+        });
+    }
+
+    [Fact]
+    public void DependencyGraphView_uses_explicit_dark_theme_states_for_all_selectors()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = XDocument.Load(xamlPath);
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var selectors = document.Descendants(presentation + "ComboBox").ToArray();
+        Assert.Equal(3, selectors.Length);
+        Assert.All(selectors, selector =>
+            Assert.Equal(
+                "{StaticResource GraphFilterComboBox}",
+                (string?)selector.Attribute("Style")));
+
+        var selectorStyle = Assert.Single(document.Descendants(presentation + "Style"),
+            style => (string?)style.Attribute(xaml + "Key") == "GraphFilterComboBox");
+
+        Assert.Contains(selectorStyle.Descendants(presentation + "Trigger"), trigger =>
+            (string?)trigger.Attribute("Property") == "IsHighlighted"
+            && (string?)trigger.Attribute("Value") == "True");
+        Assert.Contains(selectorStyle.Descendants(presentation + "Trigger"), trigger =>
+            (string?)trigger.Attribute("Property") == "IsSelected"
+            && (string?)trigger.Attribute("Value") == "True");
+        Assert.Contains(selectorStyle.Descendants(presentation + "SolidColorBrush"), brush =>
+            ((string?)brush.Attribute(xaml + "Key"))?.Contains("WindowBrushKey", StringComparison.Ordinal) == true);
+        Assert.Contains(selectorStyle.Descendants(presentation + "SolidColorBrush"), brush =>
+            ((string?)brush.Attribute(xaml + "Key"))?.Contains("WindowTextBrushKey", StringComparison.Ordinal) == true);
+
+        var scaleTransform = Assert.Single(document.Descendants(presentation + "ScaleTransform"));
+        Assert.Equal("{Binding GraphZoom}", (string?)scaleTransform.Attribute("ScaleX"));
+        Assert.Equal("{Binding GraphZoom}", (string?)scaleTransform.Attribute("ScaleY"));
+        Assert.Contains(document.Descendants(presentation + "ScrollViewer"), viewer =>
+            (string?)viewer.Attribute("ScrollChanged") == "GraphViewport_OnScrollChanged");
+        Assert.Contains(document.Descendants(presentation + "ToggleButton"), toggle =>
+            (string?)toggle.Attribute("IsChecked") == "{Binding IsInspectorVisible, Mode=TwoWay}");
+    }
+
     [Fact]
     public void Update_uses_unified_projection_and_keeps_graph_edges_identical_across_node_modes()
     {

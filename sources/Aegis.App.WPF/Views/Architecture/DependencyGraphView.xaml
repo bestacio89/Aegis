@@ -7,6 +7,114 @@
     FontFamily="{StaticResource Font.Body}">
 
     <UserControl.Resources>
+        <Style x:Key="GraphFilterComboBox" TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="MaxDropDownHeight" Value="360" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   FontFamily="{StaticResource Font.Body}"
+                                   FontSize="12" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+                        <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                        <Setter Property="Padding" Value="10,8" />
+                        <Setter Property="MinHeight" Value="36" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="ItemSurface"
+                                            Background="{TemplateBinding Background}"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter
+                                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="ItemSurface" Property="Background"
+                                                    Value="{StaticResource Brush.SelectionHighlight}" />
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="ItemSurface" Property="Background"
+                                                    Value="{StaticResource Brush.SelectionSelected}" />
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Style.Resources>
+                <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}"
+                                 Color="{StaticResource Color.PanelElevated}" />
+                <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}"
+                                 Color="{StaticResource Color.TextPrimary}" />
+            </Style.Resources>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.FocusRing}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="GraphToolbarButton" TargetType="Button">
+            <Setter Property="MinWidth" Value="36" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="9,5" />
+            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <Style x:Key="GraphInspectorToggle" TargetType="ToggleButton">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Margin" Value="3,0,0,0" />
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Brush.SelectionSelected}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="GraphNodeButton" TargetType="Button">
             <Setter Property="Width" Value="196" />
             <Setter Property="Height" Value="72" />
@@ -106,9 +214,10 @@
                                    Foreground="{StaticResource Brush.TextMuted}" FontSize="10" />
                         <TextBlock Text="{Binding BasePackageLabel}" Foreground="{StaticResource Brush.TextMuted}" FontSize="10" Margin="0,6,0,0" />
                         <TextBlock Text="PACKAGE DEPTH" Style="{StaticResource Text.Eyebrow}" Margin="0,8,0,3" />
-                        <ComboBox ItemsSource="{Binding DepthOptions}" SelectedItem="{Binding RollupDepth, Mode=TwoWay}"
-                                  MinWidth="72" Padding="6,3" Background="{StaticResource Brush.Panel}"
-                                  Foreground="{StaticResource Brush.TextPrimary}" BorderBrush="{StaticResource Brush.Line}" />
+                        <ComboBox Style="{StaticResource GraphFilterComboBox}"
+                                  ItemsSource="{Binding DepthOptions}"
+                                  SelectedItem="{Binding RollupDepth, Mode=TwoWay}"
+                                  MinWidth="88" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -149,21 +258,15 @@
                      Foreground="{StaticResource Brush.TextPrimary}"
                      BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
                      VerticalContentAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding GraphProjectionOptions}"
+            <ComboBox Grid.Column="1" Style="{StaticResource GraphFilterComboBox}"
+                      ItemsSource="{Binding GraphProjectionOptions}"
                       SelectedItem="{Binding GraphProjection, Mode=TwoWay}"
-                      MinHeight="38" Margin="0,0,10,0" Padding="8,4"
-                      Background="{StaticResource Brush.PanelElevated}"
-                      Foreground="{StaticResource Brush.TextPrimary}"
-                      BorderBrush="{StaticResource Brush.Line}"
-                      VerticalContentAlignment="Center"
+                      Margin="0,0,10,0"
                       ToolTip="Choose between build modules, language-level code containers, and logical architectural components" />
-            <ComboBox Grid.Column="2" ItemsSource="{Binding LayerFilters}"
+            <ComboBox Grid.Column="2" Style="{StaticResource GraphFilterComboBox}"
+                      ItemsSource="{Binding LayerFilters}"
                       SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
-                      MinHeight="38" Margin="0,0,10,0" Padding="8,4"
-                      Background="{StaticResource Brush.PanelElevated}"
-                      Foreground="{StaticResource Brush.TextPrimary}"
-                      BorderBrush="{StaticResource Brush.Line}"
-                      VerticalContentAlignment="Center" />
+                      Margin="0,0,10,0" />
             <Button Grid.Column="3" Content="Clear filters"
                     Command="{Binding ClearFiltersCommand}"
                     Padding="14,8" MinHeight="38"
@@ -174,9 +277,9 @@
 
         <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="7*" MinWidth="0" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="220" MinWidth="200" />
+                <ColumnDefinition Width="*" MinWidth="0" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Border Grid.Column="0" Background="{StaticResource Brush.Panel}"
@@ -187,18 +290,63 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0">
-                        <TextBlock Text="ARROWS REPRESENT DETECTOR-REPORTED SOURCE → TARGET DEPENDENCIES"
+                    <Grid Grid.Row="0" Margin="8,4,8,10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0"
+                                   Text="ARROWS REPRESENT DETECTOR-REPORTED SOURCE → TARGET DEPENDENCIES"
                                    Foreground="{StaticResource Brush.TextMuted}"
-                                   FontSize="9" FontWeight="SemiBold" Margin="8,4,8,4" />
-                        <TextBlock Text="RELATIONSHIP LEGEND  Solid: native semantic · dashed: data access · dotted: build · dash-dot: configuration · thicker: test scope"
+                                   FontSize="9" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="−" Style="{StaticResource GraphToolbarButton}"
+                                    Command="{Binding ZoomOutCommand}"
+                                    ToolTip="Zoom out"
+                                    AutomationProperties.Name="Zoom out dependency graph" />
+                            <TextBlock Text="{Binding GraphZoomLabel}"
+                                       Foreground="{StaticResource Brush.TextPrimary}"
+                                       FontSize="11" MinWidth="48" TextAlignment="Center"
+                                       VerticalAlignment="Center" />
+                            <Button Content="+" Style="{StaticResource GraphToolbarButton}"
+                                    Command="{Binding ZoomInCommand}"
+                                    ToolTip="Zoom in"
+                                    AutomationProperties.Name="Zoom in dependency graph" />
+                            <Button Content="Fit" Style="{StaticResource GraphToolbarButton}"
+                                    Command="{Binding FitGraphToViewCommand}"
+                                    ToolTip="Fit the complete graph into the visible map area"
+                                    AutomationProperties.Name="Fit dependency graph to view" />
+                            <Button Content="100%" Style="{StaticResource GraphToolbarButton}"
+                                    Command="{Binding ResetGraphZoomCommand}"
+                                    ToolTip="Reset graph zoom to 100%"
+                                    AutomationProperties.Name="Reset dependency graph zoom" />
+                            <ToggleButton Content="Inspector"
+                                          Style="{StaticResource GraphInspectorToggle}"
+                                          IsChecked="{Binding IsInspectorVisible, Mode=TwoWay}"
+                                          ToolTip="Show or hide the component inspector"
+                                          AutomationProperties.Name="Toggle component inspector" />
+                        </StackPanel>
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
+                                   Text="RELATIONSHIP LEGEND  Solid: native semantic · dashed: data access · dotted: build · dash-dot: configuration · thicker: test scope"
                                    FontSize="10" Foreground="{StaticResource Brush.TextMuted}"
-                                   Margin="8,0,8,8" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Auto" CanContentScroll="False">
-                        <Canvas Width="{Binding GraphWidth}" Height="{Binding GraphHeight}"
+                                   Margin="0,6,0,0" TextWrapping="Wrap" />
+                    </Grid>
+                    <ScrollViewer x:Name="GraphViewport" Grid.Row="1"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  CanContentScroll="False"
+                                  ScrollChanged="GraphViewport_OnScrollChanged">
+                        <Canvas Width="{Binding ScaledGraphWidth}" Height="{Binding ScaledGraphHeight}"
                                 Background="{StaticResource Brush.Panel}">
+                            <Canvas Width="{Binding GraphWidth}" Height="{Binding GraphHeight}">
+                                <Canvas.RenderTransform>
+                                    <ScaleTransform ScaleX="{Binding GraphZoom}" ScaleY="{Binding GraphZoom}" />
+                                </Canvas.RenderTransform>
                             <ItemsControl ItemsSource="{Binding GraphLayerHeaders}"
                                           Width="{Binding GraphWidth}" Height="{Binding GraphHeight}">
                                 <ItemsControl.ItemsPanel>
@@ -280,6 +428,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </Canvas>
                         </Canvas>
                     </ScrollViewer>
 
@@ -307,8 +456,31 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="2" Background="{StaticResource Brush.Panel}"
+            <Border Grid.Column="1" Width="8" Background="Transparent">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsInspectorVisible}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
+
+            <Border Grid.Column="2" Width="220" Background="{StaticResource Brush.Panel}"
                     BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" CornerRadius="4">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsInspectorVisible}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

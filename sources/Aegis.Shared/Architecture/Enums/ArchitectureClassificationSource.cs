@@ -9,5 +9,6 @@ public enum ArchitectureClassificationSource
     Unclassified,
     ExplicitMapping,
     Convention,
-    Evidence
+    Evidence,
+    ModuleMetadata = 4
 }

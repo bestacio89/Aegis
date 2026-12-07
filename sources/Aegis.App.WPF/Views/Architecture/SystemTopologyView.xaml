@@ -12,8 +12,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/Nodify;component/Themes/Dark.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="Brush.TopologyNodeSurface" Color="#202B40" />
-            <SolidColorBrush x:Key="Brush.TopologyNodeBorder" Color="#64748B" />
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -105,7 +103,7 @@
                             <DataTemplate>
                                 <Border Width="292" MinHeight="132"
                                         Background="{StaticResource Brush.TopologyNodeSurface}"
-                                        BorderBrush="{StaticResource Brush.TopologyNodeBorder}"
+                                        BorderBrush="{StaticResource Brush.ControlBorder}"
                                         BorderThickness="1"
                                         CornerRadius="6"
                                         Padding="12">

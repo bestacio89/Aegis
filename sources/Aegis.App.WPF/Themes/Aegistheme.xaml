@@ -10,6 +10,8 @@
     <SolidColorBrush x:Key="Brush.PanelElevated" Color="{StaticResource Color.PanelElevated}"/>
     <SolidColorBrush x:Key="Brush.Line"           Color="#22293A"/>
     <SolidColorBrush x:Key="Brush.ControlBorder"  Color="#64748B"/>
+    <Color x:Key="Color.TopologyNodeSurface">#202B40</Color>
+    <SolidColorBrush x:Key="Brush.TopologyNodeSurface" Color="{StaticResource Color.TopologyNodeSurface}"/>
     <SolidColorBrush x:Key="Brush.FocusRing"      Color="#4FA8D8"/>
 
     <!-- Text -->

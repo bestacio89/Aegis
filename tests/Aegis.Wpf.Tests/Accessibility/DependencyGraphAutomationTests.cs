@@ -2,6 +2,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -65,11 +66,14 @@ public sealed class DependencyGraphAutomationTests
                     "Reset dependency graph zoom"
                 ]);
 
-            controls.Should().OnlyContain(control =>
+            Assert.All(controls, control =>
             {
                 var peer = UIElementAutomationPeer.CreatePeerForElement(control);
-                return peer is not null && !string.IsNullOrWhiteSpace(peer.GetName());
-            }, "every interactive graph control must have a stable accessible name");
+                Assert.NotNull(peer);
+                Assert.False(
+                    string.IsNullOrWhiteSpace(peer!.GetName()),
+                    $"Interactive graph control '{control.GetType().Name}' must have a stable accessible name.");
+            });
 
             var inspectorToggle = GetVisualDescendants(view)
                 .OfType<ToggleButton>()

@@ -79,7 +79,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         "Architectural components" =>
             "Logical architecture components and dependencies aggregated through uniquely resolved code-container membership. External resource interactions remain in System Landscape.",
         "Code containers" =>
-            "Language-native packages, namespaces, and modules. Shows directed dependencies between code containers; build-project references and system-level external interactions remain in their respective views.",
+            "Language-native packages, namespaces, and modules. Shows directed dependencies between code containers; build references are promoted only when each module maps to exactly one code container. Ambiguous mappings remain in Build modules and the Relationship Ledger.",
         _ =>
             "Build-system modules and project references. This projection describes build boundaries, not logical architecture or code-container dependencies."
     };
@@ -258,28 +258,62 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified"))
                 .ToArray();
 
-            var visibleGroupKeys = selectedNodes
-                .Select(node => node.GroupKey)
-                .ToHashSet(StringComparer.Ordinal);
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
-            _activeRelations = rollup.Edges
-                .Where(edge => visibleGroupKeys.Contains(edge.SourceGroupKey)
-                    && visibleGroupKeys.Contains(edge.TargetGroupKey)
-                    && nodesByGroup[edge.SourceGroupKey].Kind == selectedNodeKind
-                    && nodesByGroup[edge.TargetGroupKey].Kind == selectedNodeKind)
+            var codeGroupsByModulePath = codeNodes
+                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
+                .Where(item => item.Path is not null)
+                .GroupBy(item => item.Path!, ModulePathComparer)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single().Node.GroupKey, ModulePathComparer);
+            var codeGroupByBuildModule = moduleNodes
+                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
+                .Where(item => item.Path is not null && codeGroupsByModulePath.ContainsKey(item.Path))
+                .ToDictionary(
+                    item => item.Node.GroupKey,
+                    item => codeGroupsByModulePath[item.Path!],
+                    StringComparer.Ordinal);
+
+            var projectedRelations = rollup.Edges
                 .Select(edge =>
+                {
+                    var source = nodesByGroup[edge.SourceGroupKey];
+                    var target = nodesByGroup[edge.TargetGroupKey];
+                    if (source.Kind == selectedNodeKind && target.Kind == selectedNodeKind)
+                        return (Edge: edge, SourceGroupKey: edge.SourceGroupKey, TargetGroupKey: edge.TargetGroupKey);
+
+                    if (string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                        && source.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
+                        && target.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
+                        && codeGroupByBuildModule.TryGetValue(edge.SourceGroupKey, out var codeSource)
+                        && codeGroupByBuildModule.TryGetValue(edge.TargetGroupKey, out var codeTarget))
+                    {
+                        return (Edge: edge, SourceGroupKey: codeSource, TargetGroupKey: codeTarget);
+                    }
+
+                    return (Edge: (Aegis.Shared.Architecture.Models.ArchitectureGraphRollupEdge?)null,
+                        SourceGroupKey: string.Empty, TargetGroupKey: string.Empty);
+                })
+                .Where(item => item.Edge is not null)
+                .OrderBy(item => item.SourceGroupKey, StringComparer.Ordinal)
+                .ThenBy(item => item.TargetGroupKey, StringComparer.Ordinal)
+                .ThenBy(item => item.Edge!.Domain)
+                .ThenBy(item => item.Edge!.Scope, StringComparer.Ordinal)
+                .ToArray();
+
+            _activeRelations = projectedRelations.Select(item =>
             {
-                var source = nodesByGroup[edge.SourceGroupKey];
-                var target = nodesByGroup[edge.TargetGroupKey];
+                var edge = item.Edge!;
+                var source = nodesByGroup[item.SourceGroupKey];
+                var target = nodesByGroup[item.TargetGroupKey];
                 var knownKinds = edge.RelationshipKinds.Where(kind => kind != Aegis.Shared.Architecture.Enums.ArchitectureRelationshipKind.Unknown).Select(kind => kind.ToString()).ToArray();
                 var type = knownKinds.Length > 0 ? string.Join(", ", knownKinds) : string.Join(", ", edge.ProviderRelationshipKinds);
                 var evidence = string.Join(", ", edge.Evidence.Select(item => $"{item.Domain}[{item.OccurrenceIndex}]"));
                 return new GraphRelation(
-                    $"{edge.SourceGroupKey}->{edge.TargetGroupKey}:{edge.Domain}:{edge.Scope}",
+                    $"{item.SourceGroupKey}->{item.TargetGroupKey}:{edge.Domain}:{edge.Scope}",
                     edge.Domain.ToString(),
                     edge.Scope,
-                    edge.SourceGroupKey,
-                    edge.TargetGroupKey,
+                    item.SourceGroupKey,
+                    item.TargetGroupKey,
                     source.Name,
                     target.Name,
                     source.ArchitecturalRole ?? source.ComponentKind ?? source.ResourceKind ?? source.Kind.ToString(),
@@ -652,6 +686,25 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         if (!string.IsNullOrWhiteSpace(layer))
             layers.Add(layer.Trim());
+    }
+
+    private static StringComparer ModulePathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static string? NormalizeModulePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or IOException)
+        {
+            return null;
+        }
     }
 
     private static bool Contains(string? value, string query) =>

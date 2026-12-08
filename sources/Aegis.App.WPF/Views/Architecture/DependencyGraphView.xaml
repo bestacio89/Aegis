@@ -665,7 +665,7 @@
                                            FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
                                 <TextBlock Text="EVIDENCE OCCURRENCES" Foreground="{StaticResource Brush.TextMuted}"
                                            FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
-                                <TextBlock Text="{Binding SelectedGraphEdge.EvidenceDetails, TargetNullValue='No evidence occurrences were supplied.'}"
+                                <TextBlock Text="{Binding SelectedGraphEdge.EvidenceDetailsLabel}"
                                            FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
                                 <TextBlock Text="EVIDENCE FILES" Foreground="{StaticResource Brush.TextMuted}"
                                            FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />

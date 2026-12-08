@@ -45,7 +45,7 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(2, viewModel.GraphEdges.Count);
 
             var selectedNode = viewModel.GraphNodes.Single(node => node.Id == "application");
-            viewModel.SelectedGraphNode = selectedNode;
+            viewModel.SelectGraphNodeCommand.Execute(selectedNode);
             Assert.Equal(2, viewModel.GraphNodes.Count);
             Assert.Single(viewModel.GraphEdges);
 
@@ -64,7 +64,7 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal("Production", viewModel.SelectedGraphEdge.Scope);
             Assert.Equal("Calls", viewModel.SelectedGraphEdge.RelationshipKind);
             Assert.Equal(3, viewModel.SelectedGraphEdge.RelationshipCount);
-            Assert.Equal(["leaf-1", "leaf-2", "leaf-3"], viewModel.SelectedGraphEdge.ContributingLeafEdgeIds);
+            Assert.Equal(new[] { "leaf-1", "leaf-2", "leaf-3" }, viewModel.SelectedGraphEdge.ContributingLeafEdgeIds);
 
             var infrastructureNode = viewModel.GraphNodes.Single(node => node.Id == "infrastructure");
             viewModel.SelectedGraphNode = infrastructureNode;

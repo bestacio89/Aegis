@@ -17,8 +17,6 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 {
     private const double GraphLeftMargin = 32;
     private const double GraphTopMargin = 88;
-    private const double GraphColumnSpacing = 320;
-    private const double GraphRowSpacing = 128;
     private const double MinimumGraphZoom = 0.25;
     private const double MaximumGraphZoom = 2.0;
     private const double GraphZoomStep = 0.1;
@@ -585,6 +583,12 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             orderedLayers,
             laneByNodeId,
             dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray());
+        var clusteredLayout = DeterministicArchitectureGraphLayout.CreateClusteredLayout(
+            orderedLayers,
+            orderedLanes,
+            dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray(),
+            ArchitectureGraphNodeViewModel.NodeWidth,
+            ArchitectureGraphNodeViewModel.NodeHeight);
 
         var incomingCounts = dependencies
             .GroupBy(dependency => dependency.TargetId, StringComparer.Ordinal)
@@ -596,25 +600,28 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         var nodeById = new Dictionary<string, ArchitectureGraphNodeViewModel>(StringComparer.Ordinal);
 
-        for (var layerIndex = 0; layerIndex < orderedLayers.Length; layerIndex++)
+        foreach (var cluster in clusteredLayout.Clusters)
         {
-            var layerName = orderedLayers[layerIndex];
-            var layerNodes = orderedLanes.GetValueOrDefault(layerName, []);
-            var left = GraphLeftMargin + layerIndex * GraphColumnSpacing;
-            GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(layerName, left));
-
-            for (var nodeIndex = 0; nodeIndex < layerNodes.Count; nodeIndex++)
+            GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(
+                cluster.Name,
+                cluster.Left,
+                cluster.Top,
+                cluster.Width,
+                cluster.Height,
+                cluster.NodeCount));
+            var clusterNodes = orderedLanes.GetValueOrDefault(cluster.Name, []);
+            foreach (var id in clusterNodes)
             {
-                var id = layerNodes[nodeIndex];
                 var name = componentNames[id];
+                var position = clusteredLayout.NodePositions[id];
                 var node = new ArchitectureGraphNodeViewModel(
                     id,
                     name,
-                    layerName,
+                    cluster.Name,
                     incomingCounts.GetValueOrDefault(id),
                     outgoingCounts.GetValueOrDefault(id),
-                    left,
-                    GraphTopMargin + nodeIndex * GraphRowSpacing,
+                    position.X,
+                    position.Y,
                     GraphProjection switch
                     {
                         "Code containers" => "Code container",
@@ -721,8 +728,8 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 edge.Top + Math.Max(edge.LineGeometry.Bounds.Bottom, edge.ArrowGeometry.Bounds.Bottom));
         }
 
-        GraphWidth = Math.Max(960, graphRight + 48);
-        GraphHeight = Math.Max(520, graphBottom + 48);
+        GraphWidth = Math.Max(clusteredLayout.Width, graphRight + 48);
+        GraphHeight = Math.Max(clusteredLayout.Height, graphBottom + 48);
 
         if (_fitToView)
             ApplyFitZoom();

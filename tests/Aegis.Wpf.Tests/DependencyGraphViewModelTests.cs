@@ -589,7 +589,102 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
-    public void BuildGraph_ReducesCrossingsDeterministicallyWithinExistingRoleLanes()
+    public void BuildGraph_uses_smooth_bezier_routes_when_the_direct_corridor_is_clear()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("source", "Source", "Package", role: "Application"),
+                    Code("target", "Target", "Package", role: "Domain")
+                ],
+                [Edge("source-target", "source", "target")],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            var edge = Assert.Single(viewModel.GraphEdges);
+            var path = edge.LineGeometry.ToString();
+
+            Assert.Contains("C", path, StringComparison.Ordinal);
+            Assert.True(edge.LineGeometry.Bounds.Height > 0);
+            Assert.True(edge.LineGeometry.IsFrozen);
+            Assert.True(edge.ArrowGeometry.IsFrozen);
+        });
+    }
+
+    [Fact]
+    public void BuildGraph_uses_compact_dependency_ranked_clusters_without_overlapping_nodes()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("web", "Web", "Package", role: "Application"),
+                    Code("api", "API", "Package", role: "Application"),
+                    Code("domain", "Domain", "Package", role: "Domain"),
+                    Code("persistence", "Persistence", "Package", role: "Infrastructure"),
+                    Code("messaging", "Messaging", "Package", role: "Infrastructure")
+                ],
+                [
+                    Edge("web-api", "web", "api"),
+                    Edge("api-domain", "api", "domain"),
+                    Edge("domain-persistence", "domain", "persistence"),
+                    Edge("domain-messaging", "domain", "messaging")
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.Equal(3, viewModel.GraphLayerHeaders.Count);
+            Assert.All(viewModel.GraphLayerHeaders, cluster =>
+            {
+                Assert.True(cluster.Width > ArchitectureGraphNodeViewModel.NodeWidth);
+                Assert.True(cluster.Height < viewModel.GraphHeight);
+                Assert.True(cluster.NodeCount > 0);
+            });
+
+            var web = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "web"));
+            var api = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "api"));
+            var domain = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "domain"));
+            var persistence = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "persistence"));
+
+            Assert.True(web.Left < domain.Left);
+            Assert.True(api.Left < domain.Left);
+            Assert.True(domain.Left < persistence.Left);
+
+            var nodeBounds = viewModel.GraphNodes
+                .Select(node => new System.Windows.Rect(
+                    node.Left,
+                    node.Top,
+                    ArchitectureGraphNodeViewModel.NodeWidth,
+                    ArchitectureGraphNodeViewModel.NodeHeight))
+                .ToArray();
+            for (var left = 0; left < nodeBounds.Length; left++)
+            {
+                for (var right = left + 1; right < nodeBounds.Length; right++)
+                    Assert.False(nodeBounds[left].IntersectsWith(nodeBounds[right]));
+            }
+
+            var repeated = new DependencyGraphViewModel();
+            repeated.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+            Assert.Equal(
+                viewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)),
+                repeated.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)));
+            Assert.Equal(
+                viewModel.GraphLayerHeaders.OrderBy(cluster => cluster.Name, StringComparer.Ordinal)
+                    .Select(cluster => (cluster.Name, cluster.Left, cluster.Top, cluster.Width, cluster.Height)),
+                repeated.GraphLayerHeaders.OrderBy(cluster => cluster.Name, StringComparer.Ordinal)
+                    .Select(cluster => (cluster.Name, cluster.Left, cluster.Top, cluster.Width, cluster.Height)));
+        });
+    }
+
+    [Fact]
+    public void BuildGraph_ReducesCrossingsDeterministicallyWithinRoleClusters()
     {
         RunOnStaThread(() =>
         {
@@ -611,7 +706,9 @@ public sealed class DependencyGraphViewModelTests
 
             var b1 = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "B1"));
             var b2 = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "B2"));
-            Assert.True(b2.Top < b1.Top);
+            Assert.True(
+                b2.Top < b1.Top
+                || (Math.Abs(b2.Top - b1.Top) < 0.001 && b2.Left < b1.Left));
             Assert.Equal(2, viewModel.GraphLayerHeaders.Count);
             Assert.All(viewModel.GraphEdges, edge =>
             {

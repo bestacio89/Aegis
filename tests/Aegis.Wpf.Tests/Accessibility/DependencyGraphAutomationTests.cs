@@ -238,6 +238,45 @@ public sealed class DependencyGraphAutomationTests
     }
 
     [Fact]
+    public void DependencyGraph_uses_compact_role_cluster_decorators()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = XDocument.Load(xamlPath);
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var clusterTemplate = Assert.Single(document.Descendants(presentation + "DataTemplate"),
+            template => (string?)template.Attribute(xaml + "Key") == "GraphLayerHeaderTemplate");
+        var root = Assert.Single(clusterTemplate.Elements(presentation + "Grid"));
+        Assert.Equal("{Binding Width}", (string?)root.Attribute("Width"));
+        Assert.Equal("{Binding Height}", (string?)root.Attribute("Height"));
+        Assert.Equal("{Binding AutomationName}", (string?)root.Attribute("AutomationProperties.Name"));
+
+        var boundary = Assert.Single(root.Elements(presentation + "Border"));
+        Assert.Equal("14", (string?)boundary.Attribute("CornerRadius"));
+        Assert.Equal("{StaticResource Brush.AccentStructural}", (string?)boundary.Attribute("BorderBrush"));
+
+        Assert.Contains(clusterTemplate.Descendants(presentation + "TextBlock"), block =>
+            (string?)block.Attribute("Text") == "{Binding Name}");
+        Assert.Contains(clusterTemplate.Descendants(presentation + "TextBlock"), block =>
+            (string?)block.Attribute("Text") == "{Binding NodeCount, StringFormat='{}{0:N0} nodes'}");
+
+        var decoratorStyle = Assert.Single(document.Descendants(presentation + "Style"),
+            style => (string?)style.Attribute("TargetType") == "{x:Type nodify:DecoratorContainer}");
+        Assert.Contains(decoratorStyle.Elements(presentation + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "IsHitTestVisible"
+            && (string?)setter.Attribute("Value") == "False");
+        Assert.Contains(decoratorStyle.Elements(presentation + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "Location"
+            && (string?)setter.Attribute("Value") == "{Binding Location, Mode=OneWay}");
+    }
+
+    [Fact]
     public void DependencyGraph_uses_canvas_first_layout_with_an_on_demand_filter_drawer()
     {
         var xamlPath = Path.Combine(

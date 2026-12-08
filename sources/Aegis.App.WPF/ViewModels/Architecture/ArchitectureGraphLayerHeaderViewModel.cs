@@ -4,10 +4,16 @@ namespace Aegis.Wpf.ViewModels.Architecture;
 
 public sealed record ArchitectureGraphLayerHeaderViewModel(
     string Name,
-    double Left)
+    double Left,
+    double Top,
+    double Width,
+    double Height,
+    int NodeCount)
 {
     /// <summary>
-    /// Graph-space decorator position, kept in the same Nodify viewport as nodes and connections.
+    /// Immutable graph-space position for a compact architecture cluster boundary.
     /// </summary>
-    public Point Location => new(Left, 0);
+    public Point Location => new(Left, Top);
+
+    public string AutomationName => $"{Name} architecture cluster, {NodeCount:N0} nodes";
 }

@@ -378,19 +378,31 @@
         </Style>
 
         <DataTemplate x:Key="GraphLayerHeaderTemplate">
-            <Grid Width="224"
-                  Height="{Binding DataContext.GraphHeight, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}">
-                <Border BorderBrush="{StaticResource Brush.Line}"
-                        BorderThickness="1,0,1,0"
-                        Background="Transparent" />
-                <StackPanel Margin="0,18,0,0">
+            <Grid Width="{Binding Width}"
+                  Height="{Binding Height}"
+                  AutomationProperties.Name="{Binding AutomationName}">
+                <Border Background="{StaticResource Brush.PanelElevated}"
+                        BorderBrush="{StaticResource Brush.AccentStructural}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Opacity="0.72" />
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="14,10,14,0"
+                            IsHitTestVisible="False">
                     <TextBlock Text="{Binding Name}"
                                Foreground="{StaticResource Brush.AccentStructural}"
-                               FontSize="12" FontWeight="SemiBold"
+                               FontSize="11"
+                               FontWeight="Bold"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Name}" />
-                    <Border Height="1" Background="{StaticResource Brush.Line}"
-                            Opacity="0.8" Margin="0,7,0,0" />
+                    <TextBlock Text="{Binding NodeCount, StringFormat='{}{0:N0} nodes'}"
+                               Foreground="{StaticResource Brush.TextMuted}"
+                               FontFamily="{StaticResource Font.Data}"
+                               FontSize="10"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center" />
                 </StackPanel>
             </Grid>
         </DataTemplate>

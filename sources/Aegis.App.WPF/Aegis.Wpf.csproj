@@ -71,6 +71,9 @@
     <!-- MVVM -->
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
 
+    <!-- Nodify graph interaction and presentation -->
+    <PackageReference Include="Nodify" Version="7.3.0" />
+
     <!-- Logging -->
     <PackageReference Include="Franz.Common.Logging" Version="3.0.2" />
 

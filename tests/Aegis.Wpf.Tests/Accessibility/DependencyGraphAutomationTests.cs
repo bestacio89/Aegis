@@ -238,6 +238,23 @@ public sealed class DependencyGraphAutomationTests
     }
 
     [Fact]
+    public void DependencyGraph_allows_fit_zoom_for_large_architecture_maps()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = XDocument.Load(xamlPath);
+        XNamespace nodify = "clr-namespace:Nodify;assembly=Nodify";
+        var editor = Assert.Single(document.Descendants(nodify + "NodifyEditor"));
+
+        Assert.Equal("0.05", (string?)editor.Attribute("MinViewportZoom"));
+        Assert.Equal("2.0", (string?)editor.Attribute("MaxViewportZoom"));
+    }
+
+    [Fact]
     public void DependencyGraph_uses_compact_role_cluster_decorators()
     {
         var xamlPath = Path.Combine(

@@ -508,7 +508,7 @@
                     <Grid Grid.Row="1">
                         <nodify:NodifyEditor x:Name="GraphEditor" ItemsSource="{Binding GraphNodes}"
                                               Connections="{Binding GraphEdges}" Decorators="{Binding GraphLayerHeaders}"
-                                              ViewportZoom="{Binding GraphZoom, Mode=TwoWay}" MinViewportZoom="0.25" MaxViewportZoom="2.0"
+                                              ViewportZoom="{Binding GraphZoom, Mode=TwoWay}" MinViewportZoom="0.05" MaxViewportZoom="2.0"
                                               ConnectionTemplate="{StaticResource AegisDependencyConnectionTemplate}"
                                               DecoratorTemplate="{StaticResource GraphLayerHeaderTemplate}"
                                               SelectedConnection="{Binding SelectedGraphEdge, Mode=TwoWay}"

@@ -17,7 +17,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 {
     private const double GraphLeftMargin = 32;
     private const double GraphTopMargin = 88;
-    private const double MinimumGraphZoom = 0.25;
+    private const double MinimumGraphZoom = 0.05;
     private const double MaximumGraphZoom = 2.0;
     private const double GraphZoomStep = 0.1;
     private const double GraphFitPadding = 48;
@@ -29,7 +29,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private IReadOnlyList<GraphNode> _activeNodes = [];
     private bool _refreshingProjection;
     private bool _hasUserSelectedProjection;
-    private bool _fitToView;
+    private bool _fitToView = true;
     private double _viewportWidth;
     private double _viewportHeight;
 

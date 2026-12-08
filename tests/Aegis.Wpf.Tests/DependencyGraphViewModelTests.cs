@@ -68,6 +68,45 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
+    public void Initial_graph_load_fits_large_architecture_to_viewport_and_manual_zoom_disables_auto_fit()
+    {
+        RunOnStaThread(() =>
+        {
+            var nodes = Enumerable.Range(0, 8)
+                .Select(index => Module(
+                    $"module:{index:D2}",
+                    $"Module{index:D2}",
+                    $"/repo/module-{index:D2}",
+                    $"Layer{index:D2}"))
+                .ToArray();
+            var edges = Enumerable.Range(0, 7)
+                .Select(index => Edge(
+                    $"edge:{index:D2}",
+                    $"module:{index:D2}",
+                    $"module:{index + 1:D2}"))
+                .ToArray();
+            var projection = new ArchitectureGraphProjection(nodes, edges, []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.UpdateViewportSize(600, 400);
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.True(viewModel.GraphZoom < 0.25);
+            Assert.True(viewModel.ScaledGraphWidth <= 552);
+            Assert.True(viewModel.ScaledGraphHeight <= 352);
+
+            var fittedZoom = viewModel.GraphZoom;
+            viewModel.ZoomInCommand.Execute(null);
+            var manuallySelectedZoom = viewModel.GraphZoom;
+            Assert.True(manuallySelectedZoom > fittedZoom);
+
+            viewModel.UpdateViewportSize(900, 600);
+
+            Assert.Equal(manuallySelectedZoom, viewModel.GraphZoom);
+        });
+    }
+
+    [Fact]
     public void FitGraphToView_scales_canvas_without_changing_deterministic_node_positions()
     {
         RunOnStaThread(() =>

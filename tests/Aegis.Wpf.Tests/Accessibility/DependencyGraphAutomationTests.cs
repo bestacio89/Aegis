@@ -1,4 +1,6 @@
+using System.IO;
 using System.Threading;
+using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -60,6 +62,7 @@ public sealed class DependencyGraphAutomationTests
                     "Filter by architecture layer",
                     "Package rollup depth",
                     "Clear dependency graph filters",
+                    "Show all modules",
                     "Zoom out dependency graph",
                     "Zoom in dependency graph",
                     "Fit dependency graph to view",
@@ -98,17 +101,49 @@ public sealed class DependencyGraphAutomationTests
             graphNodePeer.GetHelpText().Should().Contain("Incoming relationships");
             graphNodeButton.IsTabStop.Should().BeTrue();
 
-            var viewport = GetVisualDescendants(view)
-                .OfType<ScrollViewer>()
-                .Single(scrollViewer => string.Equals(
-                    scrollViewer.Name,
-                    "GraphViewport",
+            var graphEditor = GetVisualDescendants(view)
+                .OfType<FrameworkElement>()
+                .Single(element => string.Equals(
+                    element.Name,
+                    "GraphEditor",
                     StringComparison.Ordinal));
-            var viewportPeer = UIElementAutomationPeer.CreatePeerForElement(viewport);
-            viewportPeer.Should().NotBeNull();
-            viewportPeer!.GetName().Should().Be("Dependency graph viewport");
-            viewportPeer.GetHelpText().Should().Contain("Relationship Ledger");
+            var graphEditorPeer = UIElementAutomationPeer.CreatePeerForElement(graphEditor);
+            graphEditorPeer.Should().NotBeNull();
+            graphEditorPeer!.GetName().Should().Be("Dependency graph editor");
+            graphEditorPeer.GetHelpText().Should().Contain("Read-only architecture dependency map");
+            graphEditorPeer.GetHelpText().Should().Contain("Aegis owns node positions");
         });
+    }
+
+    [Fact]
+    public void DependencyGraph_uses_canvas_first_layout_with_an_on_demand_filter_drawer()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = System.Xml.Linq.XDocument.Load(xamlPath);
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var drawer = Assert.Single(document.Descendants(presentation + "Border"),
+            border => (string?)border.Attribute(xaml + "Name") == "FilterDrawer");
+        Assert.Contains(drawer.Descendants(presentation + "DataTrigger"), trigger =>
+            (string?)trigger.Attribute("Binding") == "{Binding IsFilterDrawerOpen}"
+            && (string?)trigger.Attribute("Value") == "True");
+        Assert.Contains(document.Descendants(presentation + "ToggleButton"), toggle =>
+            (string?)toggle.Attribute("Content") == "Filters"
+            && (string?)toggle.Attribute("IsChecked") == "{Binding IsFilterDrawerOpen, Mode=TwoWay}");
+
+        Assert.Contains(drawer.Descendants(presentation + "TextBlock"), block =>
+            (string?)block.Attribute("Text") == "{Binding HiddenNodeCount, StringFormat='{}{0:N0} hidden'}");
+        Assert.Contains(drawer.Descendants(presentation + "TextBlock"), block =>
+            (string?)block.Attribute("Text") == "{Binding HiddenRelationshipCount, StringFormat='{}{0:N0} hidden'}");
+
+        var editor = Assert.Single(document.Descendants(XName.Get("NodifyEditor", "clr-namespace:Nodify;assembly=Nodify")));
+        Assert.Equal("GraphEditor", (string?)editor.Attribute(xaml + "Name"));
     }
 
     private static ProjectArchitectureContext CreateContext() =>

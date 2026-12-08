@@ -42,6 +42,12 @@ public sealed class DependencyGraphAutomationTests
             view.Arrange(new Rect(0, 0, 1440, 1000));
             view.UpdateLayout();
 
+            viewModel.IsFilterDrawerOpen.Should().BeFalse(
+                "the filter drawer must remain closed until the user requests it");
+
+            viewModel.IsFilterDrawerOpen = true;
+            view.UpdateLayout();
+
             var controls = GetVisualDescendants(view)
                 .OfType<Control>()
                 .Where(control => control is Button or ComboBox or TextBox)

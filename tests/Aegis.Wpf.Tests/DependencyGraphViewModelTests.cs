@@ -83,7 +83,9 @@ public sealed class DependencyGraphViewModelTests
                 .Select(index => Edge(
                     $"edge:{index:D2}",
                     $"module:{index:D2}",
-                    $"module:{index + 1:D2}"))
+                    $"module:{index + 1:D2}",
+                    ArchitectureGraphEdgeDomain.Build,
+                    ArchitectureRelationshipKind.BuildProjectReference))
                 .ToArray();
             var projection = new ArchitectureGraphProjection(nodes, edges, []);
             var viewModel = new DependencyGraphViewModel();

@@ -18,13 +18,17 @@
             <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="12" />
             <Style.Triggers>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.SystemRoot}">
+                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
+                    <Setter Property="BorderThickness" Value="1,3,1,1" />
+                    <Setter Property="CornerRadius" Value="8" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.CodeContainer}">
                     <Setter Property="Background" Value="{StaticResource Brush.TopologyCodeSurface}" />
                     <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyCodeBorder}" />
                     <Setter Property="CornerRadius" Value="3" />
-                    <Setter Property="Padding" Value="10" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.Collection}">
                     <Setter Property="Background" Value="{StaticResource Brush.TopologyCollectionSurface}" />
@@ -54,6 +58,88 @@
                     <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyExternalBorder}" />
                     <Setter Property="CornerRadius" Value="10" />
                 </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Topology.NodeAccent" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{StaticResource Brush.AccentStructural}" />
+            <Setter Property="CornerRadius" Value="3,0,0,3" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.CodeContainer}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyCodeBorder}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.Collection}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup}">
+                    <Setter Property="Background" Value="{StaticResource Brush.StatusWarning}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.UnresolvedCodeContainer}">
+                    <Setter Property="Background" Value="{StaticResource Brush.StatusWarning}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.BuildModule}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyBuildBorder}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.ExternalResource}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyExternalBorder}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Topology.NodeBadge" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{StaticResource Brush.SelectionHighlight}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="7,3" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.CodeContainer}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyCodeSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyCodeBorder}" />
+                    <Setter Property="CornerRadius" Value="2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.Collection}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyCollectionSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                    <Setter Property="CornerRadius" Value="8" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyUnresolvedSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.StatusWarning}" />
+                    <Setter Property="BorderThickness" Value="1,1,1,2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.UnresolvedCodeContainer}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyUnresolvedSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.StatusWarning}" />
+                    <Setter Property="BorderThickness" Value="1,1,1,2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.BuildModule}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyBuildSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyBuildBorder}" />
+                    <Setter Property="CornerRadius" Value="2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding NodeKind}" Value="{x:Static architecture:ArchitectureExplorerNodeKind.ExternalResource}">
+                    <Setter Property="Background" Value="{StaticResource Brush.TopologyExternalSurface}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.TopologyExternalBorder}" />
+                    <Setter Property="CornerRadius" Value="12" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Topology.NodeSelectButton" TargetType="{x:Type Button}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="5,4" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Brush.SelectionHighlight}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.FocusRing}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                </Trigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="Topology.NavigationButton" TargetType="{x:Type Button}">
@@ -167,58 +253,79 @@
                         </nodify:NodifyEditor.ItemContainerStyle>
                         <nodify:NodifyEditor.ItemTemplate>
                             <DataTemplate>
-                                <Border Width="{Binding CardWidth}" MinHeight="164"
+                                <Border Width="{Binding CardWidth}" MinHeight="184"
                                         Style="{StaticResource Topology.NodeCard}">
                                     <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <Button Grid.Row="0"
-                                                HorizontalContentAlignment="Left"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                Padding="0"
-                                                Foreground="{StaticResource Brush.TextPrimary}"
-                                                Command="{Binding DataContext.SelectNodeCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
-                                                CommandParameter="{Binding}"
-                                                AutomationProperties.Name="{Binding AutomationName}"
-                                                AutomationProperties.HelpText="{Binding AutomationHelpText}">
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Category}"
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="4" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource Topology.NodeAccent}" />
+                                        <StackPanel Grid.Column="1" Margin="12,10,10,10">
+                                            <DockPanel LastChildFill="True">
+                                                <TextBlock DockPanel.Dock="Right"
+                                                           Text="{Binding ChildCountLabel}"
                                                            FontSize="12"
                                                            FontWeight="SemiBold"
-                                                           Foreground="{StaticResource Brush.AccentStructural}" />
+                                                           Foreground="{StaticResource Brush.TextMuted}"
+                                                           VerticalAlignment="Center"
+                                                           Margin="8,0,0,0" />
+                                                <Border Style="{StaticResource Topology.NodeBadge}"
+                                                        HorizontalAlignment="Left">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding PresentationGlyph}"
+                                                                   FontFamily="Segoe UI Symbol"
+                                                                   FontSize="14"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource Brush.TextPrimary}"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,6,0" />
+                                                        <TextBlock Text="{Binding PresentationLabel}"
+                                                                   FontSize="12"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{StaticResource Brush.TextPrimary}"
+                                                                   VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DockPanel>
+                                            <Button Margin="0,7,0,0"
+                                                    Style="{StaticResource Topology.NodeSelectButton}"
+                                                    Command="{Binding DataContext.SelectNodeCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
+                                                    CommandParameter="{Binding}"
+                                                    AutomationProperties.Name="{Binding AutomationName}"
+                                                    AutomationProperties.HelpText="{Binding AutomationHelpText}">
                                                 <TextBlock Text="{Binding Name}"
-                                                           FontSize="14"
+                                                           FontSize="16"
                                                            FontWeight="SemiBold"
                                                            TextWrapping="Wrap"
-                                                           Margin="0,3,0,0" />
-                                                <TextBlock Text="{Binding ChildCountLabel}"
-                                                           FontSize="12"
-                                                           Foreground="{StaticResource Brush.TextMuted}"
-                                                           Margin="0,5,0,0" />
-                                            </StackPanel>
-                                        </Button>
-                                        <TextBlock Grid.Row="1"
-                                                   Text="{Binding Detail}"
-                                                   FontSize="12"
-                                                   Foreground="{StaticResource Brush.TextMuted}"
-                                                   TextWrapping="Wrap"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   MaxHeight="56"
-                                                   Margin="0,8,0,8" />
-                                        <Button Grid.Row="2"
-                                                Content="Explore contents"
-                                                HorizontalAlignment="Right"
-                                                Padding="8,3"
-                                                Foreground="{StaticResource Brush.AccentStructural}"
-                                                Background="Transparent"
-                                                Command="{Binding DataContext.NavigateIntoCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
-                                                CommandParameter="{Binding}"
-                                                Visibility="{Binding NavigationVisibility}"
-                                                AutomationProperties.Name="{Binding ExploreAutomationName}" />
+                                                           Foreground="{StaticResource Brush.TextPrimary}" />
+                                            </Button>
+                                            <TextBlock Text="{Binding Category}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource Brush.AccentStructural}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="5,3,5,0" />
+                                            <TextBlock Text="{Binding Detail}"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource Brush.TextMuted}"
+                                                       TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxHeight="48"
+                                                       Margin="5,7,5,4" />
+                                            <Button Content="Explore contents"
+                                                    HorizontalAlignment="Right"
+                                                    Padding="8,4"
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{StaticResource Brush.AccentStructural}"
+                                                    Background="Transparent"
+                                                    BorderBrush="Transparent"
+                                                    Command="{Binding DataContext.NavigateIntoCommand, RelativeSource={RelativeSource AncestorType={x:Type nodify:NodifyEditor}}}"
+                                                    CommandParameter="{Binding}"
+                                                    Visibility="{Binding NavigationVisibility}"
+                                                    AutomationProperties.Name="{Binding ExploreAutomationName}" />
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
                             </DataTemplate>

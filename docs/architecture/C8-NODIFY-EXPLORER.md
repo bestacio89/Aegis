@@ -81,3 +81,20 @@ The visual grammar combines shape, border weight, spacing, category labels, and 
 Presentation kind is assigned only from the existing System Landscape source collection. The explorer does not infer a C4 level, ownership, deployment placement, or runtime behavior. Node identity, child membership, contributing element IDs, and Relationship Ledger evidence remain unchanged.
 
 The deterministic layout uses presentation kind as its first ordering key, followed by category, case-insensitive name, and ordinal identity. Identical input hierarchy and viewport dimensions therefore retain stable ordering and positions.
+
+ 
+## C8-A2 — composed node templates
+
+The Nodify surface presents each architecture element with a composed card rather than a uniform rectangle with a colour variation:
+
+- A labelled, glyph-bearing identity badge communicates the element kind in text and shape.
+- A dedicated accent rail and kind-specific border geometry reinforce the distinction without making colour the sole signal.
+- The element name is the primary selectable target, with an explicit keyboard-focus ring and hover state.
+- Category and descriptive evidence remain separate, readable text rows.
+- Navigable nodes expose a consistent action footer; non-navigable leaves do not imply an available drill-down.
+- Unresolved responsibility uses explicit warning wording and warning semantics; it is not presented as a normal architecture component.
+- Build modules and external resources retain distinct visual identities from logical components and code containers.
+
+The card dimensions remain bounded by the viewport-aware layout. Text uses wrapping and a bounded detail region so long descriptions cannot expand cards unpredictably. The card templates remain read-only: only selection and hierarchy navigation are exposed. Nodify drag and selection authoring remain disabled.
+
+The visual template is presentation-only. It does not change hierarchy, classification, evidence, ownership, dependency relationships, or stable element identity.

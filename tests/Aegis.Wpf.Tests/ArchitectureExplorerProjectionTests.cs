@@ -268,6 +268,41 @@ public sealed class ArchitectureExplorerProjectionTests
             ArchitectureExplorerNodeKind.ExternalResource);
     }
 
+    [Fact]
+    public void NodePresentation_UsesDistinctTextAndGlyphForEveryArchitectureElementKind()
+    {
+        var expected = new[]
+        {
+            (ArchitectureExplorerNodeKind.SystemRoot, "SYSTEM ROOT", "◈"),
+            (ArchitectureExplorerNodeKind.LogicalComponent, "ARCHITECTURE", "◇"),
+            (ArchitectureExplorerNodeKind.CodeContainer, "CODE CONTAINER", "▣"),
+            (ArchitectureExplorerNodeKind.Collection, "INVENTORY", "▤"),
+            (ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup, "OWNERSHIP UNRESOLVED", "!"),
+            (ArchitectureExplorerNodeKind.UnresolvedCodeContainer, "RESPONSIBILITY UNRESOLVED", "!"),
+            (ArchitectureExplorerNodeKind.BuildModule, "BUILD ARTIFACT", "▦"),
+            (ArchitectureExplorerNodeKind.ExternalResource, "EXTERNAL RESOURCE", "◎")
+        };
+
+        foreach (var (kind, label, glyph) in expected)
+        {
+            var node = new ArchitectureExplorerNodeViewModel(
+                $"element:{kind}",
+                "Representative element",
+                "Architecture element",
+                "Evidence-backed detail.",
+                [],
+                [])
+            {
+                NodeKind = kind
+            };
+
+            node.PresentationLabel.Should().Be(label);
+            node.PresentationGlyph.Should().Be(glyph);
+            node.AutomationName.Should().Be("Architecture element: Representative element");
+            node.AutomationHelpText.Should().Contain($"Identity: element:{kind}.");
+        }
+    }
+
     private static ArchitectureExplorerNodeViewModel[] CreateNodes(int count) =>
         Enumerable.Range(0, count)
             .Select(index => new ArchitectureExplorerNodeViewModel(

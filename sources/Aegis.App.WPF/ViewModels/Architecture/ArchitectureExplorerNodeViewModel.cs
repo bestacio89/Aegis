@@ -24,6 +24,32 @@ public sealed record ArchitectureExplorerNodeViewModel(
 
     public string ChildCountLabel => HasChildren ? $"{Children.Count} ELEMENTS" : string.Empty;
 
+    public string PresentationLabel => NodeKind switch
+    {
+        ArchitectureExplorerNodeKind.SystemRoot => "SYSTEM ROOT",
+        ArchitectureExplorerNodeKind.LogicalComponent => "ARCHITECTURE",
+        ArchitectureExplorerNodeKind.CodeContainer => "CODE CONTAINER",
+        ArchitectureExplorerNodeKind.Collection => "INVENTORY",
+        ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup => "OWNERSHIP UNRESOLVED",
+        ArchitectureExplorerNodeKind.UnresolvedCodeContainer => "RESPONSIBILITY UNRESOLVED",
+        ArchitectureExplorerNodeKind.BuildModule => "BUILD ARTIFACT",
+        ArchitectureExplorerNodeKind.ExternalResource => "EXTERNAL RESOURCE",
+        _ => "ARCHITECTURE ELEMENT"
+    };
+
+    public string PresentationGlyph => NodeKind switch
+    {
+        ArchitectureExplorerNodeKind.SystemRoot => "◈",
+        ArchitectureExplorerNodeKind.LogicalComponent => "◇",
+        ArchitectureExplorerNodeKind.CodeContainer => "▣",
+        ArchitectureExplorerNodeKind.Collection => "▤",
+        ArchitectureExplorerNodeKind.UnresolvedResponsibilityGroup => "!",
+        ArchitectureExplorerNodeKind.UnresolvedCodeContainer => "!",
+        ArchitectureExplorerNodeKind.BuildModule => "▦",
+        ArchitectureExplorerNodeKind.ExternalResource => "◎",
+        _ => "•"
+    };
+
     public Visibility NavigationVisibility =>
         HasChildren ? Visibility.Visible : Visibility.Collapsed;
 

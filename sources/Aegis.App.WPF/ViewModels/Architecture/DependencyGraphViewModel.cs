@@ -79,7 +79,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         "Architectural components" =>
             "Logical architecture components and dependencies aggregated through uniquely resolved code-container membership. External resource interactions remain in System Landscape.",
         "Code containers" =>
-            "Language-native packages, namespaces, and modules. Shows directed dependencies between code containers; build references are promoted only when each module maps to exactly one code container. Ambiguous mappings remain in Build modules and the Relationship Ledger.",
+            "Language-native packages, namespaces, and modules. Shows directed dependencies only between distinct module-level package groups; intra-module relationships and ambiguous ownership remain in the Relationship Ledger. Build references are promoted only when each module maps to exactly one code container.",
         _ =>
             "Build-system modules and project references. This projection describes build boundaries, not logical architecture or code-container dependencies."
     };
@@ -288,6 +288,11 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     item => codeGroupsByModulePath[item.Path!],
                     StringComparer.Ordinal);
 
+            IReadOnlyDictionary<string, string> moduleGroupByCodeGroup =
+                string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                    ? ArchitectureRelationshipProjectionPolicy.ResolveCodeContainerModuleGroups(codeNodes, projection)
+                    : new Dictionary<string, string>(StringComparer.Ordinal);
+
             var projectedRelations = rollup.Edges
                 .Select(edge =>
                 {
@@ -309,6 +314,15 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                         SourceGroupKey: string.Empty, TargetGroupKey: string.Empty);
                 })
                 .Where(item => item.Edge is not null)
+                .Where(item =>
+                    !string.Equals(item.SourceGroupKey, item.TargetGroupKey, StringComparison.Ordinal))
+                .Where(item =>
+                    !string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                    || ArchitectureRelationshipProjectionPolicy.IsInterModuleRelationship(
+                        item.SourceGroupKey,
+                        item.TargetGroupKey,
+                        moduleGroupByCodeGroup,
+                        codeNodes.Select(node => node.GroupKey).ToHashSet(StringComparer.Ordinal)))
                 .OrderBy(item => item.SourceGroupKey, StringComparer.Ordinal)
                 .ThenBy(item => item.TargetGroupKey, StringComparer.Ordinal)
                 .ThenBy(item => item.Edge!.Domain)

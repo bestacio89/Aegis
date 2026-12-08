@@ -212,9 +212,9 @@ public sealed class DependencyGraphViewModelTests
         var viewModel = new DependencyGraphViewModel();
         viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
 
-        Assert.Contains(viewModel.GraphNodes, node => node.Name == "domain" && node.Layer == "Domain");
-        Assert.Contains(viewModel.GraphNodes, node => node.Name == "application" && node.Layer == "Business");
-        Assert.Contains(viewModel.GraphNodes, node => node.Name == "unknown" && node.Layer == "Package");
+        Assert.Contains(viewModel.GraphNodes, node => node.Name == "sample.domain" && node.Layer == "Domain");
+        Assert.Contains(viewModel.GraphNodes, node => node.Name == "sample.application" && node.Layer == "Business");
+        Assert.Contains(viewModel.GraphNodes, node => node.Name == "sample.unknown" && node.Layer == "Package");
         Assert.Equal(2, viewModel.GraphEdges.Count);
     }
 
@@ -244,10 +244,10 @@ public sealed class DependencyGraphViewModelTests
                 [
                     Code("orders-web", "com.acme.orders.web", "Package", "Java", "/repo/orders"),
                     Code("orders-persistence", "com.acme.orders.persistence", "Package", "Java", "/repo/orders"),
-                    Code("orders-billing", "com.vendor.billing.api", "Package", "Java", "/repo/orders"),
+                    Code("orders-billing", "com.vendor.billing.api", "Package", "Java", "/repo/billing"),
                     Code("sales-web", "com.other.sales.web", "Package", "Java", "/repo/sales"),
                     Code("sales-persistence", "com.other.sales.persistence", "Package", "Java", "/repo/sales"),
-                    Code("sales-billing", "com.vendor.billing.api", "Package", "Java", "/repo/sales")
+                    Code("sales-billing", "com.vendor.billing.api", "Package", "Java", "/repo/billing")
                 ],
                 [
                     Edge("orders-internal", "orders-web", "orders-persistence"),
@@ -283,7 +283,7 @@ public sealed class DependencyGraphViewModelTests
             ledger.Update(context);
             landscape.Update(context);
 
-            const string expectedLabel = "Base package: resolved per module/language partition (2)";
+            const string expectedLabel = "Base package: resolved per module/language partition (3)";
             Assert.Equal(expectedLabel, graph.BasePackageLabel);
             Assert.Equal(expectedLabel, ledger.BasePackageLabel);
             Assert.Equal(expectedLabel, landscape.BasePackageLabel);
@@ -294,15 +294,13 @@ public sealed class DependencyGraphViewModelTests
                 graph.GraphEdges.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal));
             var expectedLedgerRelationships = new[]
             {
-                "com.acme.orders.web->com.acme.orders.persistence",
-                "com.other.sales.web->com.other.sales.persistence",
                 "orders->com.vendor.billing.api",
                 "sales->com.vendor.billing.api"
             };
             Assert.Equal(
                 expectedLedgerRelationships,
                 ledger.Dependencies.Select(edge => $"{edge.Source}->{edge.Target}").OrderBy(value => value, StringComparer.Ordinal));
-            Assert.Equal(2, ledger.Dependencies.Count(edge => edge.IsInternal));
+            Assert.Empty(ledger.Dependencies.Where(edge => edge.IsInternal));
             Assert.Equal(2, ledger.Dependencies.Count(edge => !edge.IsInternal));
             Assert.Empty(landscape.Relationships);
             Assert.Equal(4, landscape.UnpromotedRelationshipCount);
@@ -314,15 +312,15 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
-    public void Shared_depth_changes_code_projection_without_changing_system_landscape()
+    public void Code_container_projection_excludes_intra_module_edges_at_every_package_depth()
     {
         RunOnStaThread(() =>
         {
             var projection = new ArchitectureGraphProjection(
                 [
-                    Code("web", "shop.orders.web", "Package", "Java", "/repo"),
-                    Code("persistence", "shop.orders.persistence", "Package", "Java", "/repo"),
-                    Code("billing", "shop.billing.api", "Package", "Java", "/repo")
+                    Code("web", "shop.orders.web", "Package", "Java", "/repo/orders"),
+                    Code("persistence", "shop.orders.persistence", "Package", "Java", "/repo/orders"),
+                    Code("billing", "shop.billing.api", "Package", "Java", "/repo/billing")
                 ],
                 [
                     Edge("internal", "web", "persistence"),
@@ -340,18 +338,27 @@ public sealed class DependencyGraphViewModelTests
             landscape.Update(context);
 
             Assert.Single(graph.GraphEdges);
-            Assert.Equal(2, ledger.Dependencies.Count);
-            Assert.Single(ledger.Dependencies.Where(edge => edge.IsInternal));
-            Assert.Single(ledger.Dependencies.Where(edge => !edge.IsInternal));
+            Assert.Single(ledger.Dependencies);
+            Assert.Empty(ledger.Dependencies.Where(edge => edge.IsInternal));
+            Assert.DoesNotContain(ledger.Dependencies, edge =>
+                edge.ContributingLeafEdgeIds.Contains("internal", StringComparer.Ordinal));
             Assert.Empty(landscape.Relationships);
             Assert.Equal(2, landscape.UnpromotedRelationshipCount);
 
             options.Depth = 2;
 
-            Assert.Equal(2, graph.GraphEdges.Count);
-            Assert.Equal(2, ledger.Dependencies.Count);
+            Assert.Single(graph.GraphEdges);
+            Assert.DoesNotContain(
+                graph.GraphEdges,
+                edge => edge.ContributingLeafEdgeIds.Contains("internal", StringComparer.Ordinal));
+            Assert.Contains(
+                graph.GraphEdges,
+                edge => edge.ContributingLeafEdgeIds.Contains("external", StringComparer.Ordinal));
+            Assert.Single(ledger.Dependencies);
+            Assert.DoesNotContain(
+                ledger.Dependencies,
+                edge => edge.ContributingLeafEdgeIds.Contains("internal", StringComparer.Ordinal));
             Assert.Empty(ledger.Dependencies.Where(edge => edge.IsInternal));
-            Assert.Equal(2, ledger.Dependencies.Count(edge => !edge.IsInternal));
             Assert.Empty(landscape.Relationships);
             Assert.Equal(2, landscape.UnpromotedRelationshipCount);
         });
@@ -366,6 +373,7 @@ public sealed class DependencyGraphViewModelTests
                 [Module("module:a", "A", "/repo/a", "Service"), Module("module:b", "B", "/repo/b", "Service")],
                 [
                     Edge("production-edge", "module:a", "module:b", ArchitectureGraphEdgeDomain.Build, ArchitectureRelationshipKind.BuildProjectReference),
+                    Edge("self-edge", "module:a", "module:a", ArchitectureGraphEdgeDomain.Build, ArchitectureRelationshipKind.BuildProjectReference),
                     new ArchitectureGraphEdge
                     {
                         Id = "test-edge", SourceNodeId = "module:a", TargetNodeId = "module:b",
@@ -387,7 +395,10 @@ public sealed class DependencyGraphViewModelTests
             var graphIds = graph.GraphEdges.Select(edge => edge.GraphEdgeId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
             var ledgerIds = ledger.Dependencies.Select(edge => edge.GraphEdgeId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
             Assert.Equal(2, graphIds.Length);
-            Assert.Equal(ledgerIds, graphIds);
+            Assert.Equal(2, ledgerIds.Length);
+            Assert.DoesNotContain(graph.GraphEdges, edge =>
+                string.Equals(edge.SourceNodeId, edge.TargetNodeId, StringComparison.Ordinal));
+            Assert.DoesNotContain(ledger.Dependencies, edge => edge.GraphEdgeId == "self-edge");
             Assert.Empty(landscape.Relationships);
             Assert.Empty(landscape.TopologyEdges);
             Assert.Equal(2, landscape.BuildModuleCount);
@@ -674,12 +685,17 @@ public sealed class DependencyGraphViewModelTests
     }
 
     private static ArchitectureGraphNode Code(
-        string id, string name, string kind, string? language = "C#", string? module = "/repo",
+        string id, string name, string kind, string? language = "C#", string? module = null,
         string? role = null) =>
         new()
         {
-            Id = id, Name = name, Kind = ArchitectureGraphNodeKind.CodeComponent,
-            ComponentKind = kind, Language = language, ModulePath = module, ArchitecturalRole = role
+            Id = id,
+            Name = name,
+            Kind = ArchitectureGraphNodeKind.CodeComponent,
+            ComponentKind = kind,
+            Language = language,
+            ModulePath = module ?? $"/repo/{id.Replace(':', '-')}",
+            ArchitecturalRole = role
         };
 
     private static ArchitectureGraphNode Logical(string id, string name, string role) =>

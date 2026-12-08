@@ -152,6 +152,39 @@ public sealed class DependencyGraphAutomationTests
         Assert.Equal("GraphEditor", (string?)editor.Attribute(xaml + "Name"));
     }
 
+    [Fact]
+    public void DependencyGraphEdgeInspector_exposes_direction_relationship_and_evidence_bindings()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = XDocument.Load(xamlPath);
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var inspector = Assert.Single(document.Descendants(presentation + "Border"),
+            border => (string?)border.Attribute(xaml + "Name") == "GraphInspector");
+        var bindings = inspector.Descendants(presentation + "TextBlock")
+            .Select(block => (string?)block.Attribute("Text"))
+            .Where(value => value is not null)
+            .ToArray();
+
+        Assert.Contains("{Binding SelectedGraphEdge.Source}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.Target}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.RelationshipKind}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.Domain}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.Scope}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.RelationshipCount, StringFormat='{}{0:N0}'}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.BundleMemberCount, StringFormat='{}{0:N0}'}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.ContributingLeafEdgeIdsLabel}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.EvidenceDetails, TargetNullValue='No evidence occurrences were supplied.'}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.EvidenceFilesLabel}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.GraphEdgeId}", bindings);
+    }
+
     private static ProjectArchitectureContext CreateContext() =>
         new()
         {

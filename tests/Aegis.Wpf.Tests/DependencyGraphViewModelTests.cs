@@ -12,6 +12,70 @@ namespace Aegis.Wpf.Tests;
 public sealed class DependencyGraphViewModelTests
 {
     [Fact]
+    public void Selecting_an_edge_clears_node_selection_and_restores_the_unfiltered_graph()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("application", "Application", "Package", role: "Application"),
+                    Code("domain", "Domain", "Package", role: "Domain"),
+                    Code("infrastructure", "Infrastructure", "Package", role: "Infrastructure")
+                ],
+                [
+                    new ArchitectureGraphEdge
+                    {
+                        Id = "application-domain",
+                        SourceNodeId = "application",
+                        TargetNodeId = "domain",
+                        Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                        Scope = "Production",
+                        RelationshipCount = 3,
+                        RelationshipKinds = [ArchitectureRelationshipKind.Calls],
+                        LeafEdgeIds = ["leaf-1", "leaf-2", "leaf-3"]
+                    },
+                    Edge("domain-infrastructure", "domain", "infrastructure")
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.Equal(2, viewModel.GraphEdges.Count);
+
+            var selectedNode = viewModel.GraphNodes.Single(node => node.Id == "application");
+            viewModel.SelectedGraphNode = selectedNode;
+            Assert.Equal(2, viewModel.GraphNodes.Count);
+            Assert.Single(viewModel.GraphEdges);
+
+            var selectedEdge = Assert.Single(viewModel.GraphEdges);
+            var selectedEdgeId = selectedEdge.GraphEdgeId;
+            viewModel.SelectedGraphEdge = selectedEdge;
+
+            Assert.Null(viewModel.SelectedGraphNode);
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.Equal(2, viewModel.GraphEdges.Count);
+            Assert.Equal(selectedEdgeId, viewModel.SelectedGraphEdge?.GraphEdgeId);
+            Assert.True(viewModel.SelectedGraphEdge!.IsSelected);
+            Assert.Equal("Application", viewModel.SelectedGraphEdge.Source);
+            Assert.Equal("Domain", viewModel.SelectedGraphEdge.Target);
+            Assert.Equal("NativeSemantic", viewModel.SelectedGraphEdge.Domain);
+            Assert.Equal("Production", viewModel.SelectedGraphEdge.Scope);
+            Assert.Equal("Calls", viewModel.SelectedGraphEdge.RelationshipKind);
+            Assert.Equal(3, viewModel.SelectedGraphEdge.RelationshipCount);
+            Assert.Equal(["leaf-1", "leaf-2", "leaf-3"], viewModel.SelectedGraphEdge.ContributingLeafEdgeIds);
+
+            var infrastructureNode = viewModel.GraphNodes.Single(node => node.Id == "infrastructure");
+            viewModel.SelectedGraphNode = infrastructureNode;
+
+            Assert.Null(viewModel.SelectedGraphEdge);
+            Assert.True(infrastructureNode.IsSelected);
+            Assert.All(viewModel.GraphEdges, edge => Assert.False(edge.IsSelected));
+        });
+    }
+
+    [Fact]
     public void FitGraphToView_scales_canvas_without_changing_deterministic_node_positions()
     {
         RunOnStaThread(() =>

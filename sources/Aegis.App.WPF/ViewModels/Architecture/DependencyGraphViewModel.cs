@@ -190,13 +190,30 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
     partial void OnSelectedGraphNodeChanged(ArchitectureGraphNodeViewModel? value)
     {
+        if (value is not null)
+            SelectedGraphEdge = null;
+
         foreach (var node in GraphNodes)
             node.IsSelected = ReferenceEquals(node, value);
-
     }
 
     partial void OnSelectedGraphEdgeChanged(ArchitectureGraphEdgeViewModel? value)
     {
+        if (value is not null && SelectedGraphNode is not null)
+        {
+            var selectedEdgeId = value.GraphEdgeId;
+            SelectedGraphNode = null;
+            RefreshFilter();
+
+            value = GraphEdges.FirstOrDefault(edge =>
+                string.Equals(edge.GraphEdgeId, selectedEdgeId, StringComparison.Ordinal));
+            SelectedGraphEdge = value;
+            return;
+        }
+
+        if (value is not null)
+            SelectedGraphNode = null;
+
         foreach (var edge in GraphEdges)
             edge.IsSelected = ReferenceEquals(edge, value);
     }

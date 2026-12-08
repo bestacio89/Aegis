@@ -89,6 +89,12 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
     public string EvidenceDetails => string.Join("; ", Evidence.Select(item =>
         $"{item.Domain}[{item.OccurrenceIndex}] {item.EvidenceId} ({item.ProviderId})"
         + (item.FilePaths.Count == 0 ? string.Empty : $" [{string.Join(", ", item.FilePaths)}]")));
+    public string ContributingLeafEdgeIdsLabel => ContributingLeafEdgeIds.Count == 0
+        ? "No contributing leaf edge IDs were supplied."
+        : string.Join(", ", ContributingLeafEdgeIds);
+    public string EvidenceFilesLabel => EvidenceFiles.Count == 0
+        ? "No evidence files were supplied."
+        : string.Join(", ", EvidenceFiles);
     public string EvidenceLabel =>
         $"{Domain} · {Scope} · {RelationshipKind} · {RelationshipCount:N0} relationship(s) · {EvidenceCount:N0} evidence occurrence(s) · {ContributingLeafEdgeIds.Count:N0} leaf edge(s) [{string.Join(", ", ContributingLeafEdgeIds)}]. {BundleLabel} {EvidenceDetails} Files: {string.Join(", ", EvidenceFiles)}";
 

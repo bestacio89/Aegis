@@ -568,8 +568,8 @@
                     </Style>
                 </Border.Style>
             </Border>
-            <Border Grid.Column="2" Width="220" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
-                    BorderThickness="1" CornerRadius="4">
+            <Border x:Name="GraphInspector" Grid.Column="2" Width="260" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1" CornerRadius="4" AutomationProperties.Name="Dependency graph selection inspector">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Visible" />
@@ -585,29 +585,119 @@
                     <Border Grid.Row="0" Padding="16,13" Background="{StaticResource Brush.PanelElevated}"
                             BorderBrush="{StaticResource Brush.Line}" BorderThickness="0,0,0,1">
                         <StackPanel>
-                            <TextBlock Text="COMPONENT INSPECTOR" Style="{StaticResource Text.Eyebrow}"
+                            <TextBlock Text="ARCHITECTURE INSPECTOR" Style="{StaticResource Text.Eyebrow}"
                                        Foreground="{StaticResource Brush.AccentStructural}" />
-                            <TextBlock Text="{Binding SelectedGraphNode.Name, TargetNullValue='Select a component'}"
-                                       FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,0" />
-                            <TextBlock Text="{Binding SelectedGraphNode.Layer, TargetNullValue='Select a node to inspect its layer'}"
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
-                                       TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="Contextual architecture details" Foreground="{StaticResource Brush.TextMuted}"
+                                       FontSize="12" Margin="0,5,0,0" />
                         </StackPanel>
                     </Border>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="16,4,16,16">
-                            <TextBlock Text="INCOMING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
-                            <TextBlock Text="{Binding SelectedGraphNode.IncomingCount, TargetNullValue='—'}"
-                                       Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
-                            <TextBlock Text="OUTGOING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
-                            <TextBlock Text="{Binding SelectedGraphNode.OutgoingCount, TargetNullValue='—'}"
-                                       Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
-                            <TextBlock Text="GRAPH SEMANTICS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,18,0,4" />
-                            <TextBlock Text="Edges preserve the source-to-target direction reported by the detector. Repeated source-target pairs are represented as one visual edge; the relationship ledger retains the individual records."
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" />
+                            <StackPanel x:Name="NodeInspectorPanel">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedGraphNode}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="{Binding SelectedGraphNode.Name}" FontSize="15"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                <TextBlock Text="{Binding SelectedGraphNode.Layer}" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="INCOMING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                <TextBlock Text="{Binding SelectedGraphNode.IncomingCount, TargetNullValue='—'}"
+                                           Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
+                                <TextBlock Text="OUTGOING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                <TextBlock Text="{Binding SelectedGraphNode.OutgoingCount, TargetNullValue='—'}"
+                                           Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
+                                <TextBlock Text="GRAPH SEMANTICS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,18,0,4" />
+                                <TextBlock Text="Edges preserve the source-to-target direction reported by the detector. Repeated source-target pairs are represented as one visual edge; the relationship ledger retains the individual records."
+                                           Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="EdgeInspectorPanel">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedGraphEdge}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="DIRECTED RELATIONSHIP" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,5,0,6" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Source}" FontSize="14"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="↓" Foreground="{StaticResource Brush.AccentStructural}"
+                                           FontSize="18" Margin="0,1" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Target}" FontSize="14"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="RELATIONSHIP KIND" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,14,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.RelationshipKind}" FontSize="12"
+                                           Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="DOMAIN / SCOPE" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Domain}" FontSize="12"
+                                           Foreground="{StaticResource Brush.TextPrimary}" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Scope}" FontSize="12"
+                                           Foreground="{StaticResource Brush.TextMuted}" />
+                                <TextBlock Text="RELATIONSHIP COUNT" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.RelationshipCount, StringFormat='{}{0:N0}'}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" />
+                                <TextBlock Text="BUNDLE MEMBERS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.BundleMemberCount, StringFormat='{}{0:N0}'}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" />
+                                <TextBlock Text="CONTRIBUTING LEAF EDGE IDS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.ContributingLeafEdgeIdsLabel}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="EVIDENCE OCCURRENCES" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.EvidenceDetails, TargetNullValue='No evidence occurrences were supplied.'}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="EVIDENCE FILES" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.EvidenceFilesLabel}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="STABLE GRAPH EDGE ID" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.GraphEdgeId}"
+                                           FontSize="11" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.BundleLabel}"
+                                           FontSize="11" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="EmptyInspectorPanel">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding SelectedGraphNode}" Value="{x:Null}" />
+                                                    <Condition Binding="{Binding SelectedGraphEdge}" Value="{x:Null}" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="Select a component or relationship to inspect its architecture context."
+                                           Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
+                                           TextWrapping="Wrap" Margin="0,8,0,0" />
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

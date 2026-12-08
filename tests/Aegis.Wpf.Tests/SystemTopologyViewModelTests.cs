@@ -238,7 +238,10 @@ public sealed class SystemTopologyViewModelTests
             [],
             [],
             false);
-        var landscape = new SystemLandscapeViewModel();
+        var landscape = new SystemLandscapeViewModel
+        {
+            ProjectName = "Commerce system"
+        };
         landscape.RootRegions.Add(new SystemLandscapeRegionViewModel(
             "region:commerce",
             "Commerce",
@@ -249,7 +252,7 @@ public sealed class SystemTopologyViewModelTests
             false));
 
         var viewModel = new SystemTopologyViewModel(landscape);
-        viewModel.InspectorContents.Should().Contain("Name: Assessed system");
+        viewModel.InspectorContents.Should().Contain("Name: Commerce system");
 
         viewModel.NavigateIntoCommand.Execute(viewModel.VisibleNodes.Single());
 

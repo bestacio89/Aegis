@@ -13,8 +13,9 @@ using System.Windows.Data;
 namespace Aegis.Wpf.ViewModels.Architecture;
 
 /// <summary>
-/// Presents the authoritative unified graph projection as a filterable relationship
-/// ledger. Unprojected observations are inspected in their dedicated workspace.
+/// Presents resolved relationships between distinct architectural nodes as a filterable
+/// ledger. Unresolved observations remain explicit; internal implementation interactions
+/// are not presented as architectural relationships.
 /// </summary>
 public sealed partial class RelationshipLedgerViewModel : ObservableObject
 {
@@ -129,11 +130,28 @@ public sealed partial class RelationshipLedgerViewModel : ObservableObject
             .Where(group => group.Count() == 1)
             .ToDictionary(group => group.Key, group => group.Single().GroupKey, StringComparer.Ordinal);
 
+        var codeContainerNodes = rollup.Nodes
+            .Where(node => node.Kind == ArchitectureGraphNodeKind.CodeComponent)
+            .ToArray();
+        var moduleGroupByCodeGroup =
+            ArchitectureRelationshipProjectionPolicy.ResolveCodeContainerModuleGroups(
+                codeContainerNodes,
+                projection);
+        var codeContainerGroupKeys = codeContainerNodes
+            .Select(node => node.GroupKey)
+            .ToHashSet(StringComparer.Ordinal);
+
         // Rollup intentionally converts same-group edges into aggregate node counters.
         // The ledger must still retain each original edge and its evidence occurrence.
         // The same fallback also preserves edges whose endpoints could not be rolled up.
         var collapsedOrUnresolvedRecords = projection.Edges
             .Where(edge => !representedLeafEdgeIds.Contains(edge.Id))
+            .Where(edge => ShouldIncludeLeafRelationship(
+                edge,
+                sourceNodesById,
+                groupByLeafId,
+                moduleGroupByCodeGroup,
+                codeContainerGroupKeys))
             .Select(edge => CreateRelationshipRecord(
                 edge,
                 sourceNodesById,
@@ -141,6 +159,11 @@ public sealed partial class RelationshipLedgerViewModel : ObservableObject
                 rollup.Depth));
 
         var dependencies = rollup.Edges
+            .Where(edge => ArchitectureRelationshipProjectionPolicy.IsInterModuleRelationship(
+                edge.SourceGroupKey,
+                edge.TargetGroupKey,
+                moduleGroupByCodeGroup,
+                codeContainerGroupKeys))
             .Select(edge => CreateRelationshipRecord(edge, nodesById))
             .Where(record => record is not null)
             .Cast<ArchitectureRelationshipRecordViewModel>()
@@ -191,6 +214,31 @@ public sealed partial class RelationshipLedgerViewModel : ObservableObject
         AddApplicationIntegrationCommand.NotifyCanExecuteChanged();
         RemoveApplicationIntegrationCommand.NotifyCanExecuteChanged();
         RefreshFilter();
+    }
+
+    private static bool ShouldIncludeLeafRelationship(
+        ArchitectureGraphEdge edge,
+        IReadOnlyDictionary<string, ArchitectureGraphNode> sourceNodesById,
+        IReadOnlyDictionary<string, string> groupByLeafId,
+        IReadOnlyDictionary<string, string> moduleGroupByCodeGroup,
+        IReadOnlySet<string> codeContainerGroupKeys)
+    {
+        if (!sourceNodesById.TryGetValue(edge.SourceNodeId, out _)
+            || !sourceNodesById.TryGetValue(edge.TargetNodeId, out _))
+        {
+            // Keep unresolved observations explicit; they are not promoted to resolved graph edges.
+            return true;
+        }
+
+        if (!groupByLeafId.TryGetValue(edge.SourceNodeId, out var sourceGroupKey)
+            || !groupByLeafId.TryGetValue(edge.TargetNodeId, out var targetGroupKey))
+            return false;
+
+        return ArchitectureRelationshipProjectionPolicy.IsInterModuleRelationship(
+            sourceGroupKey,
+            targetGroupKey,
+            moduleGroupByCodeGroup,
+            codeContainerGroupKeys);
     }
 
     private static ArchitectureRelationshipRecordViewModel? CreateRelationshipRecord(

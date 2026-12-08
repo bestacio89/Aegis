@@ -181,14 +181,132 @@ public sealed class RelationshipLedgerViewModelTests
             var viewModel = new RelationshipLedgerViewModel();
             viewModel.Update(context);
 
+            Assert.Empty(viewModel.Dependencies);
+            var originalEdge = Assert.Single(context.ArchitectureGraphProjection.Edges);
+            Assert.Equal("original-internal-edge", originalEdge.Id);
+            Assert.Equal(3, originalEdge.RelationshipCount);
+            Assert.Contains(originalEdge.Evidence, item =>
+                item.EvidenceId == "csharp-module-edge-12" && item.OccurrenceIndex == 12);
+        });
+    }
+
+
+    [Fact]
+    public void Update_ShowsOnlyCodeContainerRelationshipsAcrossDistinctOwningModules()
+    {
+        RunOnStaThread(() =>
+        {
+            var context = new ProjectArchitectureContext
+            {
+                ArchitectureGraphProjection = new ArchitectureGraphProjection(
+                    [
+                        new ArchitectureGraphNode
+                        {
+                            Id = "package:orders-api", Name = "orders.web",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent, Language = "Java",
+                            ComponentKind = "Package", ModulePath = "/repo/orders"
+                        },
+                        new ArchitectureGraphNode
+                        {
+                            Id = "package:orders-domain", Name = "orders.domain",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent, Language = "Java",
+                            ComponentKind = "Package", ModulePath = "/repo/orders"
+                        },
+                        new ArchitectureGraphNode
+                        {
+                            Id = "package:billing-api", Name = "billing.api",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent, Language = "Java",
+                            ComponentKind = "Package", ModulePath = "/repo/billing"
+                        }
+                    ],
+                    [
+                        new ArchitectureGraphEdge
+                        {
+                            Id = "intra-module", SourceNodeId = "package:orders-api",
+                            TargetNodeId = "package:orders-domain",
+                            Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                            Scope = "Production",
+                            RelationshipKinds = [ArchitectureRelationshipKind.Calls]
+                        },
+                        new ArchitectureGraphEdge
+                        {
+                            Id = "inter-module", SourceNodeId = "package:orders-api",
+                            TargetNodeId = "package:billing-api",
+                            Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                            Scope = "Production",
+                            RelationshipKinds = [ArchitectureRelationshipKind.Calls]
+                        }
+                    ],
+                    [])
+            };
+
+            var viewModel = new RelationshipLedgerViewModel();
+            viewModel.Update(context);
+
             var relationship = Assert.Single(viewModel.Dependencies);
-            Assert.Equal("original-internal-edge", relationship.GraphEdgeId);
-            Assert.Equal("sample.application.services", relationship.Source);
-            Assert.Equal("sample.application.handlers", relationship.Target);
-            Assert.True(relationship.IsInternal);
-            Assert.Equal(3, relationship.RelationshipCount);
-            Assert.Equal(1, relationship.EvidenceOccurrenceCount);
-            Assert.Contains("SemanticRelationship[12]:csharp-module-edge-12", relationship.EvidenceReferences);
+            Assert.Equal("inter-module", Assert.Single(relationship.ContributingLeafEdgeIds));
+            Assert.Equal("web", relationship.Source);
+            Assert.Equal("billing.api", relationship.Target);
+            Assert.False(relationship.IsInternal);
+        });
+    }
+
+    [Fact]
+    public void Update_ExcludesCodeContainerRelationshipsWhenModuleOwnershipIsUnresolved()
+    {
+        RunOnStaThread(() =>
+        {
+            var edge = new ArchitectureGraphEdge
+            {
+                Id = "unresolved-ownership-edge",
+                SourceNodeId = "package:source",
+                TargetNodeId = "package:target",
+                Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
+                Scope = "Production",
+                RelationshipKinds = [ArchitectureRelationshipKind.Calls],
+                Evidence =
+                [
+                    new ArchitectureGraphEvidenceReference
+                    {
+                        Domain = ArchitectureGraphEvidenceDomain.SemanticRelationship,
+                        OccurrenceIndex = 7,
+                        EvidenceId = "unresolved-ownership-evidence"
+                    }
+                ]
+            };
+            var context = new ProjectArchitectureContext
+            {
+                ArchitectureGraphProjection = new ArchitectureGraphProjection(
+                    [
+                        new ArchitectureGraphNode
+                        {
+                            Id = "package:source",
+                            Name = "sample.source",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent,
+                            Language = "Java",
+                            ComponentKind = "Package"
+                        },
+                        new ArchitectureGraphNode
+                        {
+                            Id = "package:target",
+                            Name = "sample.target",
+                            Kind = ArchitectureGraphNodeKind.CodeComponent,
+                            Language = "Java",
+                            ComponentKind = "Package"
+                        }
+                    ],
+                    [edge],
+                    [])
+            };
+
+            var viewModel = new RelationshipLedgerViewModel();
+            viewModel.Update(context);
+
+            Assert.Empty(viewModel.Dependencies);
+            Assert.Same(edge, Assert.Single(context.ArchitectureGraphProjection.Edges));
+            Assert.Equal(
+                "unresolved-ownership-evidence",
+                Assert.Single(context.ArchitectureGraphProjection.Edges[0].Evidence).EvidenceId);
         });
     }
 
@@ -207,7 +325,8 @@ public sealed class RelationshipLedgerViewModelTests
                             Name = "sample.application",
                             Kind = ArchitectureGraphNodeKind.CodeComponent,
                             Language = "Java",
-                            ComponentKind = "Package"
+                            ComponentKind = "Package",
+                            ModulePath = "/repo/application"
                         },
                         new ArchitectureGraphNode
                         {
@@ -215,7 +334,8 @@ public sealed class RelationshipLedgerViewModelTests
                             Name = "sample.domain",
                             Kind = ArchitectureGraphNodeKind.CodeComponent,
                             Language = "Java",
-                            ComponentKind = "Package"
+                            ComponentKind = "Package",
+                            ModulePath = "/repo/domain"
                         }
                     ],
                     [
@@ -270,6 +390,7 @@ public sealed class RelationshipLedgerViewModelTests
                             Name = "sample.application",
                             Kind = ArchitectureGraphNodeKind.CodeComponent,
                             ComponentKind = "Package",
+                            ModulePath = "/repo/application",
                             ArchitecturalRole = "Business"
                         },
                         new ArchitectureGraphNode
@@ -278,6 +399,7 @@ public sealed class RelationshipLedgerViewModelTests
                             Name = "sample.domain",
                             Kind = ArchitectureGraphNodeKind.CodeComponent,
                             ComponentKind = "Package",
+                            ModulePath = "/repo/domain",
                             ArchitecturalRole = "Domain"
                         }
                     ],

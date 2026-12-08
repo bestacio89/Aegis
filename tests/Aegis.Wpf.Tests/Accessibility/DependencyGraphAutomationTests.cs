@@ -122,6 +122,56 @@ public sealed class DependencyGraphAutomationTests
     }
 
     [Fact]
+    public void DependencyGraphEdgeInspector_Renders_selected_edge_context()
+    {
+        RunOnSta(() =>
+        {
+            var application = Application.Current ?? new Application
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown
+            };
+            application.Resources.MergedDictionaries.Add(LoadTheme());
+
+            var viewModel = new DependencyGraphViewModel();
+            viewModel.Update(CreateRelationshipContext());
+            viewModel.IsInspectorVisible = true;
+            viewModel.SelectedGraphEdge = Assert.Single(viewModel.GraphEdges);
+
+            var view = new DependencyGraphView
+            {
+                DataContext = viewModel
+            };
+
+            view.Measure(new Size(1440, 1000));
+            view.Arrange(new Rect(0, 0, 1440, 1000));
+            view.UpdateLayout();
+
+            var edgeInspector = view.FindName("EdgeInspectorPanel") as StackPanel;
+            edgeInspector.Should().NotBeNull();
+            edgeInspector!.Visibility.Should().Be(Visibility.Visible);
+
+            var emptyInspector = view.FindName("EmptyInspectorPanel") as StackPanel;
+            emptyInspector.Should().NotBeNull();
+            emptyInspector!.Visibility.Should().Be(Visibility.Collapsed);
+
+            var renderedText = GetVisualDescendants(view)
+                .OfType<TextBlock>()
+                .Select(block => block.Text)
+                .ToArray();
+
+            renderedText.Should().Contain("Source.Module");
+            renderedText.Should().Contain("Target.Module");
+            renderedText.Should().Contain("BuildProjectReference");
+            renderedText.Should().Contain("Build");
+            renderedText.Should().Contain("Production");
+            renderedText.Should().Contain("leaf-edge-001");
+            renderedText.Should().Contain("No evidence occurrences were supplied.");
+            renderedText.Should().Contain("No evidence files were supplied.");
+            renderedText.Should().Contain("source-target-edge");
+        });
+    }
+
+    [Fact]
     public void DependencyGraph_uses_canvas_first_layout_with_an_on_demand_filter_drawer()
     {
         var xamlPath = Path.Combine(
@@ -184,6 +234,42 @@ public sealed class DependencyGraphAutomationTests
         Assert.Contains("{Binding SelectedGraphEdge.EvidenceFilesLabel}", bindings);
         Assert.Contains("{Binding SelectedGraphEdge.GraphEdgeId}", bindings);
     }
+
+    private static ProjectArchitectureContext CreateRelationshipContext() =>
+        new()
+        {
+            ArchitectureGraphProjection = new ArchitectureGraphProjection(
+                [
+                    new ArchitectureGraphNode
+                    {
+                        Id = "source-module",
+                        Name = "Source.Module",
+                        Kind = ArchitectureGraphNodeKind.BuildModule,
+                        ModulePath = "/repo/Source.Module"
+                    },
+                    new ArchitectureGraphNode
+                    {
+                        Id = "target-module",
+                        Name = "Target.Module",
+                        Kind = ArchitectureGraphNodeKind.BuildModule,
+                        ModulePath = "/repo/Target.Module"
+                    }
+                ],
+                [
+                    new ArchitectureGraphEdge
+                    {
+                        Id = "source-target-edge",
+                        SourceNodeId = "source-module",
+                        TargetNodeId = "target-module",
+                        Domain = ArchitectureGraphEdgeDomain.Build,
+                        Scope = "Production",
+                        RelationshipCount = 2,
+                        RelationshipKinds = [ArchitectureRelationshipKind.BuildProjectReference],
+                        LeafEdgeIds = ["leaf-edge-001"]
+                    }
+                ],
+                [])
+        };
 
     private static ProjectArchitectureContext CreateContext() =>
         new()

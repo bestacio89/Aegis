@@ -172,6 +172,72 @@ public sealed class DependencyGraphAutomationTests
     }
 
     [Fact]
+    public void DependencyGraph_nodes_use_projection_specific_architecture_silhouettes()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = XDocument.Load(xamlPath);
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var silhouette = Assert.Single(
+            document.Descendants(presentation + "Path"),
+            path => (string?)path.Attribute(xaml + "Name") == "NodeSilhouette");
+
+        Assert.Equal(
+            "M 12,0 H 212 L 224,12 V 88 L 212,100 H 12 L 0,88 V 12 Z",
+            (string?)silhouette.Attribute("Data"));
+
+        Assert.DoesNotContain(
+            document.Descendants(presentation + "Border"),
+            border => (string?)border.Attribute(xaml + "Name") == "NodeBorder");
+
+        var categoryGeometries = document
+            .Descendants(presentation + "DataTrigger")
+            .Where(trigger =>
+                (string?)trigger.Attribute("Binding") == "{Binding NodeCategory}")
+            .Select(trigger => new
+            {
+                Category = (string?)trigger.Attribute("Value"),
+                Geometry = trigger
+                    .Descendants(presentation + "Setter")
+                    .Where(setter =>
+                        (string?)setter.Attribute("TargetName") == "NodeSilhouette"
+                        && (string?)setter.Attribute("Property") == "Data")
+                    .Select(setter => (string?)setter.Attribute("Value"))
+                    .SingleOrDefault()
+            })
+            .Where(item => item.Geometry is not null)
+            .ToDictionary(item => item.Category!, item => item.Geometry!);
+
+        Assert.Equal(2, categoryGeometries.Count);
+        Assert.NotEqual(
+            (string?)silhouette.Attribute("Data"),
+            categoryGeometries["Code container"]);
+        Assert.NotEqual(
+            (string?)silhouette.Attribute("Data"),
+            categoryGeometries["Architectural component"]);
+        Assert.NotEqual(
+            categoryGeometries["Code container"],
+            categoryGeometries["Architectural component"]);
+
+        Assert.Contains(
+            document.Descendants(presentation + "TextBlock"),
+            block => (string?)block.Attribute("Text") == "{Binding NodeCategory}");
+        Assert.Contains(
+            document.Descendants(presentation + "TextBlock"),
+            block => (string?)block.Attribute("Text") == "{Binding Name}");
+        Assert.Contains(
+            document.Descendants(presentation + "TextBlock"),
+            block => (string?)block.Attribute("Text")
+                == "{Binding RelationshipCount, StringFormat={}{0:N0} REL}");
+    }
+
+    [Fact]
     public void DependencyGraph_uses_canvas_first_layout_with_an_on_demand_filter_drawer()
     {
         var xamlPath = Path.Combine(

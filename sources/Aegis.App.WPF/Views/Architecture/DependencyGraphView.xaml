@@ -228,94 +228,149 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="NodeBorder"
-                                Background="{StaticResource Brush.TopologyBuildSurface}"
-                                BorderBrush="{StaticResource Brush.TopologyBuildBorder}"
-                                BorderThickness="1" CornerRadius="6" Padding="0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="4" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border x:Name="CategoryRail" Grid.Column="0"
-                                        Background="{StaticResource Brush.TopologyBuildBorder}"
-                                        CornerRadius="6,0,0,6" />
-                                <Grid Grid.Column="1" Margin="12,9,12,8">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="20" />
-                                        <RowDefinition Height="*" />
-                                        <RowDefinition Height="20" />
-                                    </Grid.RowDefinitions>
-                                    <Grid Grid.Row="0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding PresentationGlyph}"
-                                                   Foreground="{StaticResource Brush.TopologyBuildBorder}"
-                                                   FontSize="14" FontWeight="Bold"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="{Binding NodeCategory}"
-                                                   Foreground="{StaticResource Brush.TextMuted}"
-                                                   FontSize="12" FontWeight="SemiBold"
-                                                   Margin="8,0,0,0" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="2" Text="{Binding RelationshipCount, StringFormat={}{0:N0}}"
-                                                   Foreground="{StaticResource Brush.TextPrimary}"
-                                                   FontFamily="{StaticResource Font.Data}" FontSize="12"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-                                    <TextBlock Grid.Row="1" Text="{Binding Name}"
-                                               Foreground="{StaticResource Brush.TextPrimary}"
-                                               FontSize="13" FontWeight="SemiBold"
+                        <Grid>
+                            <Path x:Name="NodeSilhouette"
+                                  Data="M 12,0 H 212 L 224,12 V 88 L 212,100 H 12 L 0,88 V 12 Z"
+                                  Fill="{StaticResource Brush.TopologyBuildSurface}"
+                                  Stroke="{StaticResource Brush.TopologyBuildBorder}"
+                                  StrokeThickness="1.5"
+                                  Stretch="Fill"
+                                  SnapsToDevicePixels="True" />
+                            <Path x:Name="NodeAccent"
+                                  Data="M 34,30 L 54,50 L 34,70 L 14,50 Z"
+                                  Fill="{StaticResource Brush.TopologyBuildBorder}"
+                                  Stroke="{StaticResource Brush.TopologyBuildBorder}"
+                                  StrokeThickness="1"
+                                  Stretch="Fill"
+                                  Width="42"
+                                  Height="42"
+                                  HorizontalAlignment="Left"
+                                  VerticalAlignment="Center"
+                                  Margin="7,0,0,0" />
+                            <TextBlock x:Name="NodeGlyph"
+                                       Text="{Binding PresentationGlyph}"
+                                       Foreground="{StaticResource Brush.Ink}"
+                                       FontFamily="{StaticResource Font.Data}"
+                                       FontSize="17"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Left"
+                                       VerticalAlignment="Center"
+                                       Width="56"
+                                       TextAlignment="Center"
+                                       IsHitTestVisible="False" />
+                            <Grid Margin="66,10,13,9">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="19" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="1" />
+                                    <RowDefinition Height="22" />
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding NodeCategory}"
+                                               Foreground="{StaticResource Brush.TopologyBuildBorder}"
+                                               FontSize="10"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding RelationshipCount, StringFormat={}{0:N0} REL}"
+                                               Foreground="{StaticResource Brush.TextMuted}"
+                                               FontFamily="{StaticResource Font.Data}"
+                                               FontSize="10"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Grid.Row="1"
+                                           Text="{Binding Name}"
+                                           Foreground="{StaticResource Brush.TextPrimary}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Name}" />
+                                <Rectangle Grid.Row="2"
+                                           Fill="{StaticResource Brush.Line}"
+                                           Height="1"
+                                           VerticalAlignment="Center" />
+                                <Grid Grid.Row="3" Margin="0,3,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Layer}"
+                                               Foreground="{StaticResource Brush.TextMuted}"
+                                               FontSize="10"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding Name}" />
-                                    <Grid Grid.Row="2">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Layer}"
+                                               ToolTip="{Binding Layer}" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <TextBlock Text="{Binding IncomingCount, StringFormat='{}{0:N0} IN'}"
                                                    Foreground="{StaticResource Brush.TextMuted}"
-                                                   FontSize="12" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   ToolTip="{Binding Layer}" />
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                            <TextBlock Text="{Binding IncomingCount, StringFormat='{}{0:N0} IN'}"
-                                                       Foreground="{StaticResource Brush.TextMuted}"
-                                                       FontFamily="{StaticResource Font.Data}" FontSize="12"
-                                                       Margin="8,0,0,0" />
-                                            <TextBlock Text="{Binding OutgoingCount, StringFormat='{}{0:N0} OUT'}"
-                                                       Foreground="{StaticResource Brush.AccentStructural}"
-                                                       FontFamily="{StaticResource Font.Data}" FontSize="12"
-                                                       Margin="8,0,0,0" />
-                                        </StackPanel>
-                                    </Grid>
+                                                   FontFamily="{StaticResource Font.Data}"
+                                                   FontSize="10"
+                                                   Margin="5,0,0,0" />
+                                        <TextBlock Text="{Binding OutgoingCount, StringFormat='{}{0:N0} OUT'}"
+                                                   Foreground="{StaticResource Brush.AccentStructural}"
+                                                   FontFamily="{StaticResource Font.Data}"
+                                                   FontSize="10"
+                                                   Margin="5,0,0,0" />
+                                    </StackPanel>
                                 </Grid>
                             </Grid>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding NodeCategory}" Value="Code container">
-                                <Setter TargetName="NodeBorder" Property="Background" Value="{StaticResource Brush.TopologyCodeSurface}" />
-                                <Setter TargetName="NodeBorder" Property="BorderBrush" Value="{StaticResource Brush.TopologyCodeBorder}" />
-                                <Setter TargetName="CategoryRail" Property="Background" Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeSilhouette" Property="Data"
+                                        Value="M 0,0 H 202 L 224,22 V 78 L 202,100 H 0 Z" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCodeSurface}" />
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeGlyph" Property="Foreground"
+                                        Value="{StaticResource Brush.Ink}" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding NodeCategory}" Value="Architectural component">
-                                <Setter TargetName="NodeBorder" Property="Background" Value="{StaticResource Brush.TopologyCollectionSurface}" />
-                                <Setter TargetName="NodeBorder" Property="BorderBrush" Value="{StaticResource Brush.TopologyCollectionBorder}" />
-                                <Setter TargetName="CategoryRail" Property="Background" Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeSilhouette" Property="Data"
+                                        Value="M 18,0 H 206 L 224,50 L 206,100 H 18 L 0,50 Z" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCollectionSurface}" />
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeGlyph" Property="Foreground"
+                                        Value="{StaticResource Brush.Ink}" />
                             </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="NodeBorder" Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
-                                <Setter TargetName="NodeBorder" Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.AccentStructural}" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.PanelElevated}" />
                             </Trigger>
                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                <Setter TargetName="NodeBorder" Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
-                                <Setter TargetName="NodeBorder" Property="BorderThickness" Value="2" />
-                                <Setter TargetName="NodeBorder" Property="Background" Value="{StaticResource Brush.SelectionSelected}" />
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.AccentStructural}" />
+                                <Setter TargetName="NodeSilhouette" Property="StrokeThickness" Value="2.5" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.SelectionSelected}" />
                             </DataTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="NodeSilhouette" Property="Opacity" Value="0.65" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.FocusRing}" />
+                                <Setter TargetName="NodeSilhouette" Property="StrokeThickness" Value="2.5" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

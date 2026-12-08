@@ -23,17 +23,9 @@ public sealed class DependencyGraphViewModelTests
                     Code("infrastructure", "Infrastructure", "Package", role: "Infrastructure")
                 ],
                 [
-                    new ArchitectureGraphEdge
-                    {
-                        Id = "application-domain",
-                        SourceNodeId = "application",
-                        TargetNodeId = "domain",
-                        Domain = ArchitectureGraphEdgeDomain.NativeSemantic,
-                        Scope = "Production",
-                        RelationshipCount = 3,
-                        RelationshipKinds = [ArchitectureRelationshipKind.Calls],
-                        LeafEdgeIds = ["leaf-1", "leaf-2", "leaf-3"]
-                    },
+                    Edge("leaf-1", "application", "domain"),
+                    Edge("leaf-2", "application", "domain"),
+                    Edge("leaf-3", "application", "domain"),
                     Edge("domain-infrastructure", "domain", "infrastructure")
                 ],
                 []);

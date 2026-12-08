@@ -167,7 +167,7 @@ public sealed class DependencyGraphAutomationTests
             renderedText.Should().Contain("leaf-edge-001");
             renderedText.Should().Contain("No evidence occurrences were supplied.");
             renderedText.Should().Contain("No evidence files were supplied.");
-            renderedText.Should().Contain("source-target-edge");
+            renderedText.Should().Contain("leaf|source-module->leaf|target-module:Build:Production");
         });
     }
 
@@ -258,14 +258,14 @@ public sealed class DependencyGraphAutomationTests
                 [
                     new ArchitectureGraphEdge
                     {
-                        Id = "source-target-edge",
+                        Id = "leaf-edge-001",
                         SourceNodeId = "source-module",
                         TargetNodeId = "target-module",
                         Domain = ArchitectureGraphEdgeDomain.Build,
                         Scope = "Production",
                         RelationshipCount = 2,
                         RelationshipKinds = [ArchitectureRelationshipKind.BuildProjectReference],
-                        LeafEdgeIds = ["leaf-edge-001"]
+
                     }
                 ],
                 [])

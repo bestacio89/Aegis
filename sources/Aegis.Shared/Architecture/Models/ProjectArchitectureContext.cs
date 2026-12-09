@@ -71,6 +71,14 @@ public sealed class ProjectArchitectureContext
     /// </summary>
     public List<ProjectModuleContext> Modules { get; set; } = new();
 
+    /// <summary>
+    /// Canonical immutable .NET project configuration discovered for this
+    /// architecture snapshot. Language-specific consumers must use this registry
+    /// instead of independently interpreting project files.
+    /// </summary>
+    public DotNetProjectConfigurationRegistry DotNetProjectConfigurations { get; set; }
+        = DotNetProjectConfigurationRegistry.Empty;
+
     /// <summary>Modules that belong to the production architecture.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<ProjectModuleContext> ProductionModules =>

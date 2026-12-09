@@ -92,9 +92,62 @@ public sealed class CSharpSemanticAnalysisAdapterTests
 
         var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
 
-        run.Relationships.Should().Contain(relationship =>
-            relationship.Kind == SemanticRelationshipKind.Calls
-            && relationship.ResolutionStatus == SemanticResolutionStatus.Resolved);
+        var relationship = run.Relationships.Should().ContainSingle(item =>
+            item.Kind == SemanticRelationshipKind.Calls
+            && item.ResolutionStatus == SemanticResolutionStatus.Resolved).Which;
+        relationship.TargetSymbolId.Should().NotBeNull();
+        relationship.CandidateTargetSymbolIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_Does_not_resolve_missing_base_types_as_architecture_edges()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("Derived.cs", """
+            namespace Sample;
+            public sealed class Derived : MissingBase { }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        var relationship = run.Relationships.Should().ContainSingle(item =>
+            item.Kind == SemanticRelationshipKind.Inherits).Which;
+        relationship.TargetSymbolId.Should().BeNull();
+        relationship.ResolutionStatus.Should().Be(SemanticResolutionStatus.Unresolved);
+        relationship.TargetTypeIdentity.Should().NotBeNull();
+        relationship.TargetTypeIdentity!.ResolutionStatus.Should().Be(SemanticEvidenceResolutionStatus.Unavailable);
+        relationship.CandidateTargetSymbolIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_Preserves_ambiguous_overload_candidates_without_selecting_a_target()
+    {
+        using var workspace = new TemporaryCSharpWorkspace();
+        workspace.Write("AmbiguousCalls.cs", """
+            namespace Sample;
+
+            public sealed class Worker
+            {
+                public void Run(long value) { }
+                public void Run(ulong value) { }
+
+                public void Execute() => Run(1);
+            }
+            """);
+
+        var run = await _sut.AnalyzeAsync(CreateRequest(workspace));
+
+        var executeId = run.Symbols.Single(symbol => symbol.Name == "Execute").Id;
+        var relationship = run.Relationships.Should().ContainSingle(item =>
+            item.Kind == SemanticRelationshipKind.Calls
+            && item.SourceSymbolId == executeId).Which;
+        relationship.TargetSymbolId.Should().BeNull();
+        relationship.ResolutionStatus.Should().Be(SemanticResolutionStatus.Ambiguous);
+        relationship.CandidateTargetSymbolIds.Should().HaveCount(2);
+        relationship.CandidateTargetSymbolIds.Should().OnlyHaveUniqueItems();
+        relationship.CandidateTargetSymbolIds.Should().BeInAscendingOrder(StringComparer.Ordinal);
+        run.Symbols.Should().Contain(symbol => relationship.CandidateTargetSymbolIds.Contains(symbol.Id));
+        run.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == "Roslyn.CS0121");
     }
 
     [Fact]

@@ -118,6 +118,25 @@ public sealed class SemanticAnalysisContractTests
 
 
     [Fact]
+    public void Semantic_relationship_candidate_targets_default_to_empty_and_serialize_as_an_array()
+    {
+        var relationship = new SemanticRelationship
+        {
+            Id = "csharp:ambiguous-call",
+            SourceSymbolId = "source-symbol",
+            Kind = SemanticRelationshipKind.Calls,
+            ResolutionStatus = SemanticResolutionStatus.Ambiguous
+        };
+
+        Assert.Empty(relationship.CandidateTargetSymbolIds);
+
+        var json = JsonSerializer.SerializeToElement(relationship);
+        Assert.True(json.TryGetProperty("CandidateTargetSymbolIds", out var candidates));
+        Assert.Equal(JsonValueKind.Array, candidates.ValueKind);
+        Assert.Empty(candidates.EnumerateArray());
+    }
+
+    [Fact]
     public void Source_symbol_identity_uses_the_analysis_project_as_its_owner()
     {
         var run = new SemanticAnalysisRun

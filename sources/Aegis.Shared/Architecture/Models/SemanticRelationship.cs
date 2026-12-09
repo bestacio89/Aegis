@@ -14,6 +14,12 @@ public sealed class SemanticRelationship
 
     public string? TargetSymbolId { get; init; }
 
+    /// <summary>
+    /// Candidate target declarations reported by the compiler when no unique target
+    /// can be selected. Candidate identities never imply successful resolution.
+    /// </summary>
+    public List<string> CandidateTargetSymbolIds { get; init; } = [];
+
     /// <summary>Static receiver declaration identity of an invocation, when resolved.</summary>
     public string? ReceiverTypeSymbolId { get; init; }
 

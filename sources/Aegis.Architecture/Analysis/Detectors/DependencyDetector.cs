@@ -77,10 +77,10 @@ internal static class DependencyDetector
                 {
                     Source = sourceModule.Name,
                     SourceLayer = sourceLayer,
-                    SourceProjectPath = snapshot.ProjectPath,
+                    SourceProjectPath = Path.GetFullPath(sourceModule.Path),
                     Target = targetModule.Name,
                     TargetLayer = targetLayer,
-                    TargetProjectPath = targetPath,
+                    TargetProjectPath = Path.GetFullPath(targetModule.Path),
                     DependencyType = "ProjectReference",
                     Scope = scope,
                     File = snapshot.ProjectPath

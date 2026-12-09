@@ -202,8 +202,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 if (source is null)
                     continue;
 
-                var target = semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
-                AddCallRelationship(source, target, invocation, semanticModel, request, sourceTreeSet, symbols, relationships);
+                var symbolInfo = semanticModel.GetSymbolInfo(invocation, cancellationToken);
+                var target = symbolInfo.Symbol as IMethodSymbol;
+                AddCallRelationship(source, symbolInfo, invocation, semanticModel, request, sourceTreeSet, symbols, relationships);
                 if (target is not null && TryCreateRegistrationEvidence(target, source, invocation, request, out var registration))
                     registrations.Add(registration);
             }
@@ -214,8 +215,8 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 if (source is null)
                     continue;
 
-                var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
-                AddCallRelationship(source, target, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
+                var symbolInfo = semanticModel.GetSymbolInfo(creation, cancellationToken);
+                AddCallRelationship(source, symbolInfo, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
             }
             foreach (var creation in root.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
             {
@@ -223,8 +224,8 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 if (source is null)
                     continue;
 
-                var target = semanticModel.GetSymbolInfo(creation, cancellationToken).Symbol as IMethodSymbol;
-                AddCallRelationship(source, target, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
+                var symbolInfo = semanticModel.GetSymbolInfo(creation, cancellationToken);
+                AddCallRelationship(source, symbolInfo, creation, semanticModel, request, sourceTreeSet, symbols, relationships);
             }
         }
 
@@ -500,7 +501,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             DeclarationRole = GetDeclarationRole(symbol),
             EffectiveAccessibility = MapAccessibility(symbol, accessibility),
             Mutability = GetMutability(symbol),
-            EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
+            EvidenceResolutionStatus = HasErrorType(symbol)
+                ? SemanticEvidenceResolutionStatus.Unavailable
+                : SemanticEvidenceResolutionStatus.Resolved,
             Provenance = [provenance]
         };
     }
@@ -569,14 +572,32 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         IDictionary<string, SemanticRelationship> relationships)
     {
         var sourceDefinition = source.OriginalDefinition;
-        var targetDefinition = target.OriginalDefinition;
         var sourceId = CreateStableId(LanguageIdentity(
             sourceDefinition,
             sourceDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+        AddSymbol(sourceDefinition, request, sourceTrees, symbols);
+
+        var targetTypeIdentity = CreateTypeIdentity(target);
+        if (target.TypeKind == TypeKind.Error)
+        {
+            AddRelationship(
+                sourceId,
+                null,
+                target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                null,
+                kind,
+                declaration,
+                request,
+                relationships,
+                targetTypeIdentity: targetTypeIdentity,
+                resolutionStatus: SemanticResolutionStatus.Unresolved);
+            return;
+        }
+
+        var targetDefinition = target.OriginalDefinition;
         var targetId = CreateStableId(LanguageIdentity(
             targetDefinition,
             targetDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-        AddSymbol(sourceDefinition, request, sourceTrees, symbols);
         AddSymbol(targetDefinition, request, sourceTrees, symbols);
         AddRelationship(
             sourceId,
@@ -587,7 +608,10 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             declaration,
             request,
             relationships,
-            targetTypeIdentity: CreateTypeIdentity(target));
+            targetTypeIdentity: targetTypeIdentity,
+            resolutionStatus: targetTypeIdentity.ResolutionStatus == SemanticEvidenceResolutionStatus.Resolved
+                ? SemanticResolutionStatus.Resolved
+                : SemanticResolutionStatus.PartiallyResolved);
     }
 
     private static void AddMethodImplementationRelationship(
@@ -630,12 +654,15 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             relationships,
             targetTypeIdentity: contractMember.ContainingType is { } contractMemberType
                 ? CreateTypeIdentity(contractMemberType)
-                : null);
+                : null,
+            resolutionStatus: HasErrorType(implementation) || HasErrorType(contractMember)
+                ? SemanticResolutionStatus.PartiallyResolved
+                : SemanticResolutionStatus.Resolved);
     }
 
     private static void AddCallRelationship(
         IMethodSymbol source,
-        IMethodSymbol? target,
+        SymbolInfo symbolInfo,
         SyntaxNode declaration,
         SemanticModel semanticModel,
         SemanticAnalysisRequest request,
@@ -643,6 +670,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         IDictionary<string, SemanticSymbol> symbols,
         IDictionary<string, SemanticRelationship> relationships)
     {
+        var target = symbolInfo.Symbol as IMethodSymbol;
         var sourceId = CreateStableId(LanguageIdentity(source, source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
         AddSymbol(source, request, sourceTrees, symbols);
 
@@ -656,6 +684,22 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 AddSymbol(target.ContainingType, request, sourceTrees, symbols);
         }
 
+        var candidateMethods = symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().ToArray();
+        var candidateIds = candidateMethods
+            .Select(candidate => CreateStableId(LanguageIdentity(
+                candidate,
+                candidate.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(candidateId => candidateId, StringComparer.Ordinal)
+            .ToArray();
+
+        foreach (var candidate in candidateMethods)
+        {
+            AddSymbol(candidate, request, sourceTrees, symbols);
+            if (candidate.ContainingType is not null)
+                AddSymbol(candidate.ContainingType, request, sourceTrees, symbols);
+        }
+
         var receiverType = declaration is InvocationExpressionSyntax invocation
             ? ResolveInvocationReceiverType(invocation, semanticModel)
             : null;
@@ -664,7 +708,20 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             : CreateStableId(LanguageIdentity(
                 receiverType,
                 receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-        if (receiverType is not null)            AddSymbol(receiverType, request, sourceTrees, symbols);
+        if (receiverType is not null)
+            AddSymbol(receiverType, request, sourceTrees, symbols);
+
+        var resolutionStatus = target is not null
+            ? HasErrorType(target)
+                ? SemanticResolutionStatus.PartiallyResolved
+                : SemanticResolutionStatus.Resolved
+            : candidateIds.Length == 0
+                ? SemanticResolutionStatus.Unresolved
+                : symbolInfo.CandidateReason == CandidateReason.Ambiguous
+                    || symbolInfo.CandidateReason == CandidateReason.OverloadResolutionFailure
+                        && semanticModel.GetDiagnostics(declaration.Span).Any(diagnostic => diagnostic.Id == "CS0121")
+                    ? SemanticResolutionStatus.Ambiguous
+                    : SemanticResolutionStatus.PartiallyResolved;
 
         AddRelationship(
             sourceId,
@@ -678,7 +735,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             targetTypeIdentity: target?.ContainingType is { } targetContainingType
                 ? CreateTypeIdentity(targetContainingType)
                 : null,
-            receiverTypeIdentity: receiverType is null ? null : CreateTypeIdentity(receiverType));
+            receiverTypeIdentity: receiverType is null ? null : CreateTypeIdentity(receiverType),
+            resolutionStatus: resolutionStatus,
+            candidateTargetSymbolIds: candidateIds);
     }
 
     private static SemanticTypeIdentity CreateTypeIdentity(ITypeSymbol type)
@@ -793,7 +852,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         SemanticAnalysisRequest request,
         IDictionary<string, SemanticRelationship> relationships,
         SemanticTypeIdentity? targetTypeIdentity = null,
-        SemanticTypeIdentity? receiverTypeIdentity = null)
+        SemanticTypeIdentity? receiverTypeIdentity = null,
+        SemanticResolutionStatus? resolutionStatus = null,
+        IReadOnlyList<string>? candidateTargetSymbolIds = null)
     {
         var location = declaration.GetLocation();
         var span = location.GetLineSpan();
@@ -806,12 +867,22 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             Id = id,
             SourceSymbolId = sourceId,
             TargetSymbolId = targetId,
+            CandidateTargetSymbolIds = candidateTargetSymbolIds?
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(candidateId => candidateId, StringComparer.Ordinal)
+                .ToList() ?? [],
             ReceiverTypeSymbolId = receiverTypeSymbolId,
             TargetTypeIdentity = targetTypeIdentity,
             ReceiverTypeIdentity = receiverTypeIdentity,
             UnresolvedTarget = targetId is null ? unresolvedTarget : null,
             Kind = kind,
-            ResolutionStatus = targetId is null ? SemanticResolutionStatus.Unresolved : SemanticResolutionStatus.Resolved,
+            ResolutionStatus = resolutionStatus
+                ?? (targetId is null
+                    ? SemanticResolutionStatus.Unresolved
+                    : targetTypeIdentity is { ResolutionStatus: not SemanticEvidenceResolutionStatus.Resolved }
+                        || receiverTypeIdentity is { ResolutionStatus: not SemanticEvidenceResolutionStatus.Resolved }
+                            ? SemanticResolutionStatus.PartiallyResolved
+                            : SemanticResolutionStatus.Resolved),
             IsTestCode = request.IncludeTestCode,
             Provenance =
             [
@@ -905,6 +976,20 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 
         return true;
     }
+
+    private static bool HasErrorType(ISymbol symbol) => symbol switch
+    {
+        ITypeSymbol type => ContainsErrorType(type),
+        IMethodSymbol method => ContainsErrorType(method.ReturnType)
+            || method.Parameters.Any(parameter => ContainsErrorType(parameter.Type))
+            || method.TypeArguments.Any(ContainsErrorType)
+            || method.ContainingType is { } containingType && ContainsErrorType(containingType),
+        IPropertySymbol property => ContainsErrorType(property.Type),
+        IFieldSymbol field => ContainsErrorType(field.Type),
+        IEventSymbol @event => ContainsErrorType(@event.Type),
+        IParameterSymbol parameter => ContainsErrorType(parameter.Type),
+        _ => false
+    };
 
     private static bool ContainsErrorType(ITypeSymbol type)
     {

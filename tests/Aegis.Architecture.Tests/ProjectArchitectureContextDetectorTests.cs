@@ -796,6 +796,31 @@ public sealed class ProjectArchitectureContextDetectorTests
             testRelationship.TargetProjectPath);
     }
 
+    [Fact]
+    public void Detect_does_not_select_an_arbitrary_dotnet_project_when_multiple_projects_share_a_directory()
+    {
+        using var directory = new TemporaryDirectory();
+
+        var desktopProject = Path.Combine(directory.Path, "Desktop.csproj");
+        var webProject = Path.Combine(directory.Path, "Web.csproj");
+        File.WriteAllText(
+            desktopProject,
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><UseWPF>true</UseWPF></PropertyGroup></Project>");
+        File.WriteAllText(
+            webProject,
+            "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+        File.WriteAllText(Path.Combine(directory.Path, "Program.cs"), "public sealed class Program { }");
+
+        var context = ProjectArchitectureContextDetector.Detect(directory.Path);
+
+        var module = Assert.Single(context.Modules);
+        Assert.Empty(module.Frameworks);
+        Assert.Empty(module.TargetFrameworks);
+        Assert.False(module.IsWebProject);
+        Assert.False(module.IsLibrary);
+        Assert.Contains("ASP.NET Core", context.DetectedFrameworks);
+    }
+
     private sealed class TemporaryDirectory : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(

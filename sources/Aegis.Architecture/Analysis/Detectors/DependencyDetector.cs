@@ -1,7 +1,6 @@
 ﻿using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Aegis.Shared.Architecture.Models;
+using Aegis.Architecture.Analysis.Configuration;
 
 namespace Aegis.Architecture.Analysis.Detectors;
 
@@ -22,7 +21,7 @@ internal static class DependencyDetector
         // Inspect every supported manifest family rather than letting the first
         // language detected suppress dependencies from sibling projects.
         if (files.Any(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
-            AnalyzeDotNet(ctx, files, dependencies);
+            AnalyzeDotNet(ctx, dependencies);
 
         if (files.Any(file => Path.GetFileName(file).Equals(
                 "package.json",
@@ -48,84 +47,32 @@ internal static class DependencyDetector
         // project dependencies, never from third-party package coordinates.
         if (includeProjectReferences && ctx.Modules.Count > 0)
         {
-            AnalyzeDotNetProjectReferences(ctx, files);
+            AnalyzeDotNetProjectReferences(ctx);
             JavaProjectDependencyDetector.Analyze(ctx);
         }
     }
 
 
 
-    private static void AnalyzeDotNetProjectReferences(
-        ProjectArchitectureContext context,
-        IReadOnlyCollection<string> files)
+    private static void AnalyzeDotNetProjectReferences(ProjectArchitectureContext context)
     {
         context.Dependencies.RemoveAll(dependency =>
-            string.Equals(
-                dependency.DependencyType,
-                "ProjectReference",
-                StringComparison.OrdinalIgnoreCase));
-
-        var projectFiles = files
-            .Where(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-
-        foreach (var projectFile in projectFiles)
+            string.Equals(dependency.DependencyType, "ProjectReference", StringComparison.OrdinalIgnoreCase));
+        foreach (var snapshot in context.DotNetProjectConfigurations.Projects)
         {
-            XDocument document;
-            try
-            {
-                document = XDocument.Load(projectFile);
-            }
-            catch (Exception exception) when (
-                exception is IOException
-                    or UnauthorizedAccessException
-                    or System.Xml.XmlException)
-            {
-                continue;
-            }
-
-            var sourceRoot = Path.GetDirectoryName(Path.GetFullPath(projectFile));
-            if (sourceRoot is null)
-                continue;
-
-            var sourceModule = context.Modules.FirstOrDefault(module =>
-                PathsEqual(module.Path, sourceRoot));
+            var projection = DotNetProjectConfigurationProjector.Create(snapshot);
+            var sourceModule = ResolveUniqueDotNetModule(context, snapshot.ProjectPath);
             if (sourceModule is null)
                 continue;
-
             var sourceLayer = sourceModule.Layers.FirstOrDefault()?.Name ?? "Unclassified";
-
-            foreach (var reference in document.Descendants()
-                         .Where(element => element.Name.LocalName == "ProjectReference"))
+            foreach (var targetPath in projection.ResolveProjectReferences(context.DotNetProjectConfigurations))
             {
-                var include = reference.Attribute("Include")?.Value;
-                if (string.IsNullOrWhiteSpace(include))
-                    continue;
-
-                var normalizedInclude = include
-                    .Replace('\\', Path.DirectorySeparatorChar)
-                    .Replace('/', Path.DirectorySeparatorChar);
-                var targetProject = Path.GetFullPath(
-                    Path.Combine(sourceRoot, normalizedInclude));
-                var targetRoot = Path.GetDirectoryName(targetProject);
-                if (targetRoot is null)
-                    continue;
-
-                var targetModule = context.Modules.FirstOrDefault(module =>
-                    PathsEqual(module.Path, targetRoot));
+                var targetModule = ResolveUniqueDotNetModule(context, targetPath);
                 if (targetModule is null)
                     continue;
-
                 var targetLayer = targetModule.Layers.FirstOrDefault()?.Name ?? "Unclassified";
-
-                // Preserve every project relationship as evidence. A relationship
-                // involving a test project is test-scoped even when its other
-                // endpoint is a production component.
                 var scope = sourceModule.IsTestProject || sourceModule.IsTestSupport
-                    || targetModule.IsTestProject || targetModule.IsTestSupport
-                    ? "Test"
-                    : "Production";
-
+                    || targetModule.IsTestProject || targetModule.IsTestSupport ? "Test" : "Production";
                 context.Dependencies.Add(new ArchitectureDependencyContext
                 {
                     Source = sourceModule.Name,
@@ -136,70 +83,36 @@ internal static class DependencyDetector
                     TargetProjectPath = Path.GetFullPath(targetModule.Path),
                     DependencyType = "ProjectReference",
                     Scope = scope,
-                    File = Path.GetFullPath(projectFile)
+                    File = snapshot.ProjectPath
                 });
             }
         }
-
         var unique = context.Dependencies
             .GroupBy(dependency =>
                     $"{dependency.DependencyType}|{dependency.File}|{dependency.SourceProjectPath}|{dependency.TargetProjectPath}|{dependency.Source}|{dependency.Target}|{dependency.Scope}",
-                OperatingSystem.IsWindows()
-                    ? StringComparer.OrdinalIgnoreCase
-                    : StringComparer.Ordinal)
-            .Select(group => group.First())
-            .ToArray();
-
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .Select(group => group.First()).ToArray();
         context.Dependencies = unique.ToList();
     }
 
-    private static bool PathsEqual(string left, string right) =>
-        string.Equals(
-            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal);
-
-    private static void AnalyzeDotNet(
-        ProjectArchitectureContext ctx,
-        List<string> files,
-        HashSet<string> dependencies)
+    private static ProjectModuleContext? ResolveUniqueDotNetModule(ProjectArchitectureContext context, string projectPath)
     {
-        foreach (var file in files.Where(
-                     x => x.EndsWith(".csproj",
-                         StringComparison.OrdinalIgnoreCase)))
-        {
-            try
-            {
-                var xml = File.ReadAllText(file);
-
-
-                foreach (Match match in Regex.Matches(
-                             xml,
-                             @"PackageReference\s+Include=""([^""]+)"""))
-                {
-                    if (match.Groups.Count <= 1)
-                        continue;
-
-
-                    var dependency =
-                        match.Groups[1].Value;
-
-
-                    dependencies.Add(dependency);
-
-
-                }
-            }
-            catch
-            {
-                // Ignore unreadable project files
-            }
-        }
+        var normalized = Path.GetFullPath(projectPath);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var candidates = context.Modules.Where(module =>
+                module.ProjectFiles.Count(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) == 1
+                && module.ProjectFiles.Any(file => string.Equals(Path.GetFullPath(file), normalized, comparison)))
+            .Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
     }
 
-
+    private static void AnalyzeDotNet(ProjectArchitectureContext context, HashSet<string> dependencies)
+    {
+        foreach (var snapshot in context.DotNetProjectConfigurations.Projects)
+        {
+            dependencies.UnionWith(DotNetProjectConfigurationProjector.Create(snapshot).PackageReferences);
+        }
+    }
 
     private static void AnalyzeNode(
         ProjectArchitectureContext ctx,

@@ -1,6 +1,6 @@
 ﻿using Aegis.Shared.Architecture.Models;
+using Aegis.Architecture.Analysis.Configuration;
 using System.Text.Json.Nodes;
-using System.Xml.Linq;
 
 namespace Aegis.Architecture.Analysis.Detectors;
 
@@ -16,25 +16,10 @@ internal static class FrameworkDetector
         switch (ctx.Language)
         {
             case "C#":
-                foreach (var proj in files.Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+                foreach (var snapshot in ctx.DotNetProjectConfigurations.Projects)
                 {
-                    try
-                    {
-                        var xml = XDocument.Load(proj);
-                        foreach (var pkg in xml.Descendants("PackageReference"))
-                        {
-                            var name = pkg.Attribute("Include")?.Value ?? pkg.Attribute("Update")?.Value;
-                            if (!string.IsNullOrWhiteSpace(name))
-                                deps.Add(name);
-                        }
-                    }
-                    catch (Exception exception) when (exception is System.Xml.XmlException
-                        or IOException or UnauthorizedAccessException)
-                    {
-                        // Configuration diagnostics own malformed/unreadable
-                        // project files. One bad manifest must not abort detection
-                        // of other projects and frameworks in the repository.
-                    }
+                    var projection = DotNetProjectConfigurationProjector.Create(snapshot);
+                    deps.UnionWith(projection.PackageReferences);
                 }
                 ctx.DetectedDependencies = deps.ToList();
                 DetectDotNetFramework(ctx, deps, files);
@@ -202,24 +187,11 @@ internal static class FrameworkDetector
         if (hasUnityProjectEvidence)
             AddFramework(ctx, "Unity");
 
-        // Read project SDK metadata independently from the repository's primary
-        // framework. A mixed repository may contain Web, class-library and Unity
-        // projects simultaneously.
-        var hasWebSdk = files
-            .Where(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-            .Any(projectFile =>
-            {
-                try
-                {
-                    var project = XDocument.Load(projectFile);
-                    var sdk = project.Root?.Attribute("Sdk")?.Value;
-                    return sdk?.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase) == true;
-                }
-                catch (Exception ex) when (ex is System.Xml.XmlException or IOException or UnauthorizedAccessException)
-                {
-                    return false;
-                }
-            });
+        // SDK identity is projected from the canonical .NET configuration registry.
+        var hasWebSdk = ctx.DotNetProjectConfigurations.Projects.Any(snapshot =>
+            DotNetProjectConfigurationProjector.Create(snapshot).Sdk?.Contains(
+                "Microsoft.NET.Sdk.Web",
+                StringComparison.OrdinalIgnoreCase) == true);
 
         var hasAspNetCore = hasWebSdk || deps.Any(d =>
             d.Contains("AspNetCore", StringComparison.OrdinalIgnoreCase));

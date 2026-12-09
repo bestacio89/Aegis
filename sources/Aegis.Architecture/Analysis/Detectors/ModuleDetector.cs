@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Aegis.Shared.Architecture.Models;
+using Aegis.Architecture.Analysis.Configuration;
 
 namespace Aegis.Architecture.Analysis.Detectors;
 
@@ -70,10 +71,15 @@ internal static class ModuleDetector
                 Type = DetectModuleType(context.RootPath, modulePath, moduleName)
             };
 
-            var dotNetProject = projectFiles.FirstOrDefault(file =>
-                file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
-            if (dotNetProject is not null)
-                PopulateDotNetMetadata(module, dotNetProject, files, projectPaths);
+            var dotNetProjects = projectFiles.Where(file =>
+                file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (dotNetProjects.Length == 1
+                && context.DotNetProjectConfigurations.TryGetProject(dotNetProjects[0], out var dotNetSnapshot)
+                && dotNetSnapshot is not null)
+            {
+                var dotNetProjection = DotNetProjectConfigurationProjector.Create(dotNetSnapshot);
+                PopulateDotNetMetadata(module, dotNetProjection, files, projectPaths);
+            }
 
             var packageManifest = projectFiles.FirstOrDefault(file =>
                 Path.GetFileName(file).Equals("package.json", StringComparison.OrdinalIgnoreCase));
@@ -202,87 +208,48 @@ internal static class ModuleDetector
 
     private static void PopulateDotNetMetadata(
         ProjectModuleContext module,
-        string projectFile,
+        DotNetProjectConfigurationProjection projection,
         IReadOnlyCollection<string> files,
         IReadOnlyCollection<string> projectPaths)
     {
-        try
-        {
-            var document = XDocument.Load(projectFile);
-            var root = document.Root;
-            var sdk = root?.Attribute("Sdk")?.Value ?? string.Empty;
-            var properties = document.Descendants()
-                .Where(element => element.Parent?.Name.LocalName == "PropertyGroup")
-                .GroupBy(element => element.Name.LocalName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.Last().Value.Trim(),
-                    StringComparer.OrdinalIgnoreCase);
-
-            var packageReferences = document.Descendants()
-                .Where(element => element.Name.LocalName == "PackageReference")
-                .Select(element =>
-                    element.Attribute("Include")?.Value
-                    ?? element.Attribute("Update")?.Value)
-                .Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(value => value!)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            module.TargetFrameworks = ReadTargetFrameworks(properties);
-            module.IsTestProject =
-                IsTrue(properties, "IsTestProject")
-                || packageReferences.Any(IsTestPackage);
-            module.IsWebProject =
-                sdk.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase)
-                || packageReferences.Any(package =>
-                    package.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
-            var isWpf = IsTrue(properties, "UseWPF");
-            var isWindowsForms = IsTrue(properties, "UseWindowsForms");
-            var outputType = properties.GetValueOrDefault("OutputType", "Library");
-
-            module.IsExecutable = outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase)
-                || outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase);
-            module.IsLibrary = !module.IsTestProject
-                && !module.IsWebProject
-                && !module.IsExecutable;
-
-            var hasBlazorComponents = files.Any(file =>
-                IsOwnedByProject(file, module.Path, projectPaths)
-                && Path.GetExtension(file).Equals(".razor", StringComparison.OrdinalIgnoreCase));
-            var hasEntityFramework = packageReferences.Any(package =>
-                package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
-
-            module.Framework = module.IsWebProject
-                ? "ASP.NET Core"
-                : isWpf
-                    ? "WPF"
-                    : isWindowsForms
-                        ? "Windows Forms"
-                        : hasEntityFramework
-                            ? ".NET (EF Core)"
-                            : ".NET";
-
-            AddFramework(module, module.Framework);
-            if (hasBlazorComponents)
-                AddFramework(module, "Blazor");
-
-            module.ProjectKind = module.IsTestProject
-                ? "Test"
-                : module.IsWebProject
-                    ? "WebApplication"
-                    : isWpf || isWindowsForms
-                        ? "DesktopApplication"
-                        : module.IsExecutable
-                            ? "Executable"
-                            : "ClassLibrary";
-        }
-        catch (Exception exception) when (
-            exception is System.Xml.XmlException
-                or IOException
-                or UnauthorizedAccessException)
-        {
-            module.ProjectKind = "Unknown";
-        }
+        var packageReferences = projection.PackageReferences;
+        var properties = projection.Properties;
+        module.TargetFrameworks = projection.TargetFrameworks.ToList();
+        module.IsTestProject =
+            (projection.TryGetProperty("IsTestProject", out var testValue)
+                && bool.TryParse(testValue, out var isTest) && isTest)
+            || packageReferences.Any(IsTestPackage);
+        module.IsWebProject =
+            projection.Sdk?.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase) == true
+            || packageReferences.Any(package => package.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
+        var isWpf = properties.TryGetValue("UseWPF", out var wpfValue)
+            && bool.TryParse(wpfValue, out var wpf) && wpf;
+        var isWindowsForms = properties.TryGetValue("UseWindowsForms", out var formsValue)
+            && bool.TryParse(formsValue, out var forms) && forms;
+        module.IsExecutable =
+            properties.TryGetValue("OutputType", out var outputType)
+            && (string.Equals(outputType, "Exe", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(outputType, "WinExe", StringComparison.OrdinalIgnoreCase));
+        module.IsLibrary = projection.IsComplete && !module.IsTestProject && !module.IsWebProject && !module.IsExecutable;
+        var hasBlazorComponents = files.Any(file =>
+            IsOwnedByProject(file, module.Path, projectPaths)
+            && Path.GetExtension(file).Equals(".razor", StringComparison.OrdinalIgnoreCase));
+        var hasEntityFramework = packageReferences.Any(package =>
+            package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
+        module.Framework = module.IsWebProject ? "ASP.NET Core"
+            : isWpf ? "WPF"
+            : isWindowsForms ? "Windows Forms"
+            : hasEntityFramework ? ".NET (EF Core)"
+            : ".NET";
+        AddFramework(module, module.Framework);
+        if (hasBlazorComponents)
+            AddFramework(module, "Blazor");
+        module.ProjectKind = module.IsTestProject ? "Test"
+            : module.IsWebProject ? "WebApplication"
+            : isWpf || isWindowsForms ? "DesktopApplication"
+            : module.IsExecutable ? "Executable"
+            : projection.IsComplete ? "ClassLibrary"
+            : "Unknown";
     }
 
     private static bool IsOwnedByProject(
@@ -298,31 +265,11 @@ internal static class ModuleDetector
         return owner is not null && SamePath(owner, projectPath);
     }
 
-    private static List<string> ReadTargetFrameworks(
-        IReadOnlyDictionary<string, string> properties)
-    {
-        var value = properties.GetValueOrDefault("TargetFrameworks")
-            ?? properties.GetValueOrDefault("TargetFramework");
-
-        return string.IsNullOrWhiteSpace(value)
-            ? []
-            : value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-    }
-
     private static bool IsTestPackage(string package) =>
         package.Equals("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("xunit", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("NUnit", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("MSTest.", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsTrue(
-        IReadOnlyDictionary<string, string> properties,
-        string key) =>
-        properties.TryGetValue(key, out var value)
-        && bool.TryParse(value, out var parsed)
-        && parsed;
 
     private static void PopulateNodeMetadata(
         ProjectModuleContext module,

@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 
 using Aegis.Architecture.Analysis.Api;
+using Aegis.Architecture.Analysis.Configuration;
 using Aegis.Architecture.Analysis.Detectors;
 using Aegis.Architecture.Analysis.Integrations.Messaging;
 using Aegis.Architecture.Analysis.Integrations.Rpc;
@@ -43,6 +44,13 @@ public static class ProjectArchitectureContextDetector
 
 
         ctx.FileCount = files.Count;
+
+        // Establish one canonical, project-file-keyed .NET configuration snapshot
+        // before any downstream detector can interpret C# project declarations.
+        ctx.DotNetProjectConfigurations = new DotNetProjectConfigurationDiscoverer().Discover(
+            rootPath,
+            files,
+            ctx.DiscoveryDiagnostics);
 
 
 

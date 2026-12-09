@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 
+using Aegis.Architecture.Analysis.Configuration;
 using Aegis.Architecture.Diagnostics;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;

@@ -40,7 +40,7 @@ internal sealed class CSharpCompilationReferenceResolver
         foreach (var projectFile in projectFiles)
             ReadLiteralTargetFrameworks(projectFile, root, declaredFrameworks);
 
-        JsonDocument? assets = TryReadAssets(assetsPath, out var assetsDiagnostic);
+        using var assets = TryReadAssets(assetsPath, out var assetsDiagnostic);
         if (assets is not null)
         {
             foreach (var target in GetTargetNames(assets.RootElement))
@@ -53,7 +53,6 @@ internal sealed class CSharpCompilationReferenceResolver
 
         if (declaredFrameworks.Count == 0)
         {
-            assets?.Dispose();
             return
             [
                 new TargetReferences(
@@ -84,15 +83,20 @@ internal sealed class CSharpCompilationReferenceResolver
                 unresolved.Add("project.assets.json");
             }
 
+            var hasRidSpecificTargets = false;
             var target = assets is null
                 ? default
-                : FindTarget(assets.RootElement, framework);
+                : FindNeutralTarget(assets.RootElement, framework, out hasRidSpecificTargets);
+
             if (target.ValueKind == JsonValueKind.Undefined)
             {
-                diagnostics.Add(CreateDiagnostic(
-                    "CSharpNuGetTargetAssetsUnavailable",
-                    $"No restored NuGet target assets were found for '{framework}'. No package references were inferred.",
-                    assetsPath));
+                var code = assets is not null && hasRidSpecificTargets
+                    ? "CSharpNuGetRidTargetAssetsUnavailable"
+                    : "CSharpNuGetTargetAssetsUnavailable";
+                var message = assets is not null && hasRidSpecificTargets
+                    ? $"Only RID-specific NuGet target assets were found for '{framework}'. No runtime identifier was declared for this analysis, so no RID-specific target was selected."
+                    : $"No neutral restored NuGet target assets were found for '{framework}'. No package references were inferred.";
+                diagnostics.Add(CreateDiagnostic(code, message, assetsPath));
                 unresolved.Add($"NuGet target {framework}");
                 complete = false;
             }
@@ -137,7 +141,6 @@ internal sealed class CSharpCompilationReferenceResolver
                 complete));
         }
 
-        assets?.Dispose();
         return results;
     }
 
@@ -159,15 +162,15 @@ internal sealed class CSharpCompilationReferenceResolver
                              (element.Name.LocalName is "TargetFramework" or "TargetFrameworks")
                              && element.Attribute("Condition") is null))
                 {
-                var value = element.Value.Trim();
-                if (value.Contains("$(", StringComparison.Ordinal) || value.Contains("@(", StringComparison.Ordinal))
-                    continue;
+                    var value = element.Value.Trim();
+                    if (value.Contains("$(", StringComparison.Ordinal) || value.Contains("@(", StringComparison.Ordinal))
+                        continue;
 
-                foreach (var framework in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    if (IsLiteralFrameworkMoniker(framework))
-                        frameworks.Add(framework);
-                }
+                    foreach (var framework in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        if (IsLiteralFrameworkMoniker(framework))
+                            frameworks.Add(framework);
+                    }
                 }
             }
         }
@@ -238,15 +241,24 @@ internal sealed class CSharpCompilationReferenceResolver
         return targets.EnumerateObject().Select(property => property.Name).ToArray();
     }
 
-    private static JsonElement FindTarget(JsonElement root, string framework)
+    private static JsonElement FindNeutralTarget(JsonElement root, string framework, out bool hasRidSpecificTargets)
     {
+        hasRidSpecificTargets = false;
         if (!root.TryGetProperty("targets", out var targets) || targets.ValueKind != JsonValueKind.Object)
             return default;
 
         foreach (var property in targets.EnumerateObject())
         {
-            if (StringComparer.OrdinalIgnoreCase.Equals(GetFrameworkMoniker(property.Name), framework))
-                return property.Value;
+            if (!StringComparer.OrdinalIgnoreCase.Equals(GetFrameworkMoniker(property.Name), framework))
+                continue;
+
+            if (property.Name.IndexOf('/') >= 0)
+            {
+                hasRidSpecificTargets = true;
+                continue;
+            }
+
+            return property.Value;
         }
 
         return default;
@@ -396,30 +408,19 @@ internal sealed class CSharpCompilationReferenceResolver
                 ? "Microsoft.WindowsDesktop.App.Ref"
                 : frameworkName + ".Ref";
             var referencePack = Path.Combine(dotnetRoot, "packs", packName);
-            var versions = Directory.Exists(referencePack)
-                ? Directory.EnumerateDirectories(referencePack)
-                    .OrderByDescending(path => ParseVersion(Path.GetFileName(path)))
-                    .ToArray()
-                : Array.Empty<string>();
-
-            var referenceFolder = targetFramework;
-            if (targetFramework.StartsWith("net", StringComparison.OrdinalIgnoreCase))
-            {
-                var platformSeparator = targetFramework.IndexOf('-');
-                if (platformSeparator > 0)
-                    referenceFolder = targetFramework[..platformSeparator];
-            }
-
-            var referenceDirectory = versions
-                .Select(version => Path.Combine(version, "ref", referenceFolder))
-                .FirstOrDefault(Directory.Exists);
+            var referenceFolder = GetReferenceFolder(targetFramework);
+            var expectedVersion = TryGetTargetFrameworkVersion(referenceFolder);
+            var referenceDirectory = FindCompatibleReferenceDirectory(referencePack, referenceFolder, expectedVersion);
 
             if (referenceDirectory is null)
             {
+                var compatibilityDescription = expectedVersion is null
+                    ? "a compatible target-framework version"
+                    : $"a {expectedVersion.Major}.{expectedVersion.Minor}.x pack version";
                 unresolved.Add($"{packName}:{framework}");
                 diagnostics.Add(CreateDiagnostic(
                     "CSharpFrameworkReferencePackUnavailable",
-                    $"The reference pack '{packName}' for target '{framework}' is not installed. Host runtime assemblies are not substituted.",
+                    $"The reference pack '{packName}' for target '{framework}' is not installed with {compatibilityDescription}. Host runtime assemblies and incompatible pack versions are not substituted.",
                     referencePack));
                 complete = false;
                 continue;
@@ -434,6 +435,52 @@ internal sealed class CSharpCompilationReferenceResolver
             unresolved.Add($"FrameworkReferencePacks:{framework}");
             complete = false;
         }
+    }
+
+    private static string GetReferenceFolder(string targetFramework)
+    {
+        var platformSeparator = targetFramework.IndexOf('-');
+        return platformSeparator > 0 ? targetFramework[..platformSeparator] : targetFramework;
+    }
+
+    private static Version? TryGetTargetFrameworkVersion(string targetFramework)
+    {
+        var versionStart = targetFramework.StartsWith("netcoreapp", StringComparison.OrdinalIgnoreCase)
+            ? "netcoreapp".Length
+            : targetFramework.StartsWith("net", StringComparison.OrdinalIgnoreCase)
+                ? "net".Length
+                : -1;
+
+        if (versionStart < 0)
+            return null;
+
+        var versionText = targetFramework[versionStart..];
+        return versionText.IndexOf('.') >= 0
+            && Version.TryParse(versionText, out var version)
+                ? version
+                : null;
+    }
+
+    private static string? FindCompatibleReferenceDirectory(
+        string referencePack,
+        string referenceFolder,
+        Version? expectedVersion)
+    {
+        if (expectedVersion is null || !Directory.Exists(referencePack))
+            return null;
+
+        return Directory.EnumerateDirectories(referencePack)
+            .Select(path => new
+            {
+                Path = path,
+                Version = ParseVersion(Path.GetFileName(path))
+            })
+            .Where(candidate =>
+                candidate.Version.Major == expectedVersion.Major
+                && candidate.Version.Minor == expectedVersion.Minor)
+            .OrderByDescending(candidate => candidate.Version)
+            .Select(candidate => Path.Combine(candidate.Path, "ref", referenceFolder))
+            .FirstOrDefault(Directory.Exists);
     }
 
     private static Version ParseVersion(string value) =>

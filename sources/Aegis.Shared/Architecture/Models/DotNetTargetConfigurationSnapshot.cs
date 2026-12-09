@@ -12,20 +12,23 @@ public sealed record DotNetTargetConfigurationSnapshot
     public DotNetTargetConfigurationSnapshot(
         string targetFramework,
         DotNetConfigurationEvidenceStatus targetFrameworkStatus,
-        IEnumerable<DotNetProjectPropertyDeclaration>? properties = null,
-        IEnumerable<DotNetProjectItemDeclaration>? items = null,
-        IEnumerable<AnalysisDiagnostic>? diagnostics = null)
+        ImmutableArray<DotNetProjectPropertyDeclaration> properties = default,
+        ImmutableArray<DotNetProjectItemDeclaration> items = default,
+        ImmutableArray<AnalysisDiagnostic> diagnostics = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetFramework);
 
         TargetFramework = targetFramework.Trim();
         TargetFrameworkStatus = targetFrameworkStatus;
-        Properties = properties?.ToImmutableArray()
-            ?? ImmutableArray<DotNetProjectPropertyDeclaration>.Empty;
-        Items = items?.ToImmutableArray()
-            ?? ImmutableArray<DotNetProjectItemDeclaration>.Empty;
-        Diagnostics = diagnostics?.ToImmutableArray()
-            ?? ImmutableArray<AnalysisDiagnostic>.Empty;
+        Properties = properties.IsDefault
+            ? ImmutableArray<DotNetProjectPropertyDeclaration>.Empty
+            : properties;
+        Items = items.IsDefault
+            ? ImmutableArray<DotNetProjectItemDeclaration>.Empty
+            : items;
+        Diagnostics = diagnostics.IsDefault
+            ? ImmutableArray<AnalysisDiagnostic>.Empty
+            : diagnostics;
     }
 
     public string TargetFramework { get; }

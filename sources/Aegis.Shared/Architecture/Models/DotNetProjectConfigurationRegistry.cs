@@ -17,12 +17,13 @@ public sealed class DotNetProjectConfigurationRegistry
     private readonly ImmutableDictionary<string, DotNetProjectConfigurationSnapshot> _projects;
 
     public static DotNetProjectConfigurationRegistry Empty { get; } =
-        new(Array.Empty<DotNetProjectConfigurationSnapshot>());
+        new(ImmutableArray<DotNetProjectConfigurationSnapshot>.Empty);
 
     public DotNetProjectConfigurationRegistry(
-        IEnumerable<DotNetProjectConfigurationSnapshot> projects)
+        ImmutableArray<DotNetProjectConfigurationSnapshot> projects)
     {
-        ArgumentNullException.ThrowIfNull(projects);
+        if (projects.IsDefault)
+            throw new ArgumentException("The project collection must be initialized.", nameof(projects));
 
         var builder = ImmutableDictionary.CreateBuilder<string, DotNetProjectConfigurationSnapshot>(
             ProjectPathComparer);

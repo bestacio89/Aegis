@@ -15,7 +15,7 @@ public sealed record DotNetProjectItemDeclaration
         string? remove,
         string? condition,
         string sourceFile,
-        IEnumerable<KeyValuePair<string, string>>? metadata = null)
+        ImmutableDictionary<string, string>? metadata = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(itemType);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceFile);
@@ -26,10 +26,7 @@ public sealed record DotNetProjectItemDeclaration
         Remove = remove;
         Condition = condition;
         SourceFile = Path.GetFullPath(sourceFile);
-        Metadata = metadata?.ToImmutableDictionary(
-            pair => pair.Key,
-            pair => pair.Value,
-            StringComparer.OrdinalIgnoreCase)
+        Metadata = metadata?.WithComparers(StringComparer.OrdinalIgnoreCase)
             ?? ImmutableDictionary<string, string>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase);
     }
 

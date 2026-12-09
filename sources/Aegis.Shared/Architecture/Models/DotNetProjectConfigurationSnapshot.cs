@@ -14,11 +14,11 @@ public sealed record DotNetProjectConfigurationSnapshot
         string projectPath,
         string? sdk,
         DotNetConfigurationEvidenceStatus status,
-        IEnumerable<DotNetProjectPropertyDeclaration>? properties = null,
-        IEnumerable<DotNetProjectItemDeclaration>? items = null,
-        IEnumerable<DotNetProjectImportDeclaration>? imports = null,
-        IEnumerable<DotNetTargetConfigurationSnapshot>? targets = null,
-        IEnumerable<AnalysisDiagnostic>? diagnostics = null)
+        ImmutableArray<DotNetProjectPropertyDeclaration> properties = default,
+        ImmutableArray<DotNetProjectItemDeclaration> items = default,
+        ImmutableArray<DotNetProjectImportDeclaration> imports = default,
+        ImmutableArray<DotNetTargetConfigurationSnapshot> targets = default,
+        ImmutableArray<AnalysisDiagnostic> diagnostics = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
 
@@ -27,16 +27,21 @@ public sealed record DotNetProjectConfigurationSnapshot
             ?? throw new ArgumentException("The project path must have a parent directory.", nameof(projectPath));
         Sdk = string.IsNullOrWhiteSpace(sdk) ? null : sdk.Trim();
         Status = status;
-        Properties = properties?.ToImmutableArray()
-            ?? ImmutableArray<DotNetProjectPropertyDeclaration>.Empty;
-        Items = items?.ToImmutableArray()
-            ?? ImmutableArray<DotNetProjectItemDeclaration>.Empty;
-        Imports = imports?.ToImmutableArray()
-            ?? ImmutableArray<DotNetProjectImportDeclaration>.Empty;
-        Targets = targets?.ToImmutableArray()
-            ?? ImmutableArray<DotNetTargetConfigurationSnapshot>.Empty;
-        Diagnostics = diagnostics?.ToImmutableArray()
-            ?? ImmutableArray<AnalysisDiagnostic>.Empty;
+        Properties = properties.IsDefault
+            ? ImmutableArray<DotNetProjectPropertyDeclaration>.Empty
+            : properties;
+        Items = items.IsDefault
+            ? ImmutableArray<DotNetProjectItemDeclaration>.Empty
+            : items;
+        Imports = imports.IsDefault
+            ? ImmutableArray<DotNetProjectImportDeclaration>.Empty
+            : imports;
+        Targets = targets.IsDefault
+            ? ImmutableArray<DotNetTargetConfigurationSnapshot>.Empty
+            : targets;
+        Diagnostics = diagnostics.IsDefault
+            ? ImmutableArray<AnalysisDiagnostic>.Empty
+            : diagnostics;
 
         var duplicateTarget = Targets
             .GroupBy(target => target.TargetFramework, StringComparer.OrdinalIgnoreCase)

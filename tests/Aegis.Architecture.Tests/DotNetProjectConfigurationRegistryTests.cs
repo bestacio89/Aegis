@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Text.Json;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using FluentAssertions;
@@ -54,7 +56,7 @@ public sealed class DotNetProjectConfigurationRegistryTests
             projectPath,
             "Microsoft.NET.Sdk",
             DotNetConfigurationEvidenceStatus.Declared,
-            properties: properties);
+            properties: properties.ToImmutableArray());
 
         properties.Clear();
 
@@ -70,11 +72,9 @@ public sealed class DotNetProjectConfigurationRegistryTests
     {
         using var workspace = new TemporaryWorkspace();
         var projectPath = workspace.Write("Api.csproj", "<Project />");
-        var targets = new[]
-        {
+        var targets = ImmutableArray.Create(
             new DotNetTargetConfigurationSnapshot("net10.0", DotNetConfigurationEvidenceStatus.Declared),
-            new DotNetTargetConfigurationSnapshot("NET10.0", DotNetConfigurationEvidenceStatus.Resolved)
-        };
+            new DotNetTargetConfigurationSnapshot("NET10.0", DotNetConfigurationEvidenceStatus.Resolved));
 
         var action = () => new DotNetProjectConfigurationSnapshot(
             projectPath,
@@ -109,6 +109,53 @@ public sealed class DotNetProjectConfigurationRegistryTests
 
         context.DotNetProjectConfigurations.Should().BeSameAs(
             DotNetProjectConfigurationRegistry.Empty);
+    }
+
+    [Fact]
+    public void Registry_round_trips_populated_project_and_target_snapshots()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var projectPath = workspace.Write("src/Api/Api.csproj", "<Project />");
+        var propsPath = workspace.Write("Directory.Build.props", "<Project />");
+        var itemPath = workspace.Write("src/Api/Api.csproj", "<Project />");
+        var item = new DotNetProjectItemDeclaration(
+            "PackageReference",
+            "Example.Package",
+            null,
+            null,
+            null,
+            itemPath,
+            ImmutableDictionary<string, string>.Empty.Add("Version", "1.2.3"));
+        var property = new DotNetProjectPropertyDeclaration(
+            "TargetFramework",
+            "net10.0",
+            null,
+            propsPath);
+        var target = new DotNetTargetConfigurationSnapshot(
+            "net10.0",
+            DotNetConfigurationEvidenceStatus.Declared,
+            [property],
+            [item]);
+        var snapshot = new DotNetProjectConfigurationSnapshot(
+            projectPath,
+            "Microsoft.NET.Sdk",
+            DotNetConfigurationEvidenceStatus.Declared,
+            [property],
+            [item],
+            targets: [target]);
+        var registry = new DotNetProjectConfigurationRegistry([snapshot]);
+
+        var json = JsonSerializer.Serialize(registry);
+        var restored = JsonSerializer.Deserialize<DotNetProjectConfigurationRegistry>(json);
+
+        restored.Should().NotBeNull();
+        restored!.Count.Should().Be(1);
+        var restoredSnapshot = restored.GetRequiredProject(projectPath);
+        restoredSnapshot.Targets.Should().ContainSingle();
+        restoredSnapshot.Targets[0].Properties.Should().ContainSingle();
+        restoredSnapshot.Items.Should().ContainSingle();
+        restoredSnapshot.Items[0].Metadata.Should().ContainKey("Version")
+            .WhoseValue.Should().Be("1.2.3");
     }
 
     private static DotNetProjectConfigurationSnapshot CreateSnapshot(string projectPath) =>

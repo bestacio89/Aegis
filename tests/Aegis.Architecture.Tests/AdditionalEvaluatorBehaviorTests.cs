@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Aegis.Architecture.Bootstrap;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -245,6 +246,58 @@ public sealed class AdditionalEvaluatorBehaviorTests
         Assert.Equal(bool.FalseString, referenceSummary.Metadata["UnusedReferencesDetermined"]);
         AssertAllMetricsAreFinite(versionResults);
         AssertAllMetricsAreFinite(referenceResults);
+    }
+
+    [Fact]
+    public async Task UnusedReferenceEvaluator_uses_canonical_dotnet_project_evidence_and_preserves_incomplete_coverage()
+    {
+        using var project = new TemporaryProject();
+        var context = CreateContext(project, "C#", ".NET");
+        var firstProjectPath = Path.Combine(project.Root, "Api.csproj");
+        var secondProjectPath = Path.Combine(project.Root, "Domain.csproj");
+
+        var firstSnapshot = new DotNetProjectConfigurationSnapshot(
+            firstProjectPath,
+            "Microsoft.NET.Sdk",
+            DotNetConfigurationEvidenceStatus.Declared,
+            items: ImmutableArray.Create(
+                new DotNetProjectItemDeclaration("PackageReference", "Serilog", null, null, null, firstProjectPath),
+                new DotNetProjectItemDeclaration("PackageReference", "Microsoft.EntityFrameworkCore;Microsoft.Extensions.Logging", null, null, null, firstProjectPath),
+                new DotNetProjectItemDeclaration("PackageReference", "Conditional.Package", null, null, "'$(Configuration)' == 'Debug'", firstProjectPath),
+                new DotNetProjectItemDeclaration("PackageReference", null, "Updated.Package", null, null, firstProjectPath)));
+
+        var secondSnapshot = new DotNetProjectConfigurationSnapshot(
+            secondProjectPath,
+            "Microsoft.NET.Sdk",
+            DotNetConfigurationEvidenceStatus.Unavailable,
+            items: ImmutableArray.Create(
+                new DotNetProjectItemDeclaration("PackageReference", "Known.Despite.Incomplete.Discovery", null, null, null, secondProjectPath)));
+
+        context.DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+            ImmutableArray.Create(firstSnapshot, secondSnapshot));
+
+        var results = await Evaluate(project, "UnusedReferenceEvaluator", context);
+        var projectResults = results
+            .Where(result => result.Metadata.GetValueOrDefault("EvidenceSource")
+                == "CanonicalDotNetProjectConfigurationRegistry")
+            .ToArray();
+        var summary = Assert.Single(results, result =>
+            result.Metadata.GetValueOrDefault("EvaluationScope") == "Project"
+            && result.Metrics.ContainsKey("IncompleteConfigurationCount"));
+
+        Assert.Equal(2, projectResults.Length);
+        Assert.Contains(projectResults, result =>
+            result.Metadata["ProjectIdentity"] == firstProjectPath
+            && result.Metrics["DeclaredReferences"] == 3
+            && result.Metadata["ConfigurationComplete"] == "true");
+        Assert.Contains(projectResults, result =>
+            result.Metadata["ProjectIdentity"] == secondProjectPath
+            && result.Metrics["DeclaredReferences"] == 1
+            && result.Metadata["ConfigurationComplete"] == "false");
+        Assert.Equal(4, summary.Metrics["DeclaredReferences"]);
+        Assert.Equal(1, summary.Metrics["IncompleteConfigurationCount"]);
+        Assert.Equal("false", summary.Metadata["ConfigurationCoverageComplete"]);
+        AssertAllMetricsAreFinite(results);
     }
 
     [Fact]

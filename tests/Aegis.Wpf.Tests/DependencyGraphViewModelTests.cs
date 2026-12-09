@@ -36,7 +36,7 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(3, viewModel.GraphNodes.Count);
             Assert.Equal(2, viewModel.GraphEdges.Count);
 
-            var selectedNode = viewModel.GraphNodes.Single(node => node.Id == "application");
+            var selectedNode = viewModel.GraphNodes.Single(node => node.Name == "Application");
             viewModel.SelectGraphNodeCommand.Execute(selectedNode);
             Assert.Equal(2, viewModel.GraphNodes.Count);
             Assert.Single(viewModel.GraphEdges);
@@ -687,10 +687,10 @@ public sealed class DependencyGraphViewModelTests
                 Assert.True(cluster.NodeCount > 0);
             });
 
-            var web = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "web"));
-            var api = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "api"));
-            var domain = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "domain"));
-            var persistence = Assert.Single(viewModel.GraphNodes.Where(node => node.Id == "persistence"));
+            var web = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "Web"));
+            var api = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "API"));
+            var domain = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "Domain"));
+            var persistence = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "Persistence"));
 
             Assert.True(web.Left < domain.Left);
             Assert.True(api.Left < domain.Left);

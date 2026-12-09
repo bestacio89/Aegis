@@ -17,26 +17,26 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 {
     private const double GraphLeftMargin = 32;
     private const double GraphTopMargin = 88;
-    private const double GraphColumnSpacing = 292;
-    private const double GraphRowSpacing = 104;
-    private const double MinimumGraphZoom = 0.25;
+    private const double MinimumGraphZoom = 0.05;
     private const double MaximumGraphZoom = 2.0;
     private const double GraphZoomStep = 0.1;
     private const double GraphFitPadding = 48;
 
     private ProjectArchitectureContext? _context;
     private readonly ArchitectureGraphViewOptions _graphOptions;
+    private readonly int _defaultRollupDepth;
     private IReadOnlyList<GraphRelation> _activeRelations = [];
     private IReadOnlyList<GraphNode> _activeNodes = [];
     private bool _refreshingProjection;
     private bool _hasUserSelectedProjection;
-    private bool _fitToView;
+    private bool _fitToView = true;
     private double _viewportWidth;
     private double _viewportHeight;
 
     public DependencyGraphViewModel(ArchitectureGraphViewOptions? graphOptions = null)
     {
         _graphOptions = graphOptions ?? new ArchitectureGraphViewOptions();
+        _defaultRollupDepth = _graphOptions.Depth;
         _graphOptions.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(ArchitectureGraphViewOptions.Depth))
@@ -97,15 +97,20 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     [ObservableProperty] private string graphProjection = "Build modules";
     [ObservableProperty] private string selectedLayer = "All";
     [ObservableProperty] private ArchitectureGraphNodeViewModel? selectedGraphNode;
+    [ObservableProperty] private ArchitectureGraphEdgeViewModel? selectedGraphEdge;
     [ObservableProperty] private int totalDependencies;
     [ObservableProperty] private int testRelationshipCount;
     [ObservableProperty] private int filteredDependencies;
+    [ObservableProperty] private int visibleNodeCount;
+    [ObservableProperty] private int hiddenNodeCount;
+    [ObservableProperty] private int hiddenRelationshipCount;
     [ObservableProperty] private int componentCount;
     [ObservableProperty] private int layerCount;
     [ObservableProperty] private double graphWidth = 960;
     [ObservableProperty] private double graphHeight = 520;
     [ObservableProperty] private double graphZoom = 1.0;
     [ObservableProperty] private bool isInspectorVisible;
+    [ObservableProperty] private bool isFilterDrawerOpen;
 
     public double ScaledGraphWidth => Math.Ceiling(GraphWidth * GraphZoom);
 
@@ -183,9 +188,32 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
     partial void OnSelectedGraphNodeChanged(ArchitectureGraphNodeViewModel? value)
     {
+        if (value is not null)
+            SelectedGraphEdge = null;
+
         foreach (var node in GraphNodes)
             node.IsSelected = ReferenceEquals(node, value);
+    }
 
+    partial void OnSelectedGraphEdgeChanged(ArchitectureGraphEdgeViewModel? value)
+    {
+        if (value is not null && SelectedGraphNode is not null)
+        {
+            var selectedEdgeId = value.GraphEdgeId;
+            SelectedGraphNode = null;
+            RefreshFilter();
+
+            value = GraphEdges.FirstOrDefault(edge =>
+                string.Equals(edge.GraphEdgeId, selectedEdgeId, StringComparison.Ordinal));
+            SelectedGraphEdge = value;
+            return;
+        }
+
+        if (value is not null)
+            SelectedGraphNode = null;
+
+        foreach (var edge in GraphEdges)
+            edge.IsSelected = ReferenceEquals(edge, value);
     }
 
     public void Update(ProjectArchitectureContext? context)
@@ -378,6 +406,20 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void ShowAllModules()
+    {
+        _hasUserSelectedProjection = true;
+        SearchText = string.Empty;
+        SelectedLayer = "All";
+        SelectedGraphNode = null;
+        SelectedGraphEdge = null;
+        RollupDepth = _defaultRollupDepth;
+        GraphProjection = "Build modules";
+        _fitToView = true;
+        RefreshProjection();
+    }
+
+    [RelayCommand]
     private void ClearFilters()
     {
         SearchText = string.Empty;
@@ -459,6 +501,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         }
 
         FilteredDependencies = graphDependencies.Sum(dependency => dependency.RelationshipCount);
+        VisibleNodeCount = GraphNodes.Count;
+        HiddenNodeCount = Math.Max(0, _activeNodes.Count - VisibleNodeCount);
+        HiddenRelationshipCount = Math.Max(0, TotalDependencies - FilteredDependencies);
     }
 
     private bool MatchesBaseFilter(GraphRelation dependency)
@@ -486,6 +531,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         IReadOnlyCollection<GraphRelation> dependencies,
         string? selectedNodeId)
     {
+        SelectedGraphEdge = null;
         GraphNodes.Clear();
         GraphEdges.Clear();
         GraphLayerHeaders.Clear();
@@ -537,6 +583,12 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             orderedLayers,
             laneByNodeId,
             dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray());
+        var clusteredLayout = DeterministicArchitectureGraphLayout.CreateClusteredLayout(
+            orderedLayers,
+            orderedLanes,
+            dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray(),
+            ArchitectureGraphNodeViewModel.NodeWidth,
+            ArchitectureGraphNodeViewModel.NodeHeight);
 
         var incomingCounts = dependencies
             .GroupBy(dependency => dependency.TargetId, StringComparer.Ordinal)
@@ -548,25 +600,34 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         var nodeById = new Dictionary<string, ArchitectureGraphNodeViewModel>(StringComparer.Ordinal);
 
-        for (var layerIndex = 0; layerIndex < orderedLayers.Length; layerIndex++)
+        foreach (var cluster in clusteredLayout.Clusters)
         {
-            var layerName = orderedLayers[layerIndex];
-            var layerNodes = orderedLanes.GetValueOrDefault(layerName, []);
-            var left = GraphLeftMargin + layerIndex * GraphColumnSpacing;
-            GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(layerName, left));
-
-            for (var nodeIndex = 0; nodeIndex < layerNodes.Count; nodeIndex++)
+            GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(
+                cluster.Name,
+                cluster.Left,
+                cluster.Top,
+                cluster.Width,
+                cluster.Height,
+                cluster.NodeCount));
+            var clusterNodes = orderedLanes.GetValueOrDefault(cluster.Name, []);
+            foreach (var id in clusterNodes)
             {
-                var id = layerNodes[nodeIndex];
                 var name = componentNames[id];
+                var position = clusteredLayout.NodePositions[id];
                 var node = new ArchitectureGraphNodeViewModel(
                     id,
                     name,
-                    layerName,
+                    cluster.Name,
                     incomingCounts.GetValueOrDefault(id),
                     outgoingCounts.GetValueOrDefault(id),
-                    left,
-                    GraphTopMargin + nodeIndex * GraphRowSpacing);
+                    position.X,
+                    position.Y,
+                    GraphProjection switch
+                    {
+                        "Code containers" => "Code container",
+                        "Architectural components" => "Architectural component",
+                        _ => "Build module"
+                    });
 
                 GraphNodes.Add(node);
                 nodeById.Add(id, node);
@@ -667,8 +728,8 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 edge.Top + Math.Max(edge.LineGeometry.Bounds.Bottom, edge.ArrowGeometry.Bounds.Bottom));
         }
 
-        GraphWidth = Math.Max(960, graphRight + 48);
-        GraphHeight = Math.Max(520, graphBottom + 48);
+        GraphWidth = Math.Max(clusteredLayout.Width, graphRight + 48);
+        GraphHeight = Math.Max(clusteredLayout.Height, graphBottom + 48);
 
         if (_fitToView)
             ApplyFitZoom();

@@ -12,6 +12,103 @@ namespace Aegis.Wpf.Tests;
 public sealed class DependencyGraphViewModelTests
 {
     [Fact]
+    public void Selecting_an_edge_clears_node_selection_and_restores_the_unfiltered_graph()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("application", "Application", "Package", role: "Application"),
+                    Code("domain", "Domain", "Package", role: "Domain"),
+                    Code("infrastructure", "Infrastructure", "Package", role: "Infrastructure")
+                ],
+                [
+                    Edge("leaf-1", "application", "domain"),
+                    Edge("leaf-2", "application", "domain"),
+                    Edge("leaf-3", "application", "domain"),
+                    Edge("domain-infrastructure", "domain", "infrastructure")
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.Equal(2, viewModel.GraphEdges.Count);
+
+            var selectedNode = viewModel.GraphNodes.Single(node => node.Name == "Application");
+            viewModel.SelectGraphNodeCommand.Execute(selectedNode);
+            Assert.Equal(2, viewModel.GraphNodes.Count);
+            Assert.Single(viewModel.GraphEdges);
+
+            var selectedEdge = Assert.Single(viewModel.GraphEdges);
+            var selectedEdgeId = selectedEdge.GraphEdgeId;
+            viewModel.SelectedGraphEdge = selectedEdge;
+
+            Assert.Null(viewModel.SelectedGraphNode);
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.Equal(2, viewModel.GraphEdges.Count);
+            Assert.Equal(selectedEdgeId, viewModel.SelectedGraphEdge?.GraphEdgeId);
+            Assert.True(viewModel.SelectedGraphEdge!.IsSelected);
+            Assert.Equal("Application", viewModel.SelectedGraphEdge.Source);
+            Assert.Equal("Domain", viewModel.SelectedGraphEdge.Target);
+            Assert.Equal("NativeSemantic", viewModel.SelectedGraphEdge.Domain);
+            Assert.Equal("Production", viewModel.SelectedGraphEdge.Scope);
+            Assert.Equal("Calls", viewModel.SelectedGraphEdge.RelationshipKind);
+            Assert.Equal(3, viewModel.SelectedGraphEdge.RelationshipCount);
+            Assert.Equal(new[] { "leaf-1", "leaf-2", "leaf-3" }, viewModel.SelectedGraphEdge.ContributingLeafEdgeIds);
+
+            var infrastructureNode = viewModel.GraphNodes.Single(node => node.Name == "Infrastructure");
+            viewModel.SelectedGraphNode = infrastructureNode;
+
+            Assert.Null(viewModel.SelectedGraphEdge);
+            Assert.True(infrastructureNode.IsSelected);
+            Assert.All(viewModel.GraphEdges, edge => Assert.False(edge.IsSelected));
+        });
+    }
+
+    [Fact]
+    public void Initial_graph_load_fits_large_architecture_to_viewport_and_manual_zoom_disables_auto_fit()
+    {
+        RunOnStaThread(() =>
+        {
+            var nodes = Enumerable.Range(0, 8)
+                .Select(index => Module(
+                    $"module:{index:D2}",
+                    $"Module{index:D2}",
+                    $"/repo/module-{index:D2}",
+                    $"Layer{index:D2}"))
+                .ToArray();
+            var edges = Enumerable.Range(0, 7)
+                .Select(index => Edge(
+                    $"edge:{index:D2}",
+                    $"module:{index:D2}",
+                    $"module:{index + 1:D2}",
+                    ArchitectureGraphEdgeDomain.Build,
+                    ArchitectureRelationshipKind.BuildProjectReference))
+                .ToArray();
+            var projection = new ArchitectureGraphProjection(nodes, edges, []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.UpdateViewportSize(600, 400);
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.True(viewModel.GraphZoom < 0.25);
+            Assert.True(viewModel.ScaledGraphWidth <= 552);
+            Assert.True(viewModel.ScaledGraphHeight <= 352);
+
+            var fittedZoom = viewModel.GraphZoom;
+            viewModel.ZoomInCommand.Execute(null);
+            var manuallySelectedZoom = viewModel.GraphZoom;
+            Assert.True(manuallySelectedZoom > fittedZoom);
+
+            viewModel.UpdateViewportSize(900, 600);
+
+            Assert.Equal(manuallySelectedZoom, viewModel.GraphZoom);
+        });
+    }
+
+    [Fact]
     public void FitGraphToView_scales_canvas_without_changing_deterministic_node_positions()
     {
         RunOnStaThread(() =>
@@ -81,25 +178,23 @@ public sealed class DependencyGraphViewModelTests
 
         var selectorStyle = Assert.Single(document.Descendants(presentation + "Style"),
             style => (string?)style.Attribute(xaml + "Key") == "GraphFilterComboBox");
-
-        Assert.Contains(selectorStyle.Descendants(presentation + "Trigger"), trigger =>
-            (string?)trigger.Attribute("Property") == "IsHighlighted"
-            && (string?)trigger.Attribute("Value") == "True");
-        Assert.Contains(selectorStyle.Descendants(presentation + "Trigger"), trigger =>
-            (string?)trigger.Attribute("Property") == "IsSelected"
-            && (string?)trigger.Attribute("Value") == "True");
+        var comboTemplate = Assert.Single(selectorStyle.Descendants(presentation + "ControlTemplate"),
+            template => (string?)template.Attribute("TargetType") == "{x:Type ComboBox}");
+        Assert.Contains(comboTemplate.Descendants(presentation + "ContentPresenter"), presenter =>
+            (string?)presenter.Attribute("TextElement.Foreground") == "{TemplateBinding Foreground}"
+            && (string?)presenter.Attribute("Content") == "{TemplateBinding SelectionBoxItem}");
+        Assert.Contains(comboTemplate.Descendants(presentation + "Popup"), popup =>
+            (string?)popup.Attribute("IsOpen") == "{TemplateBinding IsDropDownOpen}");
+        Assert.Contains(selectorStyle.Descendants(presentation + "TextBlock"), textBlock =>
+            (string?)textBlock.Attribute("Foreground") == "{StaticResource Brush.TextPrimary}");
         Assert.Contains(selectorStyle.Descendants(presentation + "SolidColorBrush"), brush =>
             ((string?)brush.Attribute(xaml + "Key"))?.Contains("WindowBrushKey", StringComparison.Ordinal) == true);
         Assert.Contains(selectorStyle.Descendants(presentation + "SolidColorBrush"), brush =>
             ((string?)brush.Attribute(xaml + "Key"))?.Contains("WindowTextBrushKey", StringComparison.Ordinal) == true);
 
-        var scaleTransform = Assert.Single(document.Descendants(presentation + "ScaleTransform"));
-        Assert.Equal("{Binding GraphZoom}", (string?)scaleTransform.Attribute("ScaleX"));
-        Assert.Equal("{Binding GraphZoom}", (string?)scaleTransform.Attribute("ScaleY"));
-        Assert.Contains(document.Descendants(presentation + "ScrollViewer"), viewer =>
-            (string?)viewer.Attribute("ScrollChanged") == "GraphViewport_OnScrollChanged");
-        Assert.Contains(document.Descendants(presentation + "ToggleButton"), toggle =>
-            (string?)toggle.Attribute("IsChecked") == "{Binding IsInspectorVisible, Mode=TwoWay}");
+        var reset = Assert.Single(document.Descendants(presentation + "Button"), button =>
+            (string?)button.Attribute("Command") == "{Binding ShowAllModulesCommand}");
+        Assert.Equal("Show all modules", (string?)reset.Attribute("Content"));
     }
 
     [Fact]
@@ -129,6 +224,134 @@ public sealed class DependencyGraphViewModelTests
         Assert.Equal("ARCHITECTURAL COMPONENTS", viewModel.NodeCountLabel);
         Assert.Single(viewModel.GraphEdges);
         Assert.Equal(1, viewModel.TotalDependencies);
+    }
+
+
+    [Fact]
+    public void ShowAllModules_resets_projection_and_all_dependent_filter_state()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Module("module:api", "Api", "/repo/api", "Presentation"),
+                    Module("module:domain", "Domain", "/repo/domain", "Domain"),
+                    Module("module:worker", "Worker", "/repo/worker", "Infrastructure"),
+                    Code("code:api", "Example.Api", "Namespace", "C#", "/repo/api"),
+                    Code("code:domain", "Example.Domain", "Namespace", "C#", "/repo/domain")
+                ],
+                [
+                    Edge("build-reference", "module:api", "module:domain", ArchitectureGraphEdgeDomain.Build,
+                        ArchitectureRelationshipKind.BuildProjectReference),
+                    Edge("code-reference", "code:api", "code:domain")
+                ],
+                []);
+            var options = new ArchitectureGraphViewOptions();
+            var viewModel = new DependencyGraphViewModel(options);
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            viewModel.GraphProjection = "Code containers";
+            viewModel.SearchText = "Example";
+            viewModel.SelectedLayer = viewModel.LayerFilters.First(layer => layer != "All");
+            viewModel.RollupDepth = 3;
+            viewModel.SelectGraphNodeCommand.Execute(viewModel.GraphNodes.First());
+            viewModel.SelectedGraphEdge = viewModel.GraphEdges.First();
+
+            viewModel.ShowAllModulesCommand.Execute(null);
+
+            Assert.Equal("Build modules", viewModel.GraphProjection);
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.Single(viewModel.GraphEdges);
+            Assert.Equal(string.Empty, viewModel.SearchText);
+            Assert.Equal("All", viewModel.SelectedLayer);
+            Assert.Equal(1, viewModel.RollupDepth);
+            Assert.Null(viewModel.SelectedGraphNode);
+            Assert.Null(viewModel.SelectedGraphEdge);
+            Assert.Equal(1, viewModel.FilteredDependencies);
+            Assert.Equal(1, viewModel.TotalDependencies);
+        });
+    }
+
+
+    [Fact]
+    public void Filter_drawer_starts_closed_and_hidden_counts_track_active_filtering()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Module("module:api", "Api", "/repo/api", "Presentation"),
+                    Module("module:domain", "Domain", "/repo/domain", "Domain"),
+                    Module("module:worker", "Worker", "/repo/worker", "Infrastructure")
+                ],
+                [
+                    Edge("api-domain", "module:api", "module:domain", ArchitectureGraphEdgeDomain.Build,
+                        ArchitectureRelationshipKind.BuildProjectReference),
+                    Edge("domain-worker", "module:domain", "module:worker", ArchitectureGraphEdgeDomain.Build,
+                        ArchitectureRelationshipKind.BuildProjectReference)
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.False(viewModel.IsFilterDrawerOpen);
+            Assert.Equal(3, viewModel.VisibleNodeCount);
+            Assert.Equal(0, viewModel.HiddenNodeCount);
+            Assert.Equal(2, viewModel.FilteredDependencies);
+            Assert.Equal(0, viewModel.HiddenRelationshipCount);
+
+            viewModel.IsFilterDrawerOpen = true;
+            Assert.True(viewModel.IsFilterDrawerOpen);
+
+            viewModel.SearchText = "Api";
+
+            Assert.Equal(2, viewModel.VisibleNodeCount);
+            Assert.Equal(1, viewModel.HiddenNodeCount);
+            Assert.Equal(1, viewModel.FilteredDependencies);
+            Assert.Equal(1, viewModel.HiddenRelationshipCount);
+
+            viewModel.SearchText = "does-not-exist";
+
+            Assert.Equal(0, viewModel.VisibleNodeCount);
+            Assert.Equal(3, viewModel.HiddenNodeCount);
+            Assert.Equal(0, viewModel.FilteredDependencies);
+            Assert.Equal(2, viewModel.HiddenRelationshipCount);
+        });
+    }
+
+    [Fact]
+    public void Graph_nodes_expose_projection_specific_visual_identity_and_relationship_counts()
+    {
+        var projection = new ArchitectureGraphProjection(
+            [
+                Module("module:api", "Api", "/repo/api", "Presentation"),
+                Module("module:domain", "Domain", "/repo/domain", "Domain"),
+                Code("code:api", "Example.Api", "Namespace", "C#", "/repo/api"),
+                Code("code:domain", "Example.Domain", "Namespace", "C#", "/repo/domain"),
+                Logical("logical:api", "Api capability", "Presentation"),
+                Logical("logical:domain", "Domain capability", "Domain")
+            ],
+            [
+                Edge("build-edge", "module:api", "module:domain", ArchitectureGraphEdgeDomain.Build,
+                    ArchitectureRelationshipKind.BuildProjectReference),
+                Edge("code-edge", "code:api", "code:domain"),
+                Edge("logical-edge", "logical:api", "logical:domain")
+            ],
+            []);
+        var viewModel = new DependencyGraphViewModel();
+        viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+        Assert.All(viewModel.GraphNodes, node => Assert.Equal("Code container", node.NodeCategory));
+        Assert.All(viewModel.GraphNodes, node => Assert.Equal("⌘", node.PresentationGlyph));
+
+        viewModel.GraphProjection = "Build modules";
+        Assert.All(viewModel.GraphNodes, node => Assert.Equal("Build module", node.NodeCategory));
+        Assert.All(viewModel.GraphNodes, node => Assert.Equal("▦", node.PresentationGlyph));
+
+        viewModel.GraphProjection = "Architectural components";
+        Assert.All(viewModel.GraphNodes, node => Assert.Equal("Architectural component", node.NodeCategory));
+        Assert.All(viewModel.GraphNodes, node => Assert.Equal("◇", node.PresentationGlyph));
     }
 
     [Fact]
@@ -407,7 +630,102 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
-    public void BuildGraph_ReducesCrossingsDeterministicallyWithinExistingRoleLanes()
+    public void BuildGraph_uses_smooth_bezier_routes_when_the_direct_corridor_is_clear()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("source", "Source", "Package", role: "Application"),
+                    Code("target", "Target", "Package", role: "Domain")
+                ],
+                [Edge("source-target", "source", "target")],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            var edge = Assert.Single(viewModel.GraphEdges);
+            var path = edge.LineGeometry.ToString();
+
+            Assert.Contains("C", path, StringComparison.Ordinal);
+            Assert.True(edge.LineGeometry.Bounds.Height > 0);
+            Assert.True(edge.LineGeometry.IsFrozen);
+            Assert.True(edge.ArrowGeometry.IsFrozen);
+        });
+    }
+
+    [Fact]
+    public void BuildGraph_uses_compact_dependency_ranked_clusters_without_overlapping_nodes()
+    {
+        RunOnStaThread(() =>
+        {
+            var projection = new ArchitectureGraphProjection(
+                [
+                    Code("web", "Web", "Package", role: "Application"),
+                    Code("api", "API", "Package", role: "Application"),
+                    Code("domain", "Domain", "Package", role: "Domain"),
+                    Code("persistence", "Persistence", "Package", role: "Infrastructure"),
+                    Code("messaging", "Messaging", "Package", role: "Infrastructure")
+                ],
+                [
+                    Edge("web-api", "web", "api"),
+                    Edge("api-domain", "api", "domain"),
+                    Edge("domain-persistence", "domain", "persistence"),
+                    Edge("domain-messaging", "domain", "messaging")
+                ],
+                []);
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            Assert.Equal(3, viewModel.GraphLayerHeaders.Count);
+            Assert.All(viewModel.GraphLayerHeaders, cluster =>
+            {
+                Assert.True(cluster.Width > ArchitectureGraphNodeViewModel.NodeWidth);
+                Assert.True(cluster.Height < viewModel.GraphHeight);
+                Assert.True(cluster.NodeCount > 0);
+            });
+
+            var web = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "Web"));
+            var api = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "API"));
+            var domain = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "Domain"));
+            var persistence = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "Persistence"));
+
+            Assert.True(web.Left < domain.Left);
+            Assert.True(api.Left < domain.Left);
+            Assert.True(domain.Left < persistence.Left);
+
+            var nodeBounds = viewModel.GraphNodes
+                .Select(node => new System.Windows.Rect(
+                    node.Left,
+                    node.Top,
+                    ArchitectureGraphNodeViewModel.NodeWidth,
+                    ArchitectureGraphNodeViewModel.NodeHeight))
+                .ToArray();
+            for (var left = 0; left < nodeBounds.Length; left++)
+            {
+                for (var right = left + 1; right < nodeBounds.Length; right++)
+                    Assert.False(nodeBounds[left].IntersectsWith(nodeBounds[right]));
+            }
+
+            var repeated = new DependencyGraphViewModel();
+            repeated.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+            Assert.Equal(
+                viewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)),
+                repeated.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
+                    .Select(node => (node.Id, node.Left, node.Top)));
+            Assert.Equal(
+                viewModel.GraphLayerHeaders.OrderBy(cluster => cluster.Name, StringComparer.Ordinal)
+                    .Select(cluster => (cluster.Name, cluster.Left, cluster.Top, cluster.Width, cluster.Height)),
+                repeated.GraphLayerHeaders.OrderBy(cluster => cluster.Name, StringComparer.Ordinal)
+                    .Select(cluster => (cluster.Name, cluster.Left, cluster.Top, cluster.Width, cluster.Height)));
+        });
+    }
+
+    [Fact]
+    public void BuildGraph_ReducesCrossingsDeterministicallyWithinRoleClusters()
     {
         RunOnStaThread(() =>
         {
@@ -429,7 +747,9 @@ public sealed class DependencyGraphViewModelTests
 
             var b1 = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "B1"));
             var b2 = Assert.Single(viewModel.GraphNodes.Where(node => node.Name == "B2"));
-            Assert.True(b2.Top < b1.Top);
+            Assert.True(
+                b2.Top < b1.Top
+                || (Math.Abs(b2.Top - b1.Top) < 0.001 && b2.Left < b1.Left));
             Assert.Equal(2, viewModel.GraphLayerHeaders.Count);
             Assert.All(viewModel.GraphEdges, edge =>
             {

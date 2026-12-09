@@ -11,21 +11,18 @@ public partial class DependencyGraphView : UserControl
         InitializeComponent();
     }
 
-    private void GraphViewport_OnLoaded(object sender, RoutedEventArgs e) =>
+    private void GraphEditor_OnLoaded(object sender, RoutedEventArgs e) =>
         UpdateViewportMeasurement(sender);
 
-    private void GraphViewport_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
-        UpdateViewportMeasurement(sender);
-
-    private void GraphViewport_OnScrollChanged(object sender, ScrollChangedEventArgs e) =>
+    private void GraphEditor_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
         UpdateViewportMeasurement(sender);
 
     private void UpdateViewportMeasurement(object sender)
     {
-        if (sender is ScrollViewer viewport
+        if (sender is FrameworkElement editor
             && DataContext is DependencyGraphViewModel viewModel)
         {
-            viewModel.UpdateViewportSize(viewport.ViewportWidth, viewport.ViewportHeight);
+            viewModel.UpdateViewportSize(editor.ActualWidth, editor.ActualHeight);
         }
     }
 }

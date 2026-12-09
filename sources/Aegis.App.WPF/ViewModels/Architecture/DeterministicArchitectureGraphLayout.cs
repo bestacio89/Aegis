@@ -78,6 +78,239 @@ internal static class DeterministicArchitectureGraphLayout
             StringComparer.Ordinal);
     }
 
+    public static ClusteredLayout CreateClusteredLayout(
+        IReadOnlyList<string> clusterOrder,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> orderedNodesByCluster,
+        IReadOnlyList<(string SourceId, string TargetId)> relationships,
+        double nodeWidth,
+        double nodeHeight)
+    {
+        ArgumentNullException.ThrowIfNull(clusterOrder);
+        ArgumentNullException.ThrowIfNull(orderedNodesByCluster);
+        ArgumentNullException.ThrowIfNull(relationships);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(nodeWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(nodeHeight);
+
+        const double clusterPadding = 20;
+        const double clusterHeaderHeight = 42;
+        const double clusterBottomPadding = 18;
+        const double nodeGapX = 20;
+        const double nodeGapY = 18;
+        const double clusterGapY = 44;
+        const double rankGapX = 176;
+        const double originX = 32;
+        const double originY = 88;
+
+        var groups = clusterOrder
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToArray();
+        var groupByNode = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            if (!orderedNodesByCluster.TryGetValue(group, out var members))
+                continue;
+            foreach (var member in members)
+                groupByNode[member] = group;
+        }
+
+        var adjacency = groups.ToDictionary(
+            group => group,
+            _ => new SortedSet<string>(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+        foreach (var relationship in relationships
+            .Distinct()
+            .OrderBy(item => item.SourceId, StringComparer.Ordinal)
+            .ThenBy(item => item.TargetId, StringComparer.Ordinal))
+        {
+            if (!groupByNode.TryGetValue(relationship.SourceId, out var sourceGroup)
+                || !groupByNode.TryGetValue(relationship.TargetId, out var targetGroup)
+                || string.Equals(sourceGroup, targetGroup, StringComparison.Ordinal))
+                continue;
+            adjacency[sourceGroup].Add(targetGroup);
+        }
+
+        var componentIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var lowLink = new Dictionary<string, int>(StringComparer.Ordinal);
+        var stack = new Stack<string>();
+        var onStack = new HashSet<string>(StringComparer.Ordinal);
+        var components = new List<string[]>();
+        var nextIndex = 0;
+
+        void Visit(string node)
+        {
+            componentIndex[node] = nextIndex;
+            lowLink[node] = nextIndex;
+            nextIndex++;
+            stack.Push(node);
+            onStack.Add(node);
+
+            foreach (var neighbour in adjacency[node])
+            {
+                if (!componentIndex.ContainsKey(neighbour))
+                {
+                    Visit(neighbour);
+                    lowLink[node] = Math.Min(lowLink[node], lowLink[neighbour]);
+                }
+                else if (onStack.Contains(neighbour))
+                {
+                    lowLink[node] = Math.Min(lowLink[node], componentIndex[neighbour]);
+                }
+            }
+
+            if (lowLink[node] != componentIndex[node])
+                return;
+
+            var members = new List<string>();
+            string member;
+            do
+            {
+                member = stack.Pop();
+                onStack.Remove(member);
+                members.Add(member);
+            }
+            while (!string.Equals(member, node, StringComparison.Ordinal));
+
+            components.Add(members.OrderBy(value => value, StringComparer.Ordinal).ToArray());
+        }
+
+        foreach (var group in groups)
+        {
+            if (!componentIndex.ContainsKey(group))
+                Visit(group);
+        }
+
+        var componentByGroup = new Dictionary<string, string>(StringComparer.Ordinal);
+        var componentKeys = new List<string>(components.Count);
+        foreach (var component in components)
+        {
+            var key = $"component:{componentKeys.Count:D4}";
+            componentKeys.Add(key);
+            foreach (var group in component)
+                componentByGroup[group] = key;
+        }
+
+        var componentEdges = componentKeys.ToDictionary(
+            key => key,
+            _ => new SortedSet<string>(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+        var inDegree = componentKeys.ToDictionary(key => key, _ => 0, StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var sourceComponent = componentByGroup[group];
+            foreach (var targetGroup in adjacency[group])
+            {
+                var targetComponent = componentByGroup[targetGroup];
+                if (string.Equals(sourceComponent, targetComponent, StringComparison.Ordinal)
+                    || !componentEdges[sourceComponent].Add(targetComponent))
+                    continue;
+                inDegree[targetComponent]++;
+            }
+        }
+
+        var rankByComponent = componentKeys.ToDictionary(key => key, _ => 0, StringComparer.Ordinal);
+        var ready = new SortedSet<string>(
+            componentKeys.Where(key => inDegree[key] == 0),
+            StringComparer.Ordinal);
+        while (ready.Count > 0)
+        {
+            var current = ready.Min!;
+            ready.Remove(current);
+            foreach (var target in componentEdges[current])
+            {
+                rankByComponent[target] = Math.Max(
+                    rankByComponent[target],
+                    rankByComponent[current] + 1);
+                inDegree[target]--;
+                if (inDegree[target] == 0)
+                    ready.Add(target);
+            }
+        }
+
+        var rankByGroup = groups.ToDictionary(
+            group => group,
+            group => rankByComponent[componentByGroup[group]],
+            StringComparer.Ordinal);
+        var clustersByRank = groups
+            .GroupBy(group => rankByGroup[group])
+            .OrderBy(group => group.Key)
+            .ToArray();
+
+        var clusterDimensions = new Dictionary<string, (int Columns, int Rows, double Width, double Height)>(
+            StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var count = orderedNodesByCluster.TryGetValue(group, out var members)
+                ? members.Count
+                : 0;
+            var columns = Math.Min(2, Math.Max(1, count));
+            var rows = count == 0 ? 1 : (int)Math.Ceiling(count / (double)columns);
+            var width = clusterPadding * 2
+                + columns * nodeWidth
+                + Math.Max(0, columns - 1) * nodeGapX;
+            var height = clusterHeaderHeight
+                + rows * nodeHeight
+                + Math.Max(0, rows - 1) * nodeGapY
+                + clusterBottomPadding;
+            clusterDimensions[group] = (columns, rows, width, height);
+        }
+
+        var rankHeights = clustersByRank.ToDictionary(
+            rank => rank.Key,
+            rank => rank.Sum(group => clusterDimensions[group].Height)
+                + Math.Max(0, rank.Count() - 1) * clusterGapY);
+        var maximumRankHeight = rankHeights.Values.DefaultIfEmpty(0).Max();
+        var rankWidths = clustersByRank.ToDictionary(
+            rank => rank.Key,
+            rank => rank.Max(group => clusterDimensions[group].Width));
+        var rankLefts = new Dictionary<int, double>();
+        var nextLeft = originX;
+        foreach (var rank in clustersByRank)
+        {
+            rankLefts[rank.Key] = nextLeft;
+            nextLeft += rankWidths[rank.Key] + rankGapX;
+        }
+
+        var nodePositions = new Dictionary<string, Point>(StringComparer.Ordinal);
+        var clusterLayouts = new List<ClusterLayout>(groups.Length);
+        foreach (var rank in clustersByRank)
+        {
+            var cursorTop = originY + (maximumRankHeight - rankHeights[rank.Key]) / 2;
+            foreach (var group in rank.OrderBy(value => value, StringComparer.Ordinal))
+            {
+                var dimensions = clusterDimensions[group];
+                var left = rankLefts[rank.Key]
+                    + (rankWidths[rank.Key] - dimensions.Width) / 2;
+                var top = cursorTop;
+                var members = orderedNodesByCluster.GetValueOrDefault(group, []);
+                for (var index = 0; index < members.Count; index++)
+                {
+                    var column = index % dimensions.Columns;
+                    var row = index / dimensions.Columns;
+                    nodePositions[members[index]] = new Point(
+                        left + clusterPadding + column * (nodeWidth + nodeGapX),
+                        top + clusterHeaderHeight + row * (nodeHeight + nodeGapY));
+                }
+
+                clusterLayouts.Add(new ClusterLayout(
+                    group,
+                    left,
+                    top,
+                    dimensions.Width,
+                    dimensions.Height,
+                    members.Count,
+                    rank.Key));
+                cursorTop += dimensions.Height + clusterGapY;
+            }
+        }
+
+        return new ClusteredLayout(
+            nodePositions,
+            clusterLayouts.AsReadOnly(),
+            Math.Max(960, nextLeft - rankGapX + 32),
+            Math.Max(520, originY + maximumRankHeight + 32));
+    }
+
     public static RoutedGeometry CreateRoute(
         Rect source,
         Rect target,
@@ -103,6 +336,27 @@ internal static class DeterministicArchitectureGraphLayout
             .ToArray();
 
         var trackOffset = (parallelIndex - (parallelCount - 1) / 2d) * TrackSpacing;
+        if (sourceToRight)
+        {
+            var horizontalDistance = end.X - start.X;
+            if (horizontalDistance >= Clearance * 4)
+            {
+                var controlDistance = Math.Max(36, horizontalDistance * 0.42);
+                var curveOffset = trackOffset - Math.Min(28, horizontalDistance * 0.08);
+                var control1 = new Point(
+                    start.X + controlDistance,
+                    start.Y + curveOffset);
+                var control2 = new Point(
+                    end.X - controlDistance,
+                    end.Y + curveOffset);
+                if (IsBezierClear(start, control1, control2, end, relevantObstacles))
+                {
+                    var curvedRoute = CreateBezier(start, control1, control2, end);
+                    var curvedArrow = CreateArrowHead(control2, end);
+                    return new RoutedGeometry(curvedRoute, curvedArrow);
+                }
+            }
+        }
         var candidates = new List<Point[]>();
 
         if (sourceToRight)
@@ -152,7 +406,7 @@ internal static class DeterministicArchitectureGraphLayout
             ];
         }
 
-        var route = CreatePolyline(selected);
+        var route = CreateRoundedPolyline(selected);
         var arrow = CreateArrowHead(selected[^2], selected[^1]);
         return new RoutedGeometry(route, arrow);
     }
@@ -178,7 +432,7 @@ internal static class DeterministicArchitectureGraphLayout
             end
         ];
 
-        var route = CreatePolyline(points);
+        var route = CreateRoundedPolyline(points);
         var arrow = CreateArrowHead(points[^2], points[^1]);
         return new RoutedGeometry(route, arrow);
     }
@@ -302,6 +556,107 @@ internal static class DeterministicArchitectureGraphLayout
         return true;
     }
 
+    private static bool IsBezierClear(
+        Point start,
+        Point control1,
+        Point control2,
+        Point end,
+        IReadOnlyList<Rect> obstacles)
+    {
+        if (obstacles.Count == 0)
+            return true;
+
+        var approximateLength = Math.Abs(end.X - start.X) + Math.Abs(end.Y - start.Y)
+            + Math.Abs(control1.Y - start.Y) + Math.Abs(control2.Y - end.Y);
+        var sampleCount = Math.Max(64, (int)Math.Ceiling(approximateLength / 4));
+        for (var index = 1; index < sampleCount; index++)
+        {
+            var t = index / (double)sampleCount;
+            var inverse = 1 - t;
+            var point = new Point(
+                inverse * inverse * inverse * start.X
+                    + 3 * inverse * inverse * t * control1.X
+                    + 3 * inverse * t * t * control2.X
+                    + t * t * t * end.X,
+                inverse * inverse * inverse * start.Y
+                    + 3 * inverse * inverse * t * control1.Y
+                    + 3 * inverse * t * t * control2.Y
+                    + t * t * t * end.Y);
+
+            foreach (var obstacle in obstacles)
+            {
+                var clearanceBounds = obstacle;
+                clearanceBounds.Inflate(2, 2);
+                if (clearanceBounds.Contains(point))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Geometry CreateBezier(
+        Point start,
+        Point control1,
+        Point control2,
+        Point end)
+    {
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(start, false, false);
+            context.BezierTo(control1, control2, end, true, false);
+        }
+
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static Geometry CreateRoundedPolyline(IReadOnlyList<Point> points)
+    {
+        if (points.Count < 2)
+            throw new ArgumentException("A route requires at least two points.", nameof(points));
+
+        const double maximumCornerRadius = 8;
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(points[0], false, false);
+            for (var index = 1; index < points.Count - 1; index++)
+            {
+                var previous = points[index - 1];
+                var corner = points[index];
+                var next = points[index + 1];
+                var incomingX = corner.X - previous.X;
+                var incomingY = corner.Y - previous.Y;
+                var outgoingX = next.X - corner.X;
+                var outgoingY = next.Y - corner.Y;
+                var incomingLength = Math.Sqrt(incomingX * incomingX + incomingY * incomingY);
+                var outgoingLength = Math.Sqrt(outgoingX * outgoingX + outgoingY * outgoingY);
+                if (incomingLength <= double.Epsilon || outgoingLength <= double.Epsilon)
+                    continue;
+
+                var radius = Math.Min(
+                    maximumCornerRadius,
+                    Math.Min(incomingLength / 2, outgoingLength / 2));
+                var entry = new Point(
+                    corner.X - incomingX / incomingLength * radius,
+                    corner.Y - incomingY / incomingLength * radius);
+                var exit = new Point(
+                    corner.X + outgoingX / outgoingLength * radius,
+                    corner.Y + outgoingY / outgoingLength * radius);
+
+                context.LineTo(entry, true, false);
+                context.QuadraticBezierTo(corner, exit, true, false);
+            }
+
+            context.LineTo(points[^1], true, false);
+        }
+
+        geometry.Freeze();
+        return geometry;
+    }
+
     private static Geometry CreatePolyline(IReadOnlyList<Point> points)
     {
         var geometry = new StreamGeometry();
@@ -346,6 +701,21 @@ internal static class DeterministicArchitectureGraphLayout
         geometry.Freeze();
         return geometry;
     }
+
+    internal sealed record ClusterLayout(
+        string Name,
+        double Left,
+        double Top,
+        double Width,
+        double Height,
+        int NodeCount,
+        int DependencyRank);
+
+    internal sealed record ClusteredLayout(
+        IReadOnlyDictionary<string, Point> NodePositions,
+        IReadOnlyList<ClusterLayout> Clusters,
+        double Width,
+        double Height);
 
     internal sealed record RoutedGeometry(Geometry Route, Geometry ArrowHead);
     internal sealed record NormalizedGeometry(

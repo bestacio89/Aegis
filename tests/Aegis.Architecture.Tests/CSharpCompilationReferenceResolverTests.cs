@@ -44,8 +44,8 @@ public sealed class CSharpCompilationReferenceResolverTests
             }
             """,
             packageRoot));
-        workspace.CreateReferencePack("net8.0");
-        workspace.CreateReferencePack("net10.0");
+        workspace.CreateReferencePack("net8.0", "8.0.0");
+        workspace.CreateReferencePack("net10.0", "10.0.0");
 
         var results = new CSharpCompilationReferenceResolver().Resolve(
             new ProjectModuleContext { TargetFrameworks = ["net8.0", "net10.0"] },
@@ -68,7 +68,7 @@ public sealed class CSharpCompilationReferenceResolverTests
     public void Resolve_marks_missing_assets_partial_without_invoking_restore()
     {
         using var workspace = new TemporaryWorkspace();
-        workspace.CreateReferencePack("net10.0");
+        workspace.CreateReferencePack("net10.0", "10.0.0");
 
         var results = new CSharpCompilationReferenceResolver().Resolve(
             new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
@@ -85,9 +85,11 @@ public sealed class CSharpCompilationReferenceResolverTests
     }
 
     [Fact]
-    public void Resolve_keeps_project_reference_outputs_unresolved()
+    public void Resolve_keeps_project_reference_outputs_unresolved_even_when_an_output_file_exists()
     {
         using var workspace = new TemporaryWorkspace();
+        var projectOutput = workspace.PathFor("Referenced.Project/bin/Debug/net10.0/Referenced.Project.dll");
+        workspace.Write(projectOutput, "unverified project output");
         workspace.Write(Path.Combine(workspace.Root, "obj", "project.assets.json"), CreateAssetsJson(
             """
             {
@@ -108,7 +110,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             }
             """,
             workspace.PathFor("packages")));
-        workspace.CreateReferencePack("net10.0");
+        workspace.CreateReferencePack("net10.0", "10.0.0");
 
         var results = new CSharpCompilationReferenceResolver().Resolve(
             new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
@@ -118,9 +120,147 @@ public sealed class CSharpCompilationReferenceResolverTests
 
         results.Should().ContainSingle();
         results[0].IsComplete.Should().BeFalse();
+        results[0].ReferencePaths.Should().NotContain(Path.GetFullPath(projectOutput));
         results[0].UnresolvedDependencies.Should().Contain("ProjectReference:Referenced.Project/1.0.0");
         results[0].Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == "CSharpProjectReferenceOutputUnavailable");
+    }
+
+    [Fact]
+    public void Resolve_prefers_neutral_target_when_neutral_and_rid_specific_targets_coexist()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var packageRoot = workspace.PathFor("packages");
+        var neutralAsset = Path.Combine(packageRoot, "sample.package", "1.0.0", "lib", "neutral", "Sample.Package.dll");
+        var ridAsset = Path.Combine(packageRoot, "sample.package", "1.0.0", "runtimes", "win-x64", "lib", "Sample.Package.dll");
+        workspace.Write(neutralAsset, "neutral compile asset");
+        workspace.Write(ridAsset, "RID compile asset");
+        workspace.Write(Path.Combine(workspace.Root, "obj", "project.assets.json"), CreateAssetsJson(
+            """
+            {
+              "net10.0": {
+                "Sample.Package/1.0.0": {
+                  "type": "package",
+                  "compile": { "lib/neutral/Sample.Package.dll": {} }
+                }
+              },
+              "net10.0/win-x64": {
+                "Sample.Package/1.0.0": {
+                  "type": "package",
+                  "compile": { "runtimes/win-x64/lib/Sample.Package.dll": {} }
+                }
+              }
+            }
+            """,
+            """
+            {
+              "Sample.Package/1.0.0": {
+                "type": "package",
+                "path": "sample.package/1.0.0"
+              }
+            }
+            """,
+            packageRoot));
+        workspace.CreateReferencePack("net10.0", "10.0.0");
+
+        var result = new CSharpCompilationReferenceResolver().Resolve(
+            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
+            workspace.Root,
+            [],
+            workspace.DotNetRoot).Should().ContainSingle().Subject;
+
+        result.ReferencePaths.Should().Contain(Path.GetFullPath(neutralAsset));
+        result.ReferencePaths.Should().NotContain(Path.GetFullPath(ridAsset));
+        result.IsComplete.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Resolve_does_not_select_rid_specific_target_when_neutral_target_is_missing()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var packageRoot = workspace.PathFor("packages");
+        var ridAsset = Path.Combine(packageRoot, "sample.package", "1.0.0", "runtimes", "win-x64", "lib", "Sample.Package.dll");
+        workspace.Write(ridAsset, "RID compile asset");
+        workspace.Write(Path.Combine(workspace.Root, "obj", "project.assets.json"), CreateAssetsJson(
+            """
+            {
+              "net10.0/win-x64": {
+                "Sample.Package/1.0.0": {
+                  "type": "package",
+                  "compile": { "runtimes/win-x64/lib/Sample.Package.dll": {} }
+                }
+              }
+            }
+            """,
+            """
+            {
+              "Sample.Package/1.0.0": {
+                "type": "package",
+                "path": "sample.package/1.0.0"
+              }
+            }
+            """,
+            packageRoot));
+        workspace.CreateReferencePack("net10.0", "10.0.0");
+
+        var result = new CSharpCompilationReferenceResolver().Resolve(
+            new ProjectModuleContext(),
+            workspace.Root,
+            [],
+            workspace.DotNetRoot).Should().ContainSingle().Subject;
+
+        result.TargetFramework.Should().Be("net10.0");
+        result.ReferencePaths.Should().NotContain(Path.GetFullPath(ridAsset));
+        result.IsComplete.Should().BeFalse();
+        result.UnresolvedDependencies.Should().Contain("NuGet target net10.0");
+        result.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "CSharpNuGetRidTargetAssetsUnavailable" && diagnostic.AffectsCoverage);
+    }
+
+    [Fact]
+    public void Resolve_rejects_reference_packs_from_an_incompatible_framework_band()
+    {
+        using var workspace = new TemporaryWorkspace();
+        workspace.Write(Path.Combine(workspace.Root, "obj", "project.assets.json"), CreateAssetsJson(
+            """{ "net10.0": {} }""",
+            "{}",
+            workspace.PathFor("packages")));
+        workspace.CreateReferencePack("net10.0", "11.0.0");
+
+        var result = new CSharpCompilationReferenceResolver().Resolve(
+            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
+            workspace.Root,
+            [],
+            workspace.DotNetRoot).Should().ContainSingle().Subject;
+
+        result.ReferencePaths.Should().BeEmpty();
+        result.IsComplete.Should().BeFalse();
+        result.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "CSharpFrameworkReferencePackUnavailable" && diagnostic.AffectsCoverage);
+    }
+
+    [Fact]
+    public void Resolve_selects_highest_compatible_servicing_reference_pack()
+    {
+        using var workspace = new TemporaryWorkspace();
+        workspace.Write(Path.Combine(workspace.Root, "obj", "project.assets.json"), CreateAssetsJson(
+            """{ "net10.0": {} }""",
+            "{}",
+            workspace.PathFor("packages")));
+        workspace.CreateReferencePack("net10.0", "10.0.2");
+        workspace.CreateReferencePack("net10.0", "10.0.5");
+
+        var result = new CSharpCompilationReferenceResolver().Resolve(
+            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
+            workspace.Root,
+            [],
+            workspace.DotNetRoot).Should().ContainSingle().Subject;
+
+        result.ReferencePaths.Should().Contain(Path.GetFullPath(workspace.PathFor(
+            "dotnet/packs/Microsoft.NETCore.App.Ref/10.0.5/ref/net10.0/System.Runtime.dll")));
+        result.ReferencePaths.Should().NotContain(Path.GetFullPath(workspace.PathFor(
+            "dotnet/packs/Microsoft.NETCore.App.Ref/10.0.2/ref/net10.0/System.Runtime.dll")));
+        result.IsComplete.Should().BeTrue();
     }
 
     private static string CreateAssetsJson(string targets, string libraries, string packageRoot) =>
@@ -150,11 +290,11 @@ public sealed class CSharpCompilationReferenceResolverTests
             File.WriteAllText(path, content);
         }
 
-        public void CreateReferencePack(string framework)
+        public void CreateReferencePack(string framework, string version)
         {
-            var directory = Path.Combine(DotNetRoot, "packs", "Microsoft.NETCore.App.Ref", "10.0.0", "ref", framework);
+            var directory = Path.Combine(DotNetRoot, "packs", "Microsoft.NETCore.App.Ref", version, "ref", framework);
             Directory.CreateDirectory(directory);
-            Write(Path.Combine(directory, "System.Runtime.dll"), "reference marker");
+            Write(Path.Combine(directory, "System.Runtime.dll"), $"reference marker {version}");
         }
 
         public void Dispose()

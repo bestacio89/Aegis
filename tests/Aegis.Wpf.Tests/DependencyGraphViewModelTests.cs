@@ -58,7 +58,7 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(3, viewModel.SelectedGraphEdge.RelationshipCount);
             Assert.Equal(new[] { "leaf-1", "leaf-2", "leaf-3" }, viewModel.SelectedGraphEdge.ContributingLeafEdgeIds);
 
-            var infrastructureNode = viewModel.GraphNodes.Single(node => node.Id == "infrastructure");
+            var infrastructureNode = viewModel.GraphNodes.Single(node => node.Name == "Infrastructure");
             viewModel.SelectedGraphNode = infrastructureNode;
 
             Assert.Null(viewModel.SelectedGraphEdge);

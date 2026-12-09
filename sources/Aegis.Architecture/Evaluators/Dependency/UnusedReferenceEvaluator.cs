@@ -1,6 +1,4 @@
 ﻿using System.Text.Json;
-using System.Xml;
-using System.Xml.Linq;
 
 using Aegis.Architecture.Diagnostics;
 using Aegis.Shared.Architecture.Enums;
@@ -24,7 +22,6 @@ namespace Aegis.Architecture.Evaluators.Dependency;
 /// source analysis.
 ///
 /// Supported manifests:
-/// - .csproj
 /// - package.json
 /// - requirements.txt
 ///
@@ -99,7 +96,6 @@ public sealed class UnusedReferenceEvaluator
 
         var manifests = ResolveSourceFiles(
                 projectPath,
-                ".csproj",
                 ".json",
                 ".txt")
             .Where(IsDependencyManifest)
@@ -107,7 +103,13 @@ public sealed class UnusedReferenceEvaluator
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        if (manifests.Count == 0)
+        var dotNetSnapshots = context.DotNetProjectConfigurations.Projects
+            .Where(snapshot => IsWithinProjectRoot(snapshot.ProjectPath, projectPath))
+            .Where(snapshot => !IsTestProjectFile(snapshot.ProjectPath))
+            .OrderBy(snapshot => snapshot.ProjectPath, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (manifests.Count == 0 && dotNetSnapshots.Length == 0)
         {
             AegisDiagnostics.Report(
                 Name,
@@ -120,7 +122,29 @@ public sealed class UnusedReferenceEvaluator
         var analyzedManifestCount = 0;
         var unreadableManifestCount = 0;
         var parseFailureCount = 0;
+        var incompleteConfigurationCount = 0;
         var totalDeclaredReferences = 0;
+
+        foreach (var snapshot in dotNetSnapshots)
+        {
+            token.ThrowIfCancellationRequested();
+            var projection = DotNetProjectConfigurationProjector.Create(snapshot);
+            var status = projection.IsComplete ? "Success" : "Incomplete";
+            if (!projection.IsComplete)
+                incompleteConfigurationCount++;
+
+            analyzedManifestCount++;
+            totalDeclaredReferences += projection.PackageReferences.Count;
+            var result = CreateManifestResult(
+                snapshot.ProjectPath,
+                projection.PackageReferences.Count,
+                status);
+            result.Metadata["EvidenceSource"] = "CanonicalDotNetProjectConfigurationRegistry";
+            result.Metadata["ProjectIdentity"] = snapshot.ProjectPath;
+            result.Metadata["ConfigurationComplete"] = projection.IsComplete.ToString().ToLowerInvariant();
+            result.Metadata["DeclarationEvidence"] = "Declared";
+            results.Add(result);
+        }
 
         foreach (var manifest in manifests)
         {
@@ -158,8 +182,7 @@ public sealed class UnusedReferenceEvaluator
                 continue;
             }
             catch (Exception ex) when (
-                ex is XmlException
-                or JsonException
+                ex is JsonException
                 or InvalidDataException
                 or FormatException)
             {
@@ -194,18 +217,20 @@ public sealed class UnusedReferenceEvaluator
 
         results.Add(
             CreateSummary(
-                discoveredManifestCount: manifests.Count,
+                discoveredManifestCount: manifests.Count + dotNetSnapshots.Length,
                 analyzedManifestCount: analyzedManifestCount,
                 unreadableManifestCount: unreadableManifestCount,
                 parseFailureCount: parseFailureCount,
+                incompleteConfigurationCount: incompleteConfigurationCount,
                 totalDeclaredReferences: totalDeclaredReferences));
 
         AegisDiagnostics.Report(
             Name,
             DiagnosticLevel.Info,
             $"Dependency declaration analysis completed. " +
-            $"Discovered: {manifests.Count}; " +
+            $"Discovered: {manifests.Count + dotNetSnapshots.Length}; " +
             $"Analyzed: {analyzedManifestCount}; " +
+            $"Incomplete .NET configuration: {incompleteConfigurationCount}; " +
             $"Unreadable: {unreadableManifestCount}; " +
             $"Parse failures: {parseFailureCount}; " +
             $"Declared references: {totalDeclaredReferences}.");
@@ -224,34 +249,6 @@ public sealed class UnusedReferenceEvaluator
         var fileName = Path.GetFileName(file);
 
         if (fileName.Equals(
-                "packages.config",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            // Kept as an explicit guard in case the resolver later expands
-            // the supported manifest set.
-            var document = XDocument.Parse(content);
-
-            var packageCount = document
-                .Descendants()
-                .Where(element => element.Name.LocalName.Equals(
-                    "package",
-                    StringComparison.OrdinalIgnoreCase))
-                .Count(element =>
-                    !string.IsNullOrWhiteSpace(
-                        (string?)element.Attribute("id")));
-
-            return new ManifestAnalysis(packageCount);
-        }
-
-        if (fileName.EndsWith(
-                ".csproj",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            return new ManifestAnalysis(
-                CountProjectPackageReferences(content));
-        }
-
-        if (fileName.Equals(
                 "package.json",
                 StringComparison.OrdinalIgnoreCase))
         {
@@ -268,36 +265,6 @@ public sealed class UnusedReferenceEvaluator
         }
 
         return new ManifestAnalysis(0);
-    }
-
-    private static int CountProjectPackageReferences(string content)
-    {
-        var document = XDocument.Parse(content);
-        var count = 0;
-
-        foreach (var element in document.Descendants().Where(element =>
-                     element.Name.LocalName.Equals(
-                         "PackageReference",
-                         StringComparison.OrdinalIgnoreCase)))
-        {
-            var include = (string?)element.Attribute("Include")
-                          ?? (string?)element.Attribute("Update");
-
-            if (string.IsNullOrWhiteSpace(include))
-            {
-                continue;
-            }
-
-            // MSBuild permits multiple item values separated by semicolons.
-            count += include
-                .Split(
-                    ';',
-                    StringSplitOptions.RemoveEmptyEntries
-                    | StringSplitOptions.TrimEntries)
-                .Count(value => !string.IsNullOrWhiteSpace(value));
-        }
-
-        return count;
     }
 
     private static int CountPackageJsonDependencies(string content)
@@ -500,6 +467,7 @@ public sealed class UnusedReferenceEvaluator
         int analyzedManifestCount,
         int unreadableManifestCount,
         int parseFailureCount,
+        int incompleteConfigurationCount,
         int totalDeclaredReferences)
     {
         var context = Context;
@@ -519,26 +487,41 @@ public sealed class UnusedReferenceEvaluator
         result.Metrics["AnalyzedManifestCount"] = analyzedManifestCount;
         result.Metrics["UnreadableManifestCount"] = unreadableManifestCount;
         result.Metrics["ParseFailureCount"] = parseFailureCount;
+        result.Metrics["IncompleteConfigurationCount"] = incompleteConfigurationCount;
         result.Metrics["DeclaredReferences"] = totalDeclaredReferences;
 
         result.Metadata["EvaluationScope"] = ProjectScope;
         result.Metadata["Language"] = context?.Language ?? "Unknown";
         result.Metadata["Framework"] = context?.Framework ?? "Unknown";
         result.Metadata["MeasurementMethod"] =
-            "Aggregate count of declared dependency entries in supported manifests.";
+            "Aggregate count of declared dependency entries from canonical .NET project evidence and supported non-.NET manifests.";
+        result.Metadata["ConfigurationCoverageComplete"] =
+            (incompleteConfigurationCount == 0).ToString().ToLowerInvariant();
         result.Metadata["UnusedReferencesDetermined"] = false.ToString();
 
         return result;
+    }
+
+    private static bool IsWithinProjectRoot(string filePath, string projectRoot)
+    {
+        var relativePath = Path.GetRelativePath(
+            Path.GetFullPath(projectRoot),
+            Path.GetFullPath(filePath));
+
+        return !Path.IsPathRooted(relativePath)
+            && !string.Equals(relativePath, "..", StringComparison.Ordinal)
+            && !relativePath.StartsWith(
+                $"..{Path.DirectorySeparatorChar}",
+                OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal);
     }
 
     private static bool IsDependencyManifest(string file)
     {
         var fileName = Path.GetFileName(file);
 
-        return fileName.EndsWith(
-                   ".csproj",
-                   StringComparison.OrdinalIgnoreCase)
-               || fileName.Equals(
+        return fileName.Equals(
                    "package.json",
                    StringComparison.OrdinalIgnoreCase)
                || fileName.Equals(

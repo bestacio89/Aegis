@@ -83,9 +83,10 @@ internal sealed class CSharpCompilationReferenceResolver
                 unresolved.Add("project.assets.json");
             }
 
+            var hasRidSpecificTargets = false;
             var target = assets is null
                 ? default
-                : FindNeutralTarget(assets.RootElement, framework, out var hasRidSpecificTargets);
+                : FindNeutralTarget(assets.RootElement, framework, out hasRidSpecificTargets);
 
             if (target.ValueKind == JsonValueKind.Undefined)
             {
@@ -251,7 +252,7 @@ internal sealed class CSharpCompilationReferenceResolver
             if (!StringComparer.OrdinalIgnoreCase.Equals(GetFrameworkMoniker(property.Name), framework))
                 continue;
 
-            if (property.Name.Contains('/', StringComparison.Ordinal))
+            if (property.Name.IndexOf('/') >= 0)
             {
                 hasRidSpecificTargets = true;
                 continue;
@@ -454,7 +455,7 @@ internal sealed class CSharpCompilationReferenceResolver
             return null;
 
         var versionText = targetFramework[versionStart..];
-        return versionText.Contains('.', StringComparison.Ordinal)
+        return versionText.IndexOf('.') >= 0
             && Version.TryParse(versionText, out var version)
                 ? version
                 : null;

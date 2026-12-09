@@ -167,7 +167,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
             workspace.Root,
             [],
-            workspace.DotNetRoot).Should().ContainSingle().Subject;
+            workspace.DotNetRoot).Should().ContainSingle().Which;
 
         result.ReferencePaths.Should().Contain(Path.GetFullPath(neutralAsset));
         result.ReferencePaths.Should().NotContain(Path.GetFullPath(ridAsset));
@@ -207,7 +207,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             new ProjectModuleContext(),
             workspace.Root,
             [],
-            workspace.DotNetRoot).Should().ContainSingle().Subject;
+            workspace.DotNetRoot).Should().ContainSingle().Which;
 
         result.TargetFramework.Should().Be("net10.0");
         result.ReferencePaths.Should().NotContain(Path.GetFullPath(ridAsset));
@@ -231,7 +231,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
             workspace.Root,
             [],
-            workspace.DotNetRoot).Should().ContainSingle().Subject;
+            workspace.DotNetRoot).Should().ContainSingle().Which;
 
         result.ReferencePaths.Should().BeEmpty();
         result.IsComplete.Should().BeFalse();
@@ -254,7 +254,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
             workspace.Root,
             [],
-            workspace.DotNetRoot).Should().ContainSingle().Subject;
+            workspace.DotNetRoot).Should().ContainSingle().Which;
 
         result.ReferencePaths.Should().Contain(Path.GetFullPath(workspace.PathFor(
             "dotnet/packs/Microsoft.NETCore.App.Ref/10.0.5/ref/net10.0/System.Runtime.dll")));

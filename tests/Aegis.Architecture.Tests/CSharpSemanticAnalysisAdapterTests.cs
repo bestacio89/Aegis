@@ -128,10 +128,10 @@ public sealed class CSharpSemanticAnalysisAdapterTests
 
             public sealed class Worker
             {
-                public void Run(long value) { }
-                public void Run(ulong value) { }
+                public void Run(string? value) { }
+                public void Run(System.Uri? value) { }
 
-                public void Execute() => Run(1);
+                public void Execute() => Run(null);
             }
             """);
 

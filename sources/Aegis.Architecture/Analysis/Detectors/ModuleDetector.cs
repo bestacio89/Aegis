@@ -226,10 +226,10 @@ internal static class ModuleDetector
             && bool.TryParse(wpfValue, out var wpf) && wpf;
         var isWindowsForms = properties.TryGetValue("UseWindowsForms", out var formsValue)
             && bool.TryParse(formsValue, out var forms) && forms;
-        var hasOutputType = properties.TryGetValue("OutputType", out var outputType);
-        module.IsExecutable = hasOutputType
-            && (outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase)
-                || outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase));
+        module.IsExecutable =
+            properties.TryGetValue("OutputType", out var outputType)
+            && (string.Equals(outputType, "Exe", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(outputType, "WinExe", StringComparison.OrdinalIgnoreCase));
         module.IsLibrary = projection.IsComplete && !module.IsTestProject && !module.IsWebProject && !module.IsExecutable;
         var hasBlazorComponents = files.Any(file =>
             IsOwnedByProject(file, module.Path, projectPaths)

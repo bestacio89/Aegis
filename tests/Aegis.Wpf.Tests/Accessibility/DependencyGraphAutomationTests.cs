@@ -352,7 +352,7 @@ public sealed class DependencyGraphAutomationTests
         Assert.Contains("{Binding SelectedGraphEdge.RelationshipCount, StringFormat='{}{0:N0}'}", bindings);
         Assert.Contains("{Binding SelectedGraphEdge.BundleMemberCount, StringFormat='{}{0:N0}'}", bindings);
         Assert.Contains("{Binding SelectedGraphEdge.ContributingLeafEdgeIdsLabel}", bindings);
-        Assert.Contains("{Binding SelectedGraphEdge.EvidenceDetails, TargetNullValue='No evidence occurrences were supplied.'}", bindings);
+        Assert.Contains("{Binding SelectedGraphEdge.EvidenceDetailsLabel}", bindings);
         Assert.Contains("{Binding SelectedGraphEdge.EvidenceFilesLabel}", bindings);
         Assert.Contains("{Binding SelectedGraphEdge.GraphEdgeId}", bindings);
     }

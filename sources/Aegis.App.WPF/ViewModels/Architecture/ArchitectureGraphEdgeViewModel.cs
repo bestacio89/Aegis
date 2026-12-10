@@ -43,9 +43,10 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
         Top = top;
         LineGeometry = lineGeometry;
         ArrowGeometry = arrowGeometry;
-        RouteGeometry = CreateRouteGeometry(left, top, lineGeometry, arrowGeometry);
-        SourcePoint = RouteGeometry.Bounds.TopLeft;
-        TargetPoint = RouteGeometry.Bounds.BottomRight;
+        RouteGeometry = CreateRouteGeometry(lineGeometry, arrowGeometry);
+        var routeBounds = RouteGeometry.Bounds;
+        SourcePoint = new Point(left, top);
+        TargetPoint = new Point(left + routeBounds.Right, top + routeBounds.Bottom);
     }
 
     public string GraphEdgeId { get; }
@@ -116,18 +117,16 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
     private bool isSelected;
 
     private static Geometry CreateRouteGeometry(
-        double left,
-        double top,
         Geometry lineGeometry,
         Geometry arrowGeometry)
     {
         ArgumentNullException.ThrowIfNull(lineGeometry);
         ArgumentNullException.ThrowIfNull(arrowGeometry);
 
+        // Nodify positions each connection from graph-space anchors; the Shape geometry stays local.
         var route = new GeometryGroup();
         route.Children.Add(lineGeometry);
         route.Children.Add(arrowGeometry);
-        route.Transform = new TranslateTransform(left, top);
 
         if (route.CanFreeze)
             route.Freeze();

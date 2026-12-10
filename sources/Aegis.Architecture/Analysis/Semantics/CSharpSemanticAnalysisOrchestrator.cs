@@ -166,21 +166,13 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             .OrderBy(file => file, PathComparer)
             .ToArray();
 
-        var targets = _referenceResolver.Resolve(module, modulePath, projectFiles);
+        var targets = _referenceResolver.Resolve(module, modulePath, projectFiles, context.DotNetProjectConfigurations);
         foreach (var target in targets)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var inputDiagnostics = discoveryDiagnostics
                 .Concat(target.Diagnostics)
                 .ToList();
-
-            if (projectFiles.Length > 0)
-            {
-                inputDiagnostics.Add(CreateDiagnostic(
-                    "CSharpCompilerOptionsNotFullyEvaluated",
-                    "Target-specific compiler options, conditional properties, preprocessor symbols, nullable settings, implicit/global usings and generated compiler inputs are not evaluated. Resolved references do not imply a complete project compilation.",
-                    modulePath));
-            }
 
             if (projectFiles.Length > 0)
             {

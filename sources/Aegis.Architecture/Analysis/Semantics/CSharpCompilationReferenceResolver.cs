@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Xml.Linq;
+using Aegis.Architecture.Analysis.Configuration;
 using Aegis.Shared.Architecture.Models;
 
 namespace Aegis.Architecture.Analysis.Semantics;
@@ -25,23 +25,72 @@ internal sealed class CSharpCompilationReferenceResolver
         ProjectModuleContext module,
         string modulePath,
         IReadOnlyList<string> projectFiles,
+        DotNetProjectConfigurationRegistry projectConfigurations,
         string? dotnetRootOverride = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
         ArgumentNullException.ThrowIfNull(projectFiles);
+        ArgumentNullException.ThrowIfNull(projectConfigurations);
 
         var root = Path.GetFullPath(modulePath);
         var assetsPath = Path.Combine(root, "obj", "project.assets.json");
-        var declaredFrameworks = new HashSet<string>(
-            module.TargetFrameworks.Where(IsLiteralFrameworkMoniker),
-            StringComparer.OrdinalIgnoreCase);
+        var dotNetProjectFiles = projectFiles
+            .Append(module.ProjectFile ?? string.Empty)
+            .Where(file => !string.IsNullOrWhiteSpace(file)
+                && Path.GetExtension(file).Equals(".csproj", StringComparison.OrdinalIgnoreCase))
+            .Select(file => Path.IsPathRooted(file)
+                ? Path.GetFullPath(file)
+                : Path.GetFullPath(Path.Combine(root, file)))
+            .Distinct(PathComparer)
+            .OrderBy(file => file, PathComparer)
+            .ToArray();
 
-        foreach (var projectFile in projectFiles)
-            ReadLiteralTargetFrameworks(projectFile, root, declaredFrameworks);
+        if (dotNetProjectFiles.Length > 1)
+        {
+            var diagnostic = CreateDiagnostic(
+                "CSharpProjectOwnershipAmbiguous",
+                "Multiple C# project files share this module directory. Source-file ownership and the shared obj/project.assets.json target graph cannot be attributed safely to one project, so their references were not combined.",
+                root);
+            return
+            [
+                new TargetReferences(
+                    "static-inferred",
+                    Array.Empty<string>(),
+                    dotNetProjectFiles,
+                    [diagnostic],
+                    false)
+            ];
+        }
+
+        var declaredFrameworks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var configurationDiagnostics = new List<AnalysisDiagnostic>();
+        var configurationComplete = true;
+
+        if (dotNetProjectFiles.Length == 1)
+        {
+            var projectFile = dotNetProjectFiles[0];
+            if (!projectConfigurations.TryGetProject(projectFile, out var snapshot) || snapshot is null)
+            {
+                configurationDiagnostics.Add(CreateDiagnostic(
+                    "CSharpProjectConfigurationUnavailable",
+                    "The C# project file has no matching entry in the canonical .NET project configuration registry. The semantic resolver will not reparse project XML.",
+                    projectFile));
+                configurationComplete = false;
+            }
+            else
+            {
+                var projection = DotNetProjectConfigurationProjector.Create(snapshot);
+                foreach (var framework in projection.TargetFrameworks.Where(IsLiteralFrameworkMoniker))
+                    declaredFrameworks.Add(framework);
+
+                configurationDiagnostics.AddRange(snapshot.Diagnostics);
+                configurationComplete = projection.IsComplete;
+            }
+        }
 
         using var assets = TryReadAssets(assetsPath, out var assetsDiagnostic);
-        if (assets is not null)
+        if (declaredFrameworks.Count == 0 && assets is not null)
         {
             foreach (var target in GetTargetNames(assets.RootElement))
             {
@@ -49,20 +98,31 @@ internal sealed class CSharpCompilationReferenceResolver
                 if (framework is not null)
                     declaredFrameworks.Add(framework);
             }
+
+            if (declaredFrameworks.Count > 0)
+            {
+                configurationDiagnostics.Add(CreateDiagnostic(
+                    "CSharpTargetFrameworkInferredFromAssets",
+                    "No unambiguous literal target framework was available from the canonical project snapshot. Target frameworks were observed in the existing NuGet assets file and are not asserted to be the effective current project configuration.",
+                    assetsPath));
+                configurationComplete = false;
+            }
         }
 
         if (declaredFrameworks.Count == 0)
         {
+            var diagnostics = configurationDiagnostics.ToList();
+            diagnostics.Add(CreateDiagnostic(
+                "CSharpTargetFrameworkUnknown",
+                "No literal target framework from the canonical project registry or restored target graph was available. Host runtime references are not treated as target-framework references.",
+                root));
             return
             [
                 new TargetReferences(
                     "static-inferred",
                     Array.Empty<string>(),
                     ["TargetFramework"],
-                    [CreateDiagnostic(
-                        "CSharpTargetFrameworkUnknown",
-                        "No literal target framework or restored target graph was available. Host runtime references are not treated as target-framework references.",
-                        root)],
+                    diagnostics,
                     false)
             ];
         }
@@ -73,8 +133,8 @@ internal sealed class CSharpCompilationReferenceResolver
         {
             var references = new HashSet<string>(PathComparer);
             var unresolved = new List<string>();
-            var diagnostics = new List<AnalysisDiagnostic>();
-            var complete = true;
+            var diagnostics = configurationDiagnostics.ToList();
+            var complete = configurationComplete;
 
             if (assetsDiagnostic is not null)
             {
@@ -142,52 +202,6 @@ internal sealed class CSharpCompilationReferenceResolver
         }
 
         return results;
-    }
-
-    private static void ReadLiteralTargetFrameworks(string projectFile, string projectRoot, ISet<string> frameworks)
-    {
-        if (!File.Exists(projectFile) || !IsWithinProjectDirectory(projectFile, projectRoot))
-            return;
-
-        try
-        {
-            using var stream = new FileStream(projectFile, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var document = XDocument.Load(stream, LoadOptions.None);
-            foreach (var propertyGroup in document.Root?.Elements()
-                         .Where(element => element.Name.LocalName == "PropertyGroup"
-                             && element.Attribute("Condition") is null)
-                     ?? Enumerable.Empty<XElement>())
-            {
-                foreach (var element in propertyGroup.Elements().Where(element =>
-                             (element.Name.LocalName is "TargetFramework" or "TargetFrameworks")
-                             && element.Attribute("Condition") is null))
-                {
-                    var value = element.Value.Trim();
-                    if (value.Contains("$(", StringComparison.Ordinal) || value.Contains("@(", StringComparison.Ordinal))
-                        continue;
-
-                    foreach (var framework in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        if (IsLiteralFrameworkMoniker(framework))
-                            frameworks.Add(framework);
-                    }
-                }
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Xml.XmlException)
-        {
-            // The caller records the unavailable assets/configuration as incomplete.
-        }
-    }
-
-    private static bool IsWithinProjectDirectory(string path, string projectRoot)
-    {
-        if (!Path.IsPathFullyQualified(path))
-            return false;
-
-        var fullPath = Path.GetFullPath(path);
-        var fullRoot = Path.GetFullPath(projectRoot);
-        return IsWithin(fullPath, fullRoot);
     }
 
     private static JsonDocument? TryReadAssets(string path, out AnalysisDiagnostic? diagnostic)

@@ -55,4 +55,6 @@ flowchart LR
 
 ## Current checkpoint boundary
 
-D1-C2 creates the canonical registry and attaches it before module detection. Existing module, framework, dependency and semantic consumers are intentionally not migrated here; that is D1-C3/D1-C4. Until those migrations are complete, legacy consumers may still independently interpret project XML. The registry is the canonical evidence source being established, but this checkpoint does not yet claim all consumers use it.
+D1-C2 creates the canonical registry and attaches it before module detection. D1-C3A/C3B migrate module, framework, dependency and unused-reference consumers to the shared project projection. D1-C4 migrates C# semantic target-framework resolution to the exact project snapshot in this registry; the semantic resolver no longer reparses `.csproj` XML. Multiple project identities in one module directory remain explicitly ambiguous when source ownership and the shared restore graph cannot be attributed safely.
+
+The registry remains a declaration-evidence model, not an evaluated MSBuild project. Effective conditional compiler settings, SDK implicit imports, compiler command-line options, source generators and configuration-specific build outputs are not claimed. C# responsibility refinement is tracked separately in D1-D.

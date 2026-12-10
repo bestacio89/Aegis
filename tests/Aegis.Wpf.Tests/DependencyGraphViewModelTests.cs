@@ -936,6 +936,10 @@ public sealed class DependencyGraphViewModelTests
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "sample.application", "sample.domain" }));
             Assert.All(viewModel.GraphEdges, edge => Assert.Equal("NativeSemantic", edge.Domain));
+            var codeNodes = viewModel.GraphNodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+            Assert.True(codeNodes["code-a"].Left < codeNodes["code-b"].Left);
+            Assert.NotEqual((codeNodes["code-a"].Left, codeNodes["code-a"].Top),
+                (codeNodes["code-b"].Left, codeNodes["code-b"].Top));
             Assert.Equal(1, viewModel.TotalDependencies);
 
             var codeNodeIds = viewModel.GraphNodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
@@ -946,6 +950,10 @@ public sealed class DependencyGraphViewModelTests
             Assert.Single(viewModel.GraphEdges);
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "Application.csproj", "Domain.csproj" }));
+            var buildNodes = viewModel.GraphNodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+            Assert.True(buildNodes["module-a"].Left < buildNodes["module-b"].Left);
+            Assert.NotEqual((buildNodes["module-a"].Left, buildNodes["module-a"].Top),
+                (buildNodes["module-b"].Left, buildNodes["module-b"].Top));
             Assert.DoesNotContain(viewModel.GraphNodes, node => codeNodeIds.Contains(node.Id));
             Assert.All(viewModel.GraphEdges, edge => Assert.Equal("Build", edge.Domain));
             Assert.Equal(1, viewModel.TotalDependencies);

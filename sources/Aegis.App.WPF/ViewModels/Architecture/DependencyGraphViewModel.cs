@@ -79,7 +79,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         "Architectural components" =>
             "Logical architecture components and dependencies aggregated through uniquely resolved code-container membership. External resource interactions remain in System Landscape.",
         "Code containers" =>
-            "Language-native packages, namespaces, and modules. Shows directed dependencies only between distinct module-level package groups; intra-module relationships and ambiguous ownership remain in the Relationship Ledger. Build references are promoted only when each module maps to exactly one code container.",
+            "Language-native packages, namespaces, and modules. Shows only language-native dependencies between code containers. Build-system references belong exclusively to the Build Modules graph.",
         _ =>
             "Build-system modules and project references. This projection describes build boundaries, not logical architecture or code-container dependencies."
     };
@@ -193,27 +193,19 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         foreach (var node in GraphNodes)
             node.IsSelected = ReferenceEquals(node, value);
+
+        UpdateRelationshipEmphasis();
     }
 
     partial void OnSelectedGraphEdgeChanged(ArchitectureGraphEdgeViewModel? value)
     {
         if (value is not null && SelectedGraphNode is not null)
-        {
-            var selectedEdgeId = value.GraphEdgeId;
-            SelectedGraphNode = null;
-            RefreshFilter();
-
-            value = GraphEdges.FirstOrDefault(edge =>
-                string.Equals(edge.GraphEdgeId, selectedEdgeId, StringComparison.Ordinal));
-            SelectedGraphEdge = value;
-            return;
-        }
-
-        if (value is not null)
             SelectedGraphNode = null;
 
         foreach (var edge in GraphEdges)
             edge.IsSelected = ReferenceEquals(edge, value);
+
+        UpdateRelationshipEmphasis();
     }
 
     public void Update(ProjectArchitectureContext? context)
@@ -276,7 +268,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             if (codeNodes.Length > 0) options.Add("Code containers");
             if (logicalNodes.Length > 0) options.Add("Architectural components");
             GraphProjectionOptions = options;
-            var preferred = codeNodes.Length > 0 ? "Code containers" : logicalNodes.Length > 0 ? "Architectural components" : "Build modules";
+            var preferred = moduleNodes.Length > 0 ? "Build modules" : codeNodes.Length > 0 ? "Code containers" : "Architectural components";
             if (!GraphProjectionOptions.Contains(GraphProjection, StringComparer.OrdinalIgnoreCase)
                 || (!_hasUserSelectedProjection && !string.Equals(GraphProjection, preferred, StringComparison.OrdinalIgnoreCase)))
                 GraphProjection = preferred;
@@ -293,68 +285,44 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 "Code containers" => codeNodes,
                 _ => moduleNodes
             };
+            var buildModuleGroups = ResolveBuildModuleGroups(_context?.Modules ?? []);
             _activeNodes = selectedNodes
                 .Select(node => new GraphNode(
                     node.GroupKey,
                     node.Name,
-                    node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified"))
+                    node.ArchitecturalRole
+                        ?? (node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
+                            ? buildModuleGroups.GetValueOrDefault(NormalizeModulePath(node.ModulePath) ?? string.Empty)
+                            : null)
+                        ?? node.ComponentKind
+                        ?? "Build module"))
                 .ToArray();
 
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
-            var codeGroupsByModulePath = codeNodes
-                .Where(node => node.LeafComponentIds.Count == 1)
-                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
-                .Where(item => item.Path is not null)
-                .GroupBy(item => item.Path!, ModulePathComparer)
-                .Where(group => group.Count() == 1)
-                .ToDictionary(group => group.Key, group => group.Single().Node.GroupKey, ModulePathComparer);
-            var codeGroupByBuildModule = moduleNodes
-                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
-                .Where(item => item.Path is not null && codeGroupsByModulePath.ContainsKey(item.Path))
-                .ToDictionary(
-                    item => item.Node.GroupKey,
-                    item => codeGroupsByModulePath[item.Path!],
-                    StringComparer.Ordinal);
-
-            IReadOnlyDictionary<string, string> moduleGroupByCodeGroup =
-                string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
-                    ? ArchitectureRelationshipProjectionPolicy.ResolveCodeContainerModuleGroups(codeNodes, projection)
-                    : new Dictionary<string, string>(StringComparer.Ordinal);
-
+            var codeContainerModuleGroups = string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                ? ArchitectureRelationshipProjectionPolicy.ResolveCodeContainerModuleGroups(codeNodes, projection)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            var codeContainerGroupKeys = codeNodes
+                .Select(node => node.GroupKey)
+                .ToHashSet(StringComparer.Ordinal);
             var projectedRelations = rollup.Edges
-                .Select(edge =>
-                {
-                    var source = nodesByGroup[edge.SourceGroupKey];
-                    var target = nodesByGroup[edge.TargetGroupKey];
-                    if (source.Kind == selectedNodeKind && target.Kind == selectedNodeKind)
-                        return (Edge: edge, SourceGroupKey: edge.SourceGroupKey, TargetGroupKey: edge.TargetGroupKey);
-
-                    if (string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
-                        && source.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
-                        && target.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
-                        && codeGroupByBuildModule.TryGetValue(edge.SourceGroupKey, out var codeSource)
-                        && codeGroupByBuildModule.TryGetValue(edge.TargetGroupKey, out var codeTarget))
-                    {
-                        return (Edge: edge, SourceGroupKey: codeSource, TargetGroupKey: codeTarget);
-                    }
-
-                    return (Edge: (ArchitectureGraphRollupEdge?)null,
-                        SourceGroupKey: string.Empty, TargetGroupKey: string.Empty);
-                })
-                .Where(item => item.Edge is not null)
-                .Where(item =>
-                    !string.Equals(item.SourceGroupKey, item.TargetGroupKey, StringComparison.Ordinal))
-                .Where(item =>
+                .Where(edge =>
+                    nodesByGroup[edge.SourceGroupKey].Kind == selectedNodeKind
+                    && nodesByGroup[edge.TargetGroupKey].Kind == selectedNodeKind)
+                .Where(edge => !string.Equals(edge.SourceGroupKey, edge.TargetGroupKey, StringComparison.Ordinal))
+                .Where(edge =>
                     !string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
                     || ArchitectureRelationshipProjectionPolicy.IsInterModuleRelationship(
-                        item.SourceGroupKey,
-                        item.TargetGroupKey,
-                        moduleGroupByCodeGroup,
-                        codeNodes.Select(node => node.GroupKey).ToHashSet(StringComparer.Ordinal)))
-                .OrderBy(item => item.SourceGroupKey, StringComparer.Ordinal)
-                .ThenBy(item => item.TargetGroupKey, StringComparer.Ordinal)
-                .ThenBy(item => item.Edge!.Domain)
-                .ThenBy(item => item.Edge!.Scope, StringComparer.Ordinal)
+                        edge.SourceGroupKey,
+                        edge.TargetGroupKey,
+                        codeContainerModuleGroups,
+                        codeContainerGroupKeys))
+                .OrderBy(edge => edge.SourceGroupKey, StringComparer.Ordinal)
+                .ThenBy(edge => edge.TargetGroupKey, StringComparer.Ordinal)
+                .ThenBy(edge => edge.Domain)
+                .ThenBy(edge => edge.Scope, StringComparer.Ordinal)
+                .Select(edge => (Edge: (ArchitectureGraphRollupEdge?)edge,
+                    SourceGroupKey: edge.SourceGroupKey, TargetGroupKey: edge.TargetGroupKey))
                 .ToArray();
 
             _activeRelations = projectedRelations.Select(item =>
@@ -432,7 +400,6 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private void SelectGraphNode(ArchitectureGraphNodeViewModel? node)
     {
         SelectedGraphNode = ReferenceEquals(SelectedGraphNode, node) ? null : node;
-        RefreshFilter();
     }
 
     [RelayCommand]
@@ -470,34 +437,20 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private void RefreshFilter()
     {
         var selectedNodeId = SelectedGraphNode?.Id;
-        var baseDependencies = _activeRelations
+        var graphDependencies = _activeRelations
             .Where(MatchesBaseFilter)
             .ToArray();
 
-        var graphDependencies = selectedNodeId is null
-            ? baseDependencies
-            : baseDependencies.Where(dependency =>
-                string.Equals(dependency.SourceId, selectedNodeId, StringComparison.Ordinal)
-                || string.Equals(dependency.TargetId, selectedNodeId, StringComparison.Ordinal))
-                .ToArray();
-
-        BuildGraph(graphDependencies, selectedNodeId);
+        BuildGraph(graphDependencies);
 
         if (selectedNodeId is not null)
         {
             var resolvedNode = GraphNodes.FirstOrDefault(node =>
                 string.Equals(node.Id, selectedNodeId, StringComparison.Ordinal));
-
             if (resolvedNode is null)
-            {
                 SelectedGraphNode = null;
-                graphDependencies = baseDependencies;
-                BuildGraph(graphDependencies, null);
-            }
             else
-            {
                 SelectedGraphNode = resolvedNode;
-            }
         }
 
         FilteredDependencies = graphDependencies.Sum(dependency => dependency.RelationshipCount);
@@ -527,9 +480,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             || Contains(dependency.File, query);
     }
 
-    private void BuildGraph(
-        IReadOnlyCollection<GraphRelation> dependencies,
-        string? selectedNodeId)
+    private void BuildGraph(IReadOnlyCollection<GraphRelation> dependencies)
     {
         SelectedGraphEdge = null;
         GraphNodes.Clear();
@@ -548,14 +499,14 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         var componentLayers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var componentNames = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var node in _activeNodes.Where(node =>
-                     (selectedNodeId is null || node.Id == selectedNodeId)
-                     && MatchesNodeFilter(node)))
+        foreach (var node in _activeNodes.Where(MatchesNodeFilter))
         {
             AddLayer(node.Id, node.Name, node.Group, componentLayers, componentNames);
         }
 
-        AddComponentLayers(dependencies, componentLayers, componentNames);
+        var usesEntityGraphLayout = GraphProjection is "Build modules" or "Code containers";
+        if (!usesEntityGraphLayout)
+            AddComponentLayers(dependencies, componentLayers, componentNames);
 
         var componentIds = componentLayers.Keys
             .OrderBy(id => id, StringComparer.Ordinal)
@@ -563,25 +514,24 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         var componentLayerNames = componentIds.ToDictionary(
             id => id,
-            id => componentLayers[id].Count == 0
-                ? "Unclassified"
-                : string.Join(" · ", componentLayers[id].OrderBy(layer => layer, StringComparer.OrdinalIgnoreCase)),
+            id => componentLayers[id].Count == 0 ? "Unclassified" : string.Join(" · ", componentLayers[id].OrderBy(layer => layer, StringComparer.OrdinalIgnoreCase)),
             StringComparer.Ordinal);
 
-        var orderedLayers = componentLayerNames.Values
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(layer => string.Equals(layer, "Unclassified", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
-            .ThenBy(layer => layer, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        // Entity projections use one layout group per real graph node.
+        var orderedLayers = usesEntityGraphLayout
+            ? componentIds
+            : componentLayerNames.Values
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(layer => string.Equals(layer, "Unclassified", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenBy(layer => layer, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
 
-        var laneByNodeId = componentLayerNames.ToDictionary(
-            pair => pair.Key,
-            pair => orderedLayers.First(layer =>
-                string.Equals(layer, pair.Value, StringComparison.OrdinalIgnoreCase)),
+        var laneByNodeId = componentIds.ToDictionary(
+            id => id,
+            id => usesEntityGraphLayout ? id : orderedLayers.First(layer => string.Equals(layer, componentLayerNames[id], StringComparison.OrdinalIgnoreCase)),
             StringComparer.Ordinal);
         var orderedLanes = DeterministicArchitectureGraphLayout.OrderWithinLanes(
-            orderedLayers,
-            laneByNodeId,
+            orderedLayers, laneByNodeId,
             dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray());
         var clusteredLayout = DeterministicArchitectureGraphLayout.CreateClusteredLayout(
             orderedLayers,
@@ -602,13 +552,17 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         foreach (var cluster in clusteredLayout.Clusters)
         {
-            GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(
-                cluster.Name,
-                cluster.Left,
-                cluster.Top,
-                cluster.Width,
-                cluster.Height,
-                cluster.NodeCount));
+            if (!usesEntityGraphLayout)
+            {
+                GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(
+                    cluster.Name,
+                    cluster.Left,
+                    cluster.Top,
+                    cluster.Width,
+                    cluster.Height,
+                    cluster.NodeCount));
+            }
+
             var clusterNodes = orderedLanes.GetValueOrDefault(cluster.Name, []);
             foreach (var id in clusterNodes)
             {
@@ -617,7 +571,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 var node = new ArchitectureGraphNodeViewModel(
                     id,
                     name,
-                    cluster.Name,
+                    componentLayerNames[id],
                     incomingCounts.GetValueOrDefault(id),
                     outgoingCounts.GetValueOrDefault(id),
                     position.X,
@@ -731,8 +685,21 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         GraphWidth = Math.Max(clusteredLayout.Width, graphRight + 48);
         GraphHeight = Math.Max(clusteredLayout.Height, graphBottom + 48);
 
+        UpdateRelationshipEmphasis();
+
         if (_fitToView)
             ApplyFitZoom();
+    }
+
+    private void UpdateRelationshipEmphasis()
+    {
+        var selectedNodeId = SelectedGraphNode?.Id;
+        foreach (var edge in GraphEdges)
+        {
+            edge.IsHighlighted = selectedNodeId is null
+                || string.Equals(edge.SourceNodeId, selectedNodeId, StringComparison.Ordinal)
+                || string.Equals(edge.TargetNodeId, selectedNodeId, StringComparison.Ordinal);
+        }
     }
 
     private bool MatchesNodeFilter(GraphNode node)
@@ -780,6 +747,35 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
     private static StringComparer ModulePathComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static IReadOnlyDictionary<string, string> ResolveBuildModuleGroups(
+        IEnumerable<ProjectModuleContext> modules)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+
+        return modules
+            .Select(module => (Module: module, Path: NormalizeModulePath(module.Path)))
+            .Where(item => item.Path is not null)
+            .GroupBy(item => item.Path!, ModulePathComparer)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var module = group.Single().Module;
+                    if (!string.IsNullOrWhiteSpace(module.Type))
+                        return module.Type.Trim();
+
+                    var roles = module.Roles
+                        .Where(role => role != Aegis.Shared.Architecture.Enums.ProjectModuleRole.Unknown)
+                        .Select(role => role.ToString())
+                        .Distinct(StringComparer.Ordinal)
+                        .OrderBy(role => role, StringComparer.Ordinal)
+                        .ToArray();
+                    return roles.Length > 0 ? string.Join(" + ", roles) : "Build module";
+                },
+                ModulePathComparer);
+    }
 
     private static string? NormalizeModulePath(string? path)
     {

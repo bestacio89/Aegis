@@ -291,10 +291,10 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                     node.GroupKey,
                     node.Name,
                     node.ArchitecturalRole
-                        ?? node.ComponentKind
                         ?? (node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
                             ? buildModuleGroups.GetValueOrDefault(NormalizeModulePath(node.ModulePath) ?? string.Empty)
                             : null)
+                        ?? node.ComponentKind
                         ?? "Build module"))
                 .ToArray();
 

@@ -514,29 +514,24 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         var componentLayerNames = componentIds.ToDictionary(
             id => id,
-            id => usesEntityGraphLayout
-                ? "Graph"
-                : componentLayers[id].Count == 0
-                    ? "Unclassified"
-                    : string.Join(" · ", componentLayers[id].OrderBy(layer => layer, StringComparer.OrdinalIgnoreCase)),
+            id => componentLayers[id].Count == 0 ? "Unclassified" : string.Join(" · ", componentLayers[id].OrderBy(layer => layer, StringComparer.OrdinalIgnoreCase)),
             StringComparer.Ordinal);
 
+        // Entity projections use one layout group per real graph node.
         var orderedLayers = usesEntityGraphLayout
-            ? ["Graph"]
+            ? componentIds
             : componentLayerNames.Values
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(layer => string.Equals(layer, "Unclassified", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
                 .ThenBy(layer => layer, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-        var laneByNodeId = componentLayerNames.ToDictionary(
-            pair => pair.Key,
-            pair => orderedLayers.First(layer =>
-                string.Equals(layer, pair.Value, StringComparison.OrdinalIgnoreCase)),
+        var laneByNodeId = componentIds.ToDictionary(
+            id => id,
+            id => usesEntityGraphLayout ? id : orderedLayers.First(layer => string.Equals(layer, componentLayerNames[id], StringComparison.OrdinalIgnoreCase)),
             StringComparer.Ordinal);
         var orderedLanes = DeterministicArchitectureGraphLayout.OrderWithinLanes(
-            orderedLayers,
-            laneByNodeId,
+            orderedLayers, laneByNodeId,
             dependencies.Select(dependency => (dependency.SourceId, dependency.TargetId)).ToArray());
         var clusteredLayout = DeterministicArchitectureGraphLayout.CreateClusteredLayout(
             orderedLayers,
@@ -576,7 +571,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 var node = new ArchitectureGraphNodeViewModel(
                     id,
                     name,
-                    cluster.Name,
+                    componentLayerNames[id],
                     incomingCounts.GetValueOrDefault(id),
                     outgoingCounts.GetValueOrDefault(id),
                     position.X,

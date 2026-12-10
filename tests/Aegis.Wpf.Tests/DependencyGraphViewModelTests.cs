@@ -1070,6 +1070,38 @@ public sealed class DependencyGraphViewModelTests
         Assert.Contains("1 unresolved", viewModel.ResponsibilityResolutionSummary);
     }
 
+    [Theory]
+    [InlineData("Build modules")]
+    [InlineData("Code containers")]
+    public void Entity_graph_projections_render_independent_nodes_without_category_decorators(string projectionName)
+    {
+        RunOnStaThread(() =>
+        {
+            var nodes = new[]
+            {
+                Module("api", "Api", "/repo/Api", "Api"),
+                Module("domain", "Domain", "/repo/Domain", "Domain"),
+                Module("tests", "Tests", "/repo/Tests", "Tests")
+            };
+            var viewModel = new DependencyGraphViewModel();
+            viewModel.Update(new ProjectArchitectureContext
+            {
+                ArchitectureGraphProjection = new ArchitectureGraphProjection(nodes, [], [])
+            });
+
+            if (projectionName == "Code containers")
+                viewModel.GraphProjection = projectionName;
+
+            Assert.Empty(viewModel.GraphLayerHeaders);
+            Assert.Equal(
+                projectionName == "Build modules" ? 3 : 0,
+                viewModel.GraphNodes.Count);
+            Assert.Equal(
+                viewModel.GraphNodes.Count,
+                viewModel.GraphNodes.Select(node => node.Id).Distinct(StringComparer.Ordinal).Count());
+        });
+    }
+
     [Fact]
     public void Cluster_layout_keeps_architecture_lanes_non_overlapping_with_readable_clearance()
     {

@@ -504,7 +504,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             AddLayer(node.Id, node.Name, node.Group, componentLayers, componentNames);
         }
 
-        AddComponentLayers(dependencies, componentLayers, componentNames);
+        var usesEntityGraphLayout = GraphProjection is "Build modules" or "Code containers";
+        if (!usesEntityGraphLayout)
+            AddComponentLayers(dependencies, componentLayers, componentNames);
 
         var componentIds = componentLayers.Keys
             .OrderBy(id => id, StringComparer.Ordinal)
@@ -512,16 +514,20 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         var componentLayerNames = componentIds.ToDictionary(
             id => id,
-            id => componentLayers[id].Count == 0
-                ? "Unclassified"
-                : string.Join(" · ", componentLayers[id].OrderBy(layer => layer, StringComparer.OrdinalIgnoreCase)),
+            id => usesEntityGraphLayout
+                ? "Graph"
+                : componentLayers[id].Count == 0
+                    ? "Unclassified"
+                    : string.Join(" · ", componentLayers[id].OrderBy(layer => layer, StringComparer.OrdinalIgnoreCase)),
             StringComparer.Ordinal);
 
-        var orderedLayers = componentLayerNames.Values
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(layer => string.Equals(layer, "Unclassified", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
-            .ThenBy(layer => layer, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        var orderedLayers = usesEntityGraphLayout
+            ? ["Graph"]
+            : componentLayerNames.Values
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(layer => string.Equals(layer, "Unclassified", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenBy(layer => layer, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
 
         var laneByNodeId = componentLayerNames.ToDictionary(
             pair => pair.Key,
@@ -551,13 +557,17 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         foreach (var cluster in clusteredLayout.Clusters)
         {
-            GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(
-                cluster.Name,
-                cluster.Left,
-                cluster.Top,
-                cluster.Width,
-                cluster.Height,
-                cluster.NodeCount));
+            if (!usesEntityGraphLayout)
+            {
+                GraphLayerHeaders.Add(new ArchitectureGraphLayerHeaderViewModel(
+                    cluster.Name,
+                    cluster.Left,
+                    cluster.Top,
+                    cluster.Width,
+                    cluster.Height,
+                    cluster.NodeCount));
+            }
+
             var clusterNodes = orderedLanes.GetValueOrDefault(cluster.Name, []);
             foreach (var id in clusterNodes)
             {

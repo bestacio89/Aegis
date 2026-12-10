@@ -1079,9 +1079,12 @@ public sealed class DependencyGraphViewModelTests
         {
             var nodes = new[]
             {
-                Module("api", "Api", "/repo/Api", "Api"),
-                Module("domain", "Domain", "/repo/Domain", "Domain"),
-                Module("tests", "Tests", "/repo/Tests", "Tests")
+                Module("build-api", "Api.csproj", "/repo/Api", "Api"),
+                Module("build-domain", "Domain.csproj", "/repo/Domain", "Domain"),
+                Module("build-tests", "Tests.csproj", "/repo/Tests", "Tests"),
+                Code("code-api", "Api.Controllers", "Package", module: "/repo/Api"),
+                Code("code-domain", "Domain.Entities", "Package", module: "/repo/Domain"),
+                Code("code-tests", "Api.Tests", "Package", module: "/repo/Tests")
             };
             var viewModel = new DependencyGraphViewModel();
             viewModel.Update(new ProjectArchitectureContext
@@ -1093,9 +1096,12 @@ public sealed class DependencyGraphViewModelTests
                 viewModel.GraphProjection = projectionName;
 
             Assert.Empty(viewModel.GraphLayerHeaders);
-            Assert.Equal(
-                projectionName == "Build modules" ? 3 : 0,
-                viewModel.GraphNodes.Count);
+            Assert.Equal(3, viewModel.GraphNodes.Count);
+            Assert.All(viewModel.GraphNodes, node =>
+                Assert.StartsWith(
+                    projectionName == "Build modules" ? "build-" : "code-",
+                    node.Id,
+                    StringComparison.Ordinal));
             Assert.Equal(
                 viewModel.GraphNodes.Count,
                 viewModel.GraphNodes.Select(node => node.Id).Distinct(StringComparer.Ordinal).Count());
@@ -1120,11 +1126,10 @@ public sealed class DependencyGraphViewModelTests
                 "Domain"
             };
             var nodes = roles
-                .Select((role, index) => Code(
+                .Select((role, index) => Logical(
                     $"node:{index:D2}",
-                    $"{role}Module",
-                    "Project",
-                    role: role))
+                    $"{role}Component",
+                    role))
                 .ToArray();
             var viewModel = new DependencyGraphViewModel();
 
@@ -1132,6 +1137,7 @@ public sealed class DependencyGraphViewModelTests
             {
                 ArchitectureGraphProjection = new ArchitectureGraphProjection(nodes, [], [])
             });
+            viewModel.GraphProjection = "Architectural components";
 
             var headers = viewModel.GraphLayerHeaders.OrderBy(header => header.Top).ToArray();
             Assert.Equal(roles.Length, headers.Length);

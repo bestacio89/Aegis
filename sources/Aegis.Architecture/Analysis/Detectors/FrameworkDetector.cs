@@ -193,8 +193,7 @@ internal static class FrameworkDetector
                 "Microsoft.NET.Sdk.Web",
                 StringComparison.OrdinalIgnoreCase) == true);
 
-        var hasAspNetCore = hasWebSdk || deps.Any(d =>
-            d.Contains("AspNetCore", StringComparison.OrdinalIgnoreCase));
+        var hasAspNetCore = hasWebSdk || deps.Any(IsAspNetCoreServerPackage);
 
         if (hasAspNetCore
             && !ctx.DetectedFrameworks.Contains(
@@ -241,6 +240,10 @@ internal static class FrameworkDetector
         // runtime. Prefer the runtime for repository identity; individual
         // files retain their concrete framework through module.Frameworks.
         return module.Frameworks.FirstOrDefault(framework =>
+                   string.Equals(framework, "Unity", StringComparison.OrdinalIgnoreCase))
+            ?? module.Frameworks.FirstOrDefault(framework =>
+                   string.Equals(framework, "Blazor", StringComparison.OrdinalIgnoreCase))
+            ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, "ASP.NET Core", StringComparison.OrdinalIgnoreCase))
             ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, ".NET (EF Core)", StringComparison.OrdinalIgnoreCase))
@@ -251,6 +254,28 @@ internal static class FrameworkDetector
             ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, "Windows Forms", StringComparison.OrdinalIgnoreCase))
             ?? "Multi-Framework";
+    }
+
+    private static bool IsAspNetCoreServerPackage(string package)
+    {
+        if (!package.StartsWith("Microsoft.AspNetCore.", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // Blazor WebAssembly client packages use the ASP.NET Core component
+        // namespace but do not establish an ASP.NET Core server application.
+        if (package.StartsWith(
+                "Microsoft.AspNetCore.Components.WebAssembly",
+                StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return package.Equals("Microsoft.AspNetCore.App", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Hosting", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Server.", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.SignalR", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Components.Server", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Authentication", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Authorization", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AddFramework(ProjectArchitectureContext context, string framework)

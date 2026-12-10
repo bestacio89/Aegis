@@ -14,5 +14,6 @@ public enum ProjectModuleRole
     Test = 5,
     TestSupport = 6,
     Desktop = 7,
-    Executable = 8
+    Executable = 8,
+    Client = 9
 }

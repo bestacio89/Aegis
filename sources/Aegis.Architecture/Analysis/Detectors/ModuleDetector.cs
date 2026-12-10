@@ -138,8 +138,7 @@ internal static class ModuleDetector
             context.Modules.Add(module);
         }
 
-        var unityRoot = FindUnityProjectRoot(context.RootPath, files);
-        if (!string.IsNullOrWhiteSpace(unityRoot))
+        foreach (var unityRoot in FindUnityProjectRoots(context.RootPath, files))
         {
             var unityModule = context.Modules.FirstOrDefault(module =>
                 SamePath(module.Path, unityRoot));
@@ -155,15 +154,24 @@ internal static class ModuleDetector
                 context.Modules.Add(unityModule);
             }
 
-            unityModule.Type = "Unity";
-            unityModule.ProjectKind = "UnityProject";
-            unityModule.Framework = "Unity";
-            unityModule.Frameworks = ["Unity"];
+            // Unity is a client platform, not a web/backend framework. Keep its
+            // platform identity separate from the normalized application role.
+            unityModule.Type = "Client";
+            unityModule.ProjectKind = "ClientApplication";
+            unityModule.IsExecutable = true;
+            unityModule.IsLibrary = false;
+            AddFramework(unityModule, "Unity");
+            unityModule.Framework = unityModule.Frameworks.Count switch
+            {
+                1 => unityModule.Frameworks[0],
+                _ => "Multi-Framework"
+            };
             unityModule.Languages = files
                 .Where(file => IsSameOrDescendantPath(file, unityRoot))
                 .Select(GetLanguage)
                 .Where(language => language != "Unknown")
                 .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(language => language, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
 
@@ -219,9 +227,15 @@ internal static class ModuleDetector
             (projection.TryGetProperty("IsTestProject", out var testValue)
                 && bool.TryParse(testValue, out var isTest) && isTest)
             || packageReferences.Any(IsTestPackage);
+        var isBlazorWebAssembly =
+            projection.Sdk?.Contains("Microsoft.NET.Sdk.BlazorWebAssembly", StringComparison.OrdinalIgnoreCase) == true
+            || packageReferences.Any(package =>
+                package.Equals("Microsoft.AspNetCore.Components.WebAssembly", StringComparison.OrdinalIgnoreCase)
+                || package.Equals("Microsoft.AspNetCore.Components.WebAssembly.DevServer", StringComparison.OrdinalIgnoreCase));
         module.IsWebProject =
             projection.Sdk?.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase) == true
-            || packageReferences.Any(package => package.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
+            || packageReferences.Any(package =>
+                package.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
         var isWpf = properties.TryGetValue("UseWPF", out var wpfValue)
             && bool.TryParse(wpfValue, out var wpf) && wpf;
         var isWindowsForms = properties.TryGetValue("UseWindowsForms", out var formsValue)
@@ -236,7 +250,8 @@ internal static class ModuleDetector
             && Path.GetExtension(file).Equals(".razor", StringComparison.OrdinalIgnoreCase));
         var hasEntityFramework = packageReferences.Any(package =>
             package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
-        module.Framework = module.IsWebProject ? "ASP.NET Core"
+        module.Framework = isBlazorWebAssembly ? "Blazor"
+            : module.IsWebProject ? "ASP.NET Core"
             : isWpf ? "WPF"
             : isWindowsForms ? "Windows Forms"
             : hasEntityFramework ? ".NET (EF Core)"
@@ -245,11 +260,18 @@ internal static class ModuleDetector
         if (hasBlazorComponents)
             AddFramework(module, "Blazor");
         module.ProjectKind = module.IsTestProject ? "Test"
+            : isBlazorWebAssembly ? "ClientApplication"
             : module.IsWebProject ? "WebApplication"
             : isWpf || isWindowsForms ? "DesktopApplication"
             : module.IsExecutable ? "Executable"
             : projection.IsComplete ? "ClassLibrary"
             : "Unknown";
+        if (isBlazorWebAssembly)
+        {
+            module.IsExecutable = true;
+            module.IsLibrary = false;
+            AddFramework(module, "Blazor");
+        }
     }
 
     private static bool IsOwnedByProject(
@@ -875,17 +897,20 @@ internal static class ModuleDetector
         return "Unknown";
     }
 
-    private static string? FindUnityProjectRoot(
+    private static IReadOnlyList<string> FindUnityProjectRoots(
         string rootPath,
         IReadOnlyCollection<string> files)
     {
         var root = Path.GetFullPath(rootPath);
-        var markerFiles = files.Where(file =>
-            file.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
-            || (Path.GetFileName(file).Equals("ProjectVersion.txt", StringComparison.OrdinalIgnoreCase)
-                && file.Contains(
-                    $"{Path.DirectorySeparatorChar}ProjectSettings{Path.DirectorySeparatorChar}",
-                    StringComparison.OrdinalIgnoreCase)));
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var markerFiles = files
+            .Where(file =>
+                file.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
+                || (Path.GetFileName(file).Equals("ProjectVersion.txt", StringComparison.OrdinalIgnoreCase)
+                    && file.Contains(
+                        $"{Path.DirectorySeparatorChar}ProjectSettings{Path.DirectorySeparatorChar}",
+                        StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase);
 
         foreach (var marker in markerFiles)
         {
@@ -896,7 +921,10 @@ internal static class ModuleDetector
                 if (Directory.Exists(Path.Combine(directory, "Assets"))
                     && (Directory.Exists(Path.Combine(directory, "ProjectSettings"))
                         || Directory.Exists(Path.Combine(directory, "Packages"))))
-                    return directory;
+                {
+                    roots.Add(Path.GetFullPath(directory));
+                    break;
+                }
 
                 if (SamePath(directory, root))
                     break;
@@ -905,7 +933,9 @@ internal static class ModuleDetector
             }
         }
 
-        return null;
+        return roots
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private static string GetLanguage(string file)

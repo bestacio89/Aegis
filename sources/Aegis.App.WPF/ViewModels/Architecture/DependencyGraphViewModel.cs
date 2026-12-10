@@ -79,7 +79,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         "Architectural components" =>
             "Logical architecture components and dependencies aggregated through uniquely resolved code-container membership. External resource interactions remain in System Landscape.",
         "Code containers" =>
-            "Language-native packages, namespaces, and modules. Shows directed dependencies only between distinct module-level package groups; intra-module relationships and ambiguous ownership remain in the Relationship Ledger. Build references are promoted only when each module maps to exactly one code container.",
+            "Language-native packages, namespaces, and modules. Shows only language-native dependencies between code containers. Build-system references belong exclusively to the Build Modules graph.",
         _ =>
             "Build-system modules and project references. This projection describes build boundaries, not logical architecture or code-container dependencies."
     };
@@ -285,68 +285,31 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 "Code containers" => codeNodes,
                 _ => moduleNodes
             };
+            var buildModuleGroups = ResolveBuildModuleGroups(_context?.Modules ?? []);
             _activeNodes = selectedNodes
                 .Select(node => new GraphNode(
                     node.GroupKey,
                     node.Name,
-                    node.ArchitecturalRole ?? node.ComponentKind ?? "Unclassified"))
+                    node.ArchitecturalRole
+                        ?? node.ComponentKind
+                        ?? (node.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
+                            ? buildModuleGroups.GetValueOrDefault(NormalizeModulePath(node.ModulePath) ?? string.Empty)
+                            : null)
+                        ?? "Build module"))
                 .ToArray();
 
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
-            var codeGroupsByModulePath = codeNodes
-                .Where(node => node.LeafComponentIds.Count == 1)
-                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
-                .Where(item => item.Path is not null)
-                .GroupBy(item => item.Path!, ModulePathComparer)
-                .Where(group => group.Count() == 1)
-                .ToDictionary(group => group.Key, group => group.Single().Node.GroupKey, ModulePathComparer);
-            var codeGroupByBuildModule = moduleNodes
-                .Select(node => (Node: node, Path: NormalizeModulePath(node.ModulePath)))
-                .Where(item => item.Path is not null && codeGroupsByModulePath.ContainsKey(item.Path))
-                .ToDictionary(
-                    item => item.Node.GroupKey,
-                    item => codeGroupsByModulePath[item.Path!],
-                    StringComparer.Ordinal);
-
-            IReadOnlyDictionary<string, string> moduleGroupByCodeGroup =
-                string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
-                    ? ArchitectureRelationshipProjectionPolicy.ResolveCodeContainerModuleGroups(codeNodes, projection)
-                    : new Dictionary<string, string>(StringComparer.Ordinal);
-
             var projectedRelations = rollup.Edges
-                .Select(edge =>
-                {
-                    var source = nodesByGroup[edge.SourceGroupKey];
-                    var target = nodesByGroup[edge.TargetGroupKey];
-                    if (source.Kind == selectedNodeKind && target.Kind == selectedNodeKind)
-                        return (Edge: edge, SourceGroupKey: edge.SourceGroupKey, TargetGroupKey: edge.TargetGroupKey);
-
-                    if (string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
-                        && source.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
-                        && target.Kind == Aegis.Shared.Architecture.Enums.ArchitectureGraphNodeKind.BuildModule
-                        && codeGroupByBuildModule.TryGetValue(edge.SourceGroupKey, out var codeSource)
-                        && codeGroupByBuildModule.TryGetValue(edge.TargetGroupKey, out var codeTarget))
-                    {
-                        return (Edge: edge, SourceGroupKey: codeSource, TargetGroupKey: codeTarget);
-                    }
-
-                    return (Edge: (ArchitectureGraphRollupEdge?)null,
-                        SourceGroupKey: string.Empty, TargetGroupKey: string.Empty);
-                })
-                .Where(item => item.Edge is not null)
-                .Where(item =>
-                    !string.Equals(item.SourceGroupKey, item.TargetGroupKey, StringComparison.Ordinal))
-                .Where(item =>
-                    !string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
-                    || ArchitectureRelationshipProjectionPolicy.IsInterModuleRelationship(
-                        item.SourceGroupKey,
-                        item.TargetGroupKey,
-                        moduleGroupByCodeGroup,
-                        codeNodes.Select(node => node.GroupKey).ToHashSet(StringComparer.Ordinal)))
-                .OrderBy(item => item.SourceGroupKey, StringComparer.Ordinal)
-                .ThenBy(item => item.TargetGroupKey, StringComparer.Ordinal)
-                .ThenBy(item => item.Edge!.Domain)
-                .ThenBy(item => item.Edge!.Scope, StringComparer.Ordinal)
+                .Where(edge =>
+                    nodesByGroup[edge.SourceGroupKey].Kind == selectedNodeKind
+                    && nodesByGroup[edge.TargetGroupKey].Kind == selectedNodeKind)
+                .Where(edge => !string.Equals(edge.SourceGroupKey, edge.TargetGroupKey, StringComparison.Ordinal))
+                .OrderBy(edge => edge.SourceGroupKey, StringComparer.Ordinal)
+                .ThenBy(edge => edge.TargetGroupKey, StringComparer.Ordinal)
+                .ThenBy(edge => edge.Domain)
+                .ThenBy(edge => edge.Scope, StringComparer.Ordinal)
+                .Select(edge => (Edge: (ArchitectureGraphRollupEdge?)edge,
+                    SourceGroupKey: edge.SourceGroupKey, TargetGroupKey: edge.TargetGroupKey))
                 .ToArray();
 
             _activeRelations = projectedRelations.Select(item =>
@@ -766,6 +729,35 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
     private static StringComparer ModulePathComparer =>
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static IReadOnlyDictionary<string, string> ResolveBuildModuleGroups(
+        IEnumerable<ProjectModuleContext> modules)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+
+        return modules
+            .Select(module => (Module: module, Path: NormalizeModulePath(module.Path)))
+            .Where(item => item.Path is not null)
+            .GroupBy(item => item.Path!, ModulePathComparer)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var module = group.Single().Module;
+                    if (!string.IsNullOrWhiteSpace(module.Type))
+                        return module.Type.Trim();
+
+                    var roles = module.Roles
+                        .Where(role => role != Aegis.Shared.Architecture.Enums.ProjectModuleRole.Unknown)
+                        .Select(role => role.ToString())
+                        .Distinct(StringComparer.Ordinal)
+                        .OrderBy(role => role, StringComparer.Ordinal)
+                        .ToArray();
+                    return roles.Length > 0 ? string.Join(" + ", roles) : "Build module";
+                },
+                ModulePathComparer);
+    }
 
     private static string? NormalizeModulePath(string? path)
     {

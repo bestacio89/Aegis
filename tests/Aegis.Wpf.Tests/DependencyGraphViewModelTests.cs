@@ -865,7 +865,7 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
-    public void Projection_modes_show_only_relationships_between_their_own_node_kind()
+    public void Projection_modes_keep_code_containers_and_build_modules_as_independent_graphs()
     {
         RunOnStaThread(() =>
         {
@@ -892,12 +892,13 @@ public sealed class DependencyGraphViewModelTests
 
             Assert.Equal("Code containers", viewModel.GraphProjection);
             Assert.Equal(2, viewModel.GraphNodes.Count);
-            Assert.Equal(2, viewModel.GraphEdges.Count);
+            Assert.Single(viewModel.GraphEdges);
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "sample.application", "sample.domain" }));
-            Assert.Contains(viewModel.GraphEdges, edge => edge.Domain == "Build");
-            Assert.Contains(viewModel.GraphEdges, edge => edge.Domain == "NativeSemantic");
-            Assert.Equal(2, viewModel.TotalDependencies);
+            Assert.All(viewModel.GraphEdges, edge => Assert.Equal("NativeSemantic", edge.Domain));
+            Assert.Equal(1, viewModel.TotalDependencies);
+
+            var codeNodeIds = viewModel.GraphNodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
 
             viewModel.GraphProjection = "Build modules";
 
@@ -905,7 +906,40 @@ public sealed class DependencyGraphViewModelTests
             Assert.Single(viewModel.GraphEdges);
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "Application.csproj", "Domain.csproj" }));
+            Assert.DoesNotContain(viewModel.GraphNodes, node => codeNodeIds.Contains(node.Id));
+            Assert.All(viewModel.GraphEdges, edge => Assert.Equal("Build", edge.Domain));
             Assert.Equal(1, viewModel.TotalDependencies);
+        });
+    }
+
+    [Fact]
+    public void Build_module_projection_uses_discovered_architecture_type_instead_of_unclassified_fallback()
+    {
+        RunOnStaThread(() =>
+        {
+            var context = new ProjectArchitectureContext
+            {
+                ArchitectureGraphProjection = new ArchitectureGraphProjection(
+                    [Module("api-module", "Orders.Api.csproj", "/repo/Orders.Api.csproj", "Project")],
+                    [],
+                    []),
+                Modules =
+                [
+                    new ProjectModuleContext
+                    {
+                        Name = "Orders.Api",
+                        Path = "/repo/Orders.Api.csproj",
+                        Type = "Api"
+                    }
+                ]
+            };
+            var viewModel = new DependencyGraphViewModel();
+
+            viewModel.Update(context);
+
+            var node = Assert.Single(viewModel.GraphNodes);
+            Assert.Equal("Api", node.Layer);
+            Assert.DoesNotContain("Unclassified", node.Layer, StringComparison.Ordinal);
         });
     }
 

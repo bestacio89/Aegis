@@ -1,6 +1,6 @@
 using Aegis.Architecture.Analysis.Semantics;
-using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
+using Aegis.Shared.Architecture.Enums;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -32,6 +32,7 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
             ProjectName = "Orders",
             RootPath = project.Root,
             Language = "C#",
+            DotNetProjectConfigurations = CreateRegistry(projectFile, "net10.0"),
             Modules =
             [
                 new ProjectModuleContext
@@ -80,7 +81,9 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         production.BuildFiles.Should().ContainSingle().Which.Should().Be(projectFile);
         production.SourceRoots.Should().ContainSingle().Which.Should().Be(productionRoot);
         production.InputDiagnostics.Should().Contain(diagnostic =>
-            diagnostic.Code == "CSharpBuildConfigurationNotEvaluated" && diagnostic.AffectsCoverage);
+            diagnostic.Code == "CSharpCompilerOptionsNotFullyEvaluated" && diagnostic.AffectsCoverage);
+        production.InputDiagnostics.Should().ContainSingle(diagnostic =>
+            diagnostic.Code == "CSharpCompilerOptionsNotFullyEvaluated");
 
         tests.SourceFiles.Should().ContainSingle().Which.Should().Be(testFile);
         tests.IncludeTestCode.Should().BeTrue();
@@ -192,6 +195,26 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         request.SourceSetNames.Should().ContainSingle().Which.Should().Be("test");
         request.IncludeTestCode.Should().BeTrue();
         request.SourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
+    }
+
+    private static DotNetProjectConfigurationRegistry CreateRegistry(
+        string projectFile,
+        string targetFramework)
+    {
+        var snapshot = new DotNetProjectConfigurationSnapshot(
+            projectFile,
+            sdk: null,
+            DotNetConfigurationEvidenceStatus.Declared,
+            properties:
+            [
+                new DotNetProjectPropertyDeclaration(
+                    "TargetFramework",
+                    targetFramework,
+                    condition: null,
+                    projectFile)
+            ]);
+        return new DotNetProjectConfigurationRegistry(
+            System.Collections.Immutable.ImmutableArray.Create(snapshot));
     }
 
     private sealed class RecordingSemanticAdapter : ISemanticAnalysisAdapter

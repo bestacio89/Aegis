@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Text.Json;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Architecture.Analysis.Semantics;
 using Aegis.Shared.Architecture.Models;
 using FluentAssertions;
@@ -47,11 +49,7 @@ public sealed class CSharpCompilationReferenceResolverTests
         workspace.CreateReferencePack("net8.0", "8.0.0");
         workspace.CreateReferencePack("net10.0", "10.0.0");
 
-        var results = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext { TargetFrameworks = ["net8.0", "net10.0"] },
-            workspace.Root,
-            [],
-            workspace.DotNetRoot);
+        var results = Resolve(workspace, "net8.0", "net10.0");
 
         results.Should().HaveCount(2);
         var net8 = results.Single(result => result.TargetFramework == "net8.0");
@@ -70,11 +68,7 @@ public sealed class CSharpCompilationReferenceResolverTests
         using var workspace = new TemporaryWorkspace();
         workspace.CreateReferencePack("net10.0", "10.0.0");
 
-        var results = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
-            workspace.Root,
-            [],
-            workspace.DotNetRoot);
+        var results = Resolve(workspace, "net10.0");
 
         results.Should().ContainSingle();
         results[0].IsComplete.Should().BeFalse();
@@ -112,11 +106,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             workspace.PathFor("packages")));
         workspace.CreateReferencePack("net10.0", "10.0.0");
 
-        var results = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
-            workspace.Root,
-            [],
-            workspace.DotNetRoot);
+        var results = Resolve(workspace, "net10.0");
 
         results.Should().ContainSingle();
         results[0].IsComplete.Should().BeFalse();
@@ -163,11 +153,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             packageRoot));
         workspace.CreateReferencePack("net10.0", "10.0.0");
 
-        var result = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
-            workspace.Root,
-            [],
-            workspace.DotNetRoot).Should().ContainSingle().Which;
+        var result = Resolve(workspace, "net10.0").Should().ContainSingle().Which;
 
         result.ReferencePaths.Should().Contain(Path.GetFullPath(neutralAsset));
         result.ReferencePaths.Should().NotContain(Path.GetFullPath(ridAsset));
@@ -203,11 +189,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             packageRoot));
         workspace.CreateReferencePack("net10.0", "10.0.0");
 
-        var result = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext(),
-            workspace.Root,
-            [],
-            workspace.DotNetRoot).Should().ContainSingle().Which;
+        var result = Resolve(workspace).Should().ContainSingle().Which;
 
         result.TargetFramework.Should().Be("net10.0");
         result.ReferencePaths.Should().NotContain(Path.GetFullPath(ridAsset));
@@ -227,11 +209,7 @@ public sealed class CSharpCompilationReferenceResolverTests
             workspace.PathFor("packages")));
         workspace.CreateReferencePack("net10.0", "11.0.0");
 
-        var result = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
-            workspace.Root,
-            [],
-            workspace.DotNetRoot).Should().ContainSingle().Which;
+        var result = Resolve(workspace, "net10.0").Should().ContainSingle().Which;
 
         result.ReferencePaths.Should().BeEmpty();
         result.IsComplete.Should().BeFalse();
@@ -250,17 +228,154 @@ public sealed class CSharpCompilationReferenceResolverTests
         workspace.CreateReferencePack("net10.0", "10.0.2");
         workspace.CreateReferencePack("net10.0", "10.0.5");
 
-        var result = new CSharpCompilationReferenceResolver().Resolve(
-            new ProjectModuleContext { TargetFrameworks = ["net10.0"] },
-            workspace.Root,
-            [],
-            workspace.DotNetRoot).Should().ContainSingle().Which;
+        var result = Resolve(workspace, "net10.0").Should().ContainSingle().Which;
 
         result.ReferencePaths.Should().Contain(Path.GetFullPath(workspace.PathFor(
             "dotnet/packs/Microsoft.NETCore.App.Ref/10.0.5/ref/net10.0/System.Runtime.dll")));
         result.ReferencePaths.Should().NotContain(Path.GetFullPath(workspace.PathFor(
             "dotnet/packs/Microsoft.NETCore.App.Ref/10.0.2/ref/net10.0/System.Runtime.dll")));
         result.IsComplete.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Resolve_uses_canonical_project_snapshot_instead_of_reparsing_project_xml()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var packageRoot = workspace.PathFor("packages");
+        var net8Asset = Path.Combine(packageRoot, "sample.package", "1.0.0", "lib", "net8.0", "Sample.Package.dll");
+        var net10Asset = Path.Combine(packageRoot, "sample.package", "1.0.0", "lib", "net10.0", "Sample.Package.dll");
+        workspace.Write(net8Asset, "net8 compile asset");
+        workspace.Write(net10Asset, "net10 compile asset");
+        workspace.Write(Path.Combine(workspace.Root, "obj", "project.assets.json"), CreateAssetsJson(
+            """
+            {
+              "net8.0": {
+                "Sample.Package/1.0.0": {
+                  "type": "package",
+                  "compile": { "lib/net8.0/Sample.Package.dll": {} }
+                }
+              },
+              "net10.0": {
+                "Sample.Package/1.0.0": {
+                  "type": "package",
+                  "compile": { "lib/net10.0/Sample.Package.dll": {} }
+                }
+              }
+            }
+            """,
+            """
+            {
+              "Sample.Package/1.0.0": {
+                "type": "package",
+                "path": "sample.package/1.0.0"
+              }
+            }
+            """,
+            packageRoot));
+        workspace.CreateReferencePack("net8.0", "8.0.0");
+        workspace.CreateReferencePack("net10.0", "10.0.0");
+
+        var results = Resolve(workspace, "net10.0");
+
+        results.Should().ContainSingle();
+        results[0].TargetFramework.Should().Be("net10.0");
+        results[0].ReferencePaths.Should().Contain(Path.GetFullPath(net10Asset));
+        results[0].ReferencePaths.Should().NotContain(Path.GetFullPath(net8Asset));
+    }
+
+    [Fact]
+    public void Resolve_refuses_to_combine_multiple_project_identities_in_one_module_directory()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var firstProject = workspace.PathFor("First.csproj");
+        var secondProject = workspace.PathFor("Second.csproj");
+        workspace.Write(firstProject, "<Project />");
+        workspace.Write(secondProject, "<Project />");
+
+        var registry = new DotNetProjectConfigurationRegistry(ImmutableArray.Create(
+            CreateProjectSnapshot(firstProject, "net8.0"),
+            CreateProjectSnapshot(secondProject, "net10.0")));
+        var module = new ProjectModuleContext
+        {
+            ProjectFile = firstProject,
+            ProjectFiles = [firstProject, secondProject]
+        };
+
+        var results = new CSharpCompilationReferenceResolver().Resolve(
+            module,
+            workspace.Root,
+            module.ProjectFiles,
+            registry,
+            workspace.DotNetRoot);
+
+        results.Should().ContainSingle();
+        results[0].TargetFramework.Should().Be("static-inferred");
+        results[0].ReferencePaths.Should().BeEmpty();
+        results[0].IsComplete.Should().BeFalse();
+        results[0].Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "CSharpProjectOwnershipAmbiguous" && diagnostic.AffectsCoverage);
+    }
+
+    private static DotNetProjectConfigurationSnapshot CreateProjectSnapshot(
+        string projectFile,
+        string targetFramework) =>
+        new(
+            projectFile,
+            sdk: null,
+            DotNetConfigurationEvidenceStatus.Declared,
+            properties:
+            [
+                new DotNetProjectPropertyDeclaration(
+                    "TargetFramework",
+                    targetFramework,
+                    condition: null,
+                    projectFile)
+            ]);
+
+    private static IReadOnlyList<CSharpCompilationReferenceResolver.TargetReferences> Resolve(
+        TemporaryWorkspace workspace,
+        params string[] targetFrameworks)
+    {
+        var module = new ProjectModuleContext();
+        var registry = DotNetProjectConfigurationRegistry.Empty;
+
+        if (targetFrameworks.Length > 0)
+        {
+            var projectFile = workspace.PathFor("App.csproj");
+            workspace.Write(projectFile, """
+                <Project>
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                </Project>
+                """);
+
+            var propertyName = targetFrameworks.Length == 1
+                ? "TargetFramework"
+                : "TargetFrameworks";
+            var snapshot = new DotNetProjectConfigurationSnapshot(
+                projectFile,
+                sdk: null,
+                DotNetConfigurationEvidenceStatus.Declared,
+                properties:
+                [
+                    new DotNetProjectPropertyDeclaration(
+                        propertyName,
+                        string.Join(';', targetFrameworks),
+                        condition: null,
+                        projectFile)
+                ]);
+            registry = new DotNetProjectConfigurationRegistry(ImmutableArray.Create(snapshot));
+            module.ProjectFile = projectFile;
+            module.ProjectFiles = [projectFile];
+        }
+
+        return new CSharpCompilationReferenceResolver().Resolve(
+            module,
+            workspace.Root,
+            module.ProjectFiles,
+            registry,
+            workspace.DotNetRoot);
     }
 
     private static string CreateAssetsJson(string targets, string libraries, string packageRoot) =>

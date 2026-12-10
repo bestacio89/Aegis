@@ -2,16 +2,25 @@
 
 ## Decision
 
-Roslyn compilations are scoped to one target framework. A project that targets multiple frameworks produces separate semantic runs; references from different target graphs are never combined.
+C# semantic target discovery consumes the canonical .NET project configuration registry attached to `ProjectArchitectureContext`. The semantic resolver does not parse `.csproj` XML or independently infer declared project properties.
 
-The resolver reads only existing project metadata and restored NuGet assets. It does not evaluate MSBuild, invoke restore/build, execute targets/tasks, or run project-controlled scripts.
+Each semantic run is scoped to one target framework. Package compile assets and framework reference packs are resolved only from already-existing restore/runtime artifacts. The resolver does not evaluate MSBuild, invoke restore/build, execute targets/tasks, or run project-controlled scripts.
 
-## Resolution inputs
+## Canonical configuration input
 
-1. Target framework monikers already recorded by module discovery.
-2. Unconditional, literal `TargetFramework` / `TargetFrameworks` properties in the module-owned project file. Conditional properties and MSBuild expressions are not evaluated.
-3. Existing `obj/project.assets.json` target groups, package library paths, package folders and compile asset declarations.
-4. Installed .NET reference packs under the active .NET installation, including framework-reference packs declared by the restored project graph.
+1. The module's exact `.csproj` identity is resolved through `DotNetProjectConfigurationRegistry`.
+2. The shared `DotNetProjectConfigurationProjector` extracts only unambiguous, unconditional literal target-framework declarations from that project's immutable snapshot.
+3. Snapshot diagnostics and incomplete evidence are propagated into each semantic target run.
+4. `ProjectModuleContext.TargetFrameworks` is not treated as an independent source of truth by the semantic resolver.
+5. If the registry has no matching project snapshot, the resolver records `CSharpProjectConfigurationUnavailable`; it does not fall back to reparsing the project file.
+
+If multiple `.csproj` files share a module directory, the current source inventory cannot prove which project owns each source file, and the shared `obj/project.assets.json` cannot be attributed safely. The resolver emits `CSharpProjectOwnershipAmbiguous` and does not combine target graphs or reference sets.
+
+## Observed compilation inputs
+
+- Existing `obj/project.assets.json` target groups, package library paths, package folders and compile asset declarations.
+- Installed .NET reference packs under the active .NET installation, including framework-reference packs declared by the restored project graph.
+- Existing target assets may provide target-framework evidence only when the canonical project snapshot does not provide an unambiguous literal target. That fallback is explicitly diagnosed and remains incomplete.
 
 Package compile assets are resolved only beneath their corresponding paths in the declared NuGet package folders. Missing files, missing assets, missing reference packs, malformed assets and unsupported project-reference outputs remain unresolved coverage diagnostics.
 
@@ -21,7 +30,7 @@ A project dependency appearing in the restored target graph is not treated as a 
 
 ## Compiler configuration boundary
 
-Reference resolution does not evaluate conditional MSBuild properties, imported props/targets, compiler command-line options, preprocessor symbols, nullable settings, implicit/global usings, analyzers, source generators, generated compiler inputs or configuration-specific output paths. The orchestrator emits `CSharpCompilerOptionsNotFullyEvaluated` for project-backed runs. Consequently, successful reference resolution is not reported as a complete authoritative compilation.
+The current Roslyn adapter still does not evaluate effective MSBuild compiler inputs, including conditional properties, imported SDK targets, compiler command-line options, preprocessor symbols, language version, nullable settings, implicit/global usings, analyzers, source generators, generated compiler inputs or configuration-specific output paths. The orchestrator emits one `CSharpCompilerOptionsNotFullyEvaluated` diagnostic per target-scoped project-backed semantic run. Consequently, successful reference resolution is not reported as a complete authoritative compilation.
 
 ## Host runtime fallback
 
@@ -33,17 +42,20 @@ The adapter may use host trusted-platform assemblies only for source-only scopes
 - Resolved metadata references are limited to 4,096 per target.
 - Source discovery retains its existing 50,000-file bound.
 - Package-relative paths are normalized and checked to remain beneath their declared package root.
-- Project metadata is read as XML data only; no import, property function, target, task or script is evaluated.
+- Project configuration is consumed from the bounded canonical registry; this resolver performs no XML parsing.
 - No package restore or project build is started.
 
 ## Validation matrix
 
+- Canonical registry target frameworks take precedence over conflicting raw project-file contents.
 - Distinct package compile assets for two target frameworks remain isolated.
 - Missing `project.assets.json` produces partial coverage without attempting restore.
+- Multiple project identities in one module directory are not merged.
 - Project-reference placeholder outputs remain unresolved.
 - Existing C# symbol and relationship extraction tests remain unchanged and must pass.
-- HeroService is the controlled regression target. Compare unresolved Roslyn diagnostics by type, namespace, project, dependency and source file before claiming that Franz.Common or another dependency accounts for a diagnostic cluster.
+- The orchestrator emits exactly one compiler-configuration limitation diagnostic per project-backed source scope.
+- HeroService remains a controlled regression target. Compare unresolved Roslyn diagnostics by type, namespace, project, dependency and source file before claiming that Franz.Common or another dependency accounts for a diagnostic cluster.
 
 ## Implementation status
 
-The resolver and orchestration integration are under CI validation in the associated pull request. This document records the implemented boundary and its known limitations; it does not claim that all compiler inputs are resolved.
+D1-C4 migrates C# semantic target discovery to the canonical project configuration registry and makes ambiguous multi-project ownership explicit. Effective compiler-option evaluation remains a documented limitation and is not claimed by this checkpoint. GitHub Actions PR validation is the required acceptance gate.

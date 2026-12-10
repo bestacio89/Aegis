@@ -14,7 +14,7 @@ namespace Aegis.Wpf.Tests;
 public sealed class ArchitectureGraphConnectionAdapterTests
 {
     [Fact]
-    public void Edge_route_geometry_preserves_Aegis_route_and_arrowhead_in_graph_coordinates()
+    public void Edge_route_geometry_is_local_while_Nodify_anchors_remain_in_graph_coordinates()
     {
         RunOnStaThread(() =>
         {
@@ -40,7 +40,7 @@ public sealed class ArchitectureGraphConnectionAdapterTests
                 route,
                 arrow);
 
-            Assert.Equal(new Rect(120, 90, 45, 20), edge.RouteGeometry.Bounds);
+            Assert.Equal(new Rect(0, 0, 45, 20), edge.RouteGeometry.Bounds);
             Assert.Equal(new Point(120, 90), edge.SourcePoint);
             Assert.Equal(new Point(165, 110), edge.TargetPoint);
             Assert.Same(route, edge.LineGeometry);

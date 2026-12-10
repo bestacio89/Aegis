@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Aegis.Shared.Architecture.Models;
+using Aegis.Architecture.Analysis.Configuration;
 
 namespace Aegis.Architecture.Analysis.Detectors;
 
@@ -15,7 +16,14 @@ internal static class ModuleDetector
     private static readonly string[] ProjectManifestNames =
     [
         "package.json",
-        "pom.xml"
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts",
+        "pyproject.toml",
+        "setup.py",
+        "requirements.txt"
     ];
 
     public static void Analyze(
@@ -59,23 +67,43 @@ internal static class ModuleDetector
                 Path = modulePath,
                 ProjectFile = primaryProjectFile,
                 ProjectFiles = projectFiles,
+                BuildSystem = ResolveBuildSystem(projectFiles, files, modulePath),
                 Type = DetectModuleType(context.RootPath, modulePath, moduleName)
             };
 
-            var dotNetProject = projectFiles.FirstOrDefault(file =>
-                file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
-            if (dotNetProject is not null)
-                PopulateDotNetMetadata(module, dotNetProject, files, projectPaths);
+            var dotNetProjects = projectFiles.Where(file =>
+                file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (dotNetProjects.Length == 1
+                && context.DotNetProjectConfigurations.TryGetProject(dotNetProjects[0], out var dotNetSnapshot)
+                && dotNetSnapshot is not null)
+            {
+                var dotNetProjection = DotNetProjectConfigurationProjector.Create(dotNetSnapshot);
+                PopulateDotNetMetadata(module, dotNetProjection, files, projectPaths);
+            }
 
             var packageManifest = projectFiles.FirstOrDefault(file =>
                 Path.GetFileName(file).Equals("package.json", StringComparison.OrdinalIgnoreCase));
             if (packageManifest is not null)
                 PopulateNodeMetadata(module, packageManifest);
 
-            var pomManifest = projectFiles.FirstOrDefault(file =>
-                Path.GetFileName(file).Equals("pom.xml", StringComparison.OrdinalIgnoreCase));
-            if (pomManifest is not null)
-                PopulateMavenMetadata(module, pomManifest);
+            var pythonManifest = projectFiles.FirstOrDefault(file =>
+                Path.GetFileName(file).Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(file).Equals("setup.py", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(file).Equals("requirements.txt", StringComparison.OrdinalIgnoreCase));
+            if (pythonManifest is not null)
+                PopulatePythonMetadata(module, projectFiles);
+
+            if (module.BuildSystem == Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Maven)
+            {
+                var pomManifest = projectFiles.FirstOrDefault(
+                    LanguageAndBuildDetector.IsMavenManifest);
+                if (pomManifest is not null)
+                    PopulateMavenMetadata(module, pomManifest);
+            }
+            else if (module.BuildSystem == Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Gradle)
+            {
+                PopulateGradleMetadata(module);
+            }
 
             if (module.IsTestProject
                 || string.Equals(
@@ -139,7 +167,13 @@ internal static class ModuleDetector
                 .ToList();
         }
 
+        MavenProjectModelResolver.Analyze(context, files);
+        GradleProjectModelResolver.Analyze(context, files);
+        GradleBuildModelResolver.Analyze(context, files);
+
         PopulateOwnedLanguages(context.Modules, files);
+        NormalizeJvmProjectMetadata(context.Modules);
+        ModuleRoleDetector.Analyze(context.Modules);
     }
 
     private static void PopulateOwnedLanguages(
@@ -174,87 +208,48 @@ internal static class ModuleDetector
 
     private static void PopulateDotNetMetadata(
         ProjectModuleContext module,
-        string projectFile,
+        DotNetProjectConfigurationProjection projection,
         IReadOnlyCollection<string> files,
         IReadOnlyCollection<string> projectPaths)
     {
-        try
-        {
-            var document = XDocument.Load(projectFile);
-            var root = document.Root;
-            var sdk = root?.Attribute("Sdk")?.Value ?? string.Empty;
-            var properties = document.Descendants()
-                .Where(element => element.Parent?.Name.LocalName == "PropertyGroup")
-                .GroupBy(element => element.Name.LocalName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.Last().Value.Trim(),
-                    StringComparer.OrdinalIgnoreCase);
-
-            var packageReferences = document.Descendants()
-                .Where(element => element.Name.LocalName == "PackageReference")
-                .Select(element =>
-                    element.Attribute("Include")?.Value
-                    ?? element.Attribute("Update")?.Value)
-                .Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(value => value!)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            module.TargetFrameworks = ReadTargetFrameworks(properties);
-            module.IsTestProject =
-                IsTrue(properties, "IsTestProject")
-                || packageReferences.Any(IsTestPackage);
-            module.IsWebProject =
-                sdk.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase)
-                || packageReferences.Any(package =>
-                    package.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
-            var isWpf = IsTrue(properties, "UseWPF");
-            var isWindowsForms = IsTrue(properties, "UseWindowsForms");
-            var outputType = properties.GetValueOrDefault("OutputType", "Library");
-
-            module.IsExecutable = outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase)
-                || outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase);
-            module.IsLibrary = !module.IsTestProject
-                && !module.IsWebProject
-                && !module.IsExecutable;
-
-            var hasBlazorComponents = files.Any(file =>
-                IsOwnedByProject(file, module.Path, projectPaths)
-                && Path.GetExtension(file).Equals(".razor", StringComparison.OrdinalIgnoreCase));
-            var hasEntityFramework = packageReferences.Any(package =>
-                package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
-
-            module.Framework = module.IsWebProject
-                ? "ASP.NET Core"
-                : isWpf
-                    ? "WPF"
-                    : isWindowsForms
-                        ? "Windows Forms"
-                        : hasEntityFramework
-                            ? ".NET (EF Core)"
-                            : ".NET";
-
-            AddFramework(module, module.Framework);
-            if (hasBlazorComponents)
-                AddFramework(module, "Blazor");
-
-            module.ProjectKind = module.IsTestProject
-                ? "Test"
-                : module.IsWebProject
-                    ? "WebApplication"
-                    : isWpf || isWindowsForms
-                        ? "DesktopApplication"
-                        : module.IsExecutable
-                            ? "Executable"
-                            : "ClassLibrary";
-        }
-        catch (Exception exception) when (
-            exception is System.Xml.XmlException
-                or IOException
-                or UnauthorizedAccessException)
-        {
-            module.ProjectKind = "Unknown";
-        }
+        var packageReferences = projection.PackageReferences;
+        var properties = projection.Properties;
+        module.TargetFrameworks = projection.TargetFrameworks.ToList();
+        module.IsTestProject =
+            (projection.TryGetProperty("IsTestProject", out var testValue)
+                && bool.TryParse(testValue, out var isTest) && isTest)
+            || packageReferences.Any(IsTestPackage);
+        module.IsWebProject =
+            projection.Sdk?.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase) == true
+            || packageReferences.Any(package => package.Contains("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
+        var isWpf = properties.TryGetValue("UseWPF", out var wpfValue)
+            && bool.TryParse(wpfValue, out var wpf) && wpf;
+        var isWindowsForms = properties.TryGetValue("UseWindowsForms", out var formsValue)
+            && bool.TryParse(formsValue, out var forms) && forms;
+        module.IsExecutable =
+            properties.TryGetValue("OutputType", out var outputType)
+            && (string.Equals(outputType, "Exe", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(outputType, "WinExe", StringComparison.OrdinalIgnoreCase));
+        module.IsLibrary = projection.IsComplete && !module.IsTestProject && !module.IsWebProject && !module.IsExecutable;
+        var hasBlazorComponents = files.Any(file =>
+            IsOwnedByProject(file, module.Path, projectPaths)
+            && Path.GetExtension(file).Equals(".razor", StringComparison.OrdinalIgnoreCase));
+        var hasEntityFramework = packageReferences.Any(package =>
+            package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
+        module.Framework = module.IsWebProject ? "ASP.NET Core"
+            : isWpf ? "WPF"
+            : isWindowsForms ? "Windows Forms"
+            : hasEntityFramework ? ".NET (EF Core)"
+            : ".NET";
+        AddFramework(module, module.Framework);
+        if (hasBlazorComponents)
+            AddFramework(module, "Blazor");
+        module.ProjectKind = module.IsTestProject ? "Test"
+            : module.IsWebProject ? "WebApplication"
+            : isWpf || isWindowsForms ? "DesktopApplication"
+            : module.IsExecutable ? "Executable"
+            : projection.IsComplete ? "ClassLibrary"
+            : "Unknown";
     }
 
     private static bool IsOwnedByProject(
@@ -270,31 +265,11 @@ internal static class ModuleDetector
         return owner is not null && SamePath(owner, projectPath);
     }
 
-    private static List<string> ReadTargetFrameworks(
-        IReadOnlyDictionary<string, string> properties)
-    {
-        var value = properties.GetValueOrDefault("TargetFrameworks")
-            ?? properties.GetValueOrDefault("TargetFramework");
-
-        return string.IsNullOrWhiteSpace(value)
-            ? []
-            : value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-    }
-
     private static bool IsTestPackage(string package) =>
         package.Equals("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("xunit", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("NUnit", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("MSTest.", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsTrue(
-        IReadOnlyDictionary<string, string> properties,
-        string key) =>
-        properties.TryGetValue(key, out var value)
-        && bool.TryParse(value, out var parsed)
-        && parsed;
 
     private static void PopulateNodeMetadata(
         ProjectModuleContext module,
@@ -304,6 +279,7 @@ internal static class ModuleDetector
         {
             var package = JsonNode.Parse(File.ReadAllText(packageFile))?.AsObject();
             var dependencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var runtimeDependencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var key in new[]
                      {
@@ -317,37 +293,67 @@ internal static class ModuleDetector
                     continue;
 
                 foreach (var dependency in group)
+                {
                     dependencies.Add(dependency.Key);
+                    if (!key.Equals("devDependencies", StringComparison.OrdinalIgnoreCase))
+                        runtimeDependencies.Add(dependency.Key);
+                }
             }
 
-            if (dependencies.Contains("@angular/core")
-                || dependencies.Contains("@angular/cli"))
-                AddFramework(module, "Angular");
-            if (dependencies.Contains("react"))
-                AddFramework(module, "React");
-            if (dependencies.Contains("vue"))
-                AddFramework(module, "Vue");
+            var hasAngular = dependencies.Contains("@angular/core")
+                || dependencies.Contains("@angular/cli");
+            var hasReact = dependencies.Contains("react");
+            var hasVue = dependencies.Contains("vue");
+            var hasNext = dependencies.Contains("next");
+            var hasNuxt = dependencies.Contains("nuxt");
 
-            if (module.Frameworks.Count == 0)
-                AddFramework(module, "Node.js");
+            if (hasAngular)
+                AddFramework(module, "Angular");
+            if (hasReact)
+                AddFramework(module, "React");
+            if (hasVue)
+                AddFramework(module, "Vue");
+            if (hasNext)
+                AddFramework(module, "Next.js");
+            if (hasNuxt)
+                AddFramework(module, "Nuxt");
+
+            var backendFrameworks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["express"] = "Express",
+                ["@nestjs/core"] = "NestJS",
+                ["fastify"] = "Fastify",
+                ["koa"] = "Koa",
+                ["@hapi/hapi"] = "Hapi",
+                ["hono"] = "Hono"
+            };
+
+            var backendFrameworksDetected = backendFrameworks
+                .Where(entry => runtimeDependencies.Contains(entry.Key))
+                .Select(entry => entry.Value)
+                .ToArray();
+
+            foreach (var framework in backendFrameworksDetected)
+                AddFramework(module, framework);
+
+            var hasFrontend = hasAngular || hasReact || hasVue || hasNext || hasNuxt;
+            var hasBackend = backendFrameworksDetected.Length > 0 || hasNext || hasNuxt;
+            module.IsWebProject = hasFrontend || hasBackend;
+            module.IsExecutable = hasBackend;
 
             if (module.ProjectKind == "Unknown")
             {
-                module.ProjectKind = module.Frameworks.Any(framework =>
-                    framework is "Angular" or "React" or "Vue")
-                    ? "FrontendApplication"
-                    : "NodePackage";
-            }
-
-            if (module.Framework is null)
-            {
-                module.Framework = module.Frameworks.Count switch
+                module.ProjectKind = (hasFrontend, hasBackend) switch
                 {
-                    0 => null,
-                    1 => module.Frameworks[0],
-                    _ => "Multi-Framework"
+                    (true, true) => "FullStackApplication",
+                    (true, false) => "FrontendApplication",
+                    (false, true) => "BackendApplication",
+                    _ => "NodePackage"
                 };
             }
+
+            if (module.Frameworks.Count == 0)
+                AddFramework(module, "Node.js");
 
             if (string.IsNullOrWhiteSpace(module.Name)
                 || module.Name.Equals("package", StringComparison.OrdinalIgnoreCase))
@@ -368,6 +374,212 @@ internal static class ModuleDetector
                 : module.ProjectKind;
         }
     }
+
+    private static void PopulatePythonMetadata(
+        ProjectModuleContext module,
+        IReadOnlyCollection<string> projectFiles)
+    {
+        if (module.ProjectKind == "Unknown")
+            module.ProjectKind = "PythonProject";
+
+        var requirementsFile = projectFiles.FirstOrDefault(file =>
+            Path.GetFileName(file).Equals("requirements.txt", StringComparison.OrdinalIgnoreCase));
+        if (requirementsFile is null)
+            return;
+
+        try
+        {
+            var dependencies = File.ReadLines(requirementsFile)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0 && !line.StartsWith('#') && !line.StartsWith('-'))
+                .Select(line => line.Split(
+                    ['[', '=', '<', '>', '!', '~', ';', ' ', '@'],
+                    StringSplitOptions.RemoveEmptyEntries).FirstOrDefault())
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name!.Replace('_', '-').ToLowerInvariant())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var backendFrameworks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["django"] = "Django",
+                ["fastapi"] = "FastAPI",
+                ["flask"] = "Flask",
+                ["starlette"] = "Starlette",
+                ["sanic"] = "Sanic",
+                ["aiohttp"] = "aiohttp",
+                ["tornado"] = "Tornado"
+            };
+
+            var frontendFrameworks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["streamlit"] = "Streamlit",
+                ["dash"] = "Dash",
+                ["gradio"] = "Gradio",
+                ["panel"] = "Panel"
+            };
+
+            var detectedBackend = backendFrameworks
+                .Where(entry => dependencies.Contains(entry.Key))
+                .Select(entry => entry.Value)
+                .ToArray();
+            var detectedFrontend = frontendFrameworks
+                .Where(entry => dependencies.Contains(entry.Key))
+                .Select(entry => entry.Value)
+                .ToArray();
+
+            foreach (var framework in detectedBackend.Concat(detectedFrontend))
+                AddFramework(module, framework);
+
+            var hasBackend = detectedBackend.Length > 0;
+            var hasFrontend = detectedFrontend.Length > 0;
+            var existingBackend = module.ProjectKind is "BackendApplication" or "FullStackApplication";
+            var existingFrontend = module.ProjectKind is "FrontendApplication" or "FullStackApplication";
+
+            if (hasBackend || hasFrontend)
+            {
+                module.ProjectKind = (hasFrontend || existingFrontend, hasBackend || existingBackend) switch
+                {
+                    (true, true) => "FullStackApplication",
+                    (true, false) => "FrontendApplication",
+                    (false, true) => "BackendApplication",
+                    _ => module.ProjectKind
+                };
+                module.IsWebProject = true;
+                module.IsExecutable = true;
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            // Unreadable dependency files do not invalidate module ownership.
+        }
+    }
+
+    private static void NormalizeJvmProjectMetadata(
+        IReadOnlyCollection<ProjectModuleContext> modules)
+    {
+        foreach (var module in modules)
+        {
+            var hasKotlin = module.Languages.Contains("Kotlin", StringComparer.OrdinalIgnoreCase);
+            var hasJava = module.Languages.Contains("Java", StringComparer.OrdinalIgnoreCase);
+            var android = module.GradleBuildModel?.Android;
+
+            if (android is not null)
+            {
+                if (!hasJava)
+                {
+                    module.Frameworks.RemoveAll(framework =>
+                        framework.Equals("Java", StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    AddFramework(module, "Java");
+                }
+
+                if (hasKotlin)
+                    AddFramework(module, "Kotlin");
+
+                AddFramework(module, "Android");
+                module.ProjectKind = android.ModuleKind switch
+                {
+                    "Application" => "AndroidApplication",
+                    "Library" => "AndroidLibrary",
+                    "Test" => "AndroidTest",
+                    "DynamicFeature" => "AndroidDynamicFeature",
+                    "AssetPack" => "AndroidAssetPack",
+                    _ => "Unknown"
+                };
+                module.IsExecutable = android.ModuleKind == "Application";
+                module.IsLibrary = android.ModuleKind == "Library";
+                module.IsTestProject = module.IsTestProject || android.ModuleKind == "Test";
+                module.Framework = module.Frameworks.Count switch
+                {
+                    0 => null,
+                    1 => module.Frameworks[0],
+                    _ => "Multi-Framework"
+                };
+                continue;
+            }
+
+            if (!hasKotlin)
+                continue;
+
+            AddFramework(module, "Kotlin");
+            if (!hasJava)
+            {
+                module.Frameworks.RemoveAll(framework =>
+                    framework.Equals("Java", StringComparison.OrdinalIgnoreCase));
+                module.ProjectKind = module.ProjectKind == "JavaProject"
+                    ? "KotlinProject"
+                    : module.ProjectKind;
+            }
+            else if (module.ProjectKind == "JavaProject")
+            {
+                module.ProjectKind = "MixedJvmProject";
+            }
+
+            module.Framework = module.Frameworks.Count switch
+            {
+                0 => null,
+                1 => module.Frameworks[0],
+                _ => "Multi-Framework"
+            };
+        }
+    }
+
+    private static void PopulateGradleMetadata(ProjectModuleContext module)
+    {
+        module.ProjectKind = "JavaProject";
+        module.Framework = "Java";
+        AddFramework(module, "Java");
+    }
+
+    private static Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem ResolveBuildSystem(
+        IReadOnlyCollection<string> projectFiles,
+        IReadOnlyCollection<string> allFiles,
+        string modulePath)
+    {
+        var buildSystems = new List<Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem>();
+
+        if (projectFiles.Any(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+            buildSystems.Add(Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.DotNet);
+        if (projectFiles.Any(LanguageAndBuildDetector.IsMavenManifest))
+            buildSystems.Add(Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Maven);
+        if (projectFiles.Any(LanguageAndBuildDetector.IsGradleManifest))
+            buildSystems.Add(Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Gradle);
+        if (projectFiles.Any(file =>
+                Path.GetFileName(file).Equals("package.json", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (HasOwnedManifest(allFiles, modulePath, "pnpm-lock.yaml"))
+                buildSystems.Add(Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Pnpm);
+            else if (HasOwnedManifest(allFiles, modulePath, "yarn.lock"))
+                buildSystems.Add(Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Yarn);
+            else
+                buildSystems.Add(Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Npm);
+        }
+
+        if (projectFiles.Any(file =>
+                Path.GetFileName(file).Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(file).Equals("setup.py", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(file).Equals("requirements.txt", StringComparison.OrdinalIgnoreCase)))
+        {
+            buildSystems.Add(HasOwnedManifest(allFiles, modulePath, "poetry.lock")
+                ? Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Poetry
+                : Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Pip);
+        }
+
+        return buildSystems.Count == 1
+            ? buildSystems[0]
+            : Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Unknown;
+    }
+
+    private static bool HasOwnedManifest(
+        IReadOnlyCollection<string> files,
+        string modulePath,
+        string manifestName) =>
+        files.Any(file =>
+            Path.GetFileName(file).Equals(manifestName, StringComparison.OrdinalIgnoreCase)
+            && IsSameOrDescendantPath(file, modulePath));
 
     private static void PopulateMavenMetadata(
         ProjectModuleContext module,
@@ -427,7 +639,13 @@ internal static class ModuleDetector
             return 0;
         if (name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase))
             return 1;
-        return 2;
+        if (name.Equals("build.gradle", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("build.gradle.kts", StringComparison.OrdinalIgnoreCase))
+            return 2;
+        if (name.Equals("settings.gradle", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("settings.gradle.kts", StringComparison.OrdinalIgnoreCase))
+            return 3;
+        return 4;
     }
 
     private static string ResolveModuleName(string projectFile, string modulePath)
@@ -470,6 +688,23 @@ internal static class ModuleDetector
             }
         }
 
+        var manifestName = Path.GetFileName(projectFile);
+        if (manifestName.Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase)
+            || manifestName.Equals("setup.py", StringComparison.OrdinalIgnoreCase)
+            || manifestName.Equals("requirements.txt", StringComparison.OrdinalIgnoreCase))
+        {
+            return Path.GetFileName(modulePath.TrimEnd(
+                Path.DirectorySeparatorChar,
+                Path.AltDirectorySeparatorChar));
+        }
+
+        if (LanguageAndBuildDetector.IsGradleManifest(projectFile))
+        {
+            return Path.GetFileName(modulePath.TrimEnd(
+                Path.DirectorySeparatorChar,
+                Path.AltDirectorySeparatorChar));
+        }
+
         return Path.GetFileNameWithoutExtension(projectFile);
     }
 
@@ -503,106 +738,140 @@ internal static class ModuleDetector
             return "TestSupport";
         }
 
-        var pathType = DetectModuleTypeFromName(pathName);
-        return pathType != "Unknown"
-            ? pathType
-            : DetectModuleTypeFromName(moduleName.ToLowerInvariant());
+        var manifestType = DetectModuleTypeFromName(moduleName.ToLowerInvariant());
+        return manifestType != "Unknown"
+            ? manifestType
+            : DetectModuleTypeFromName(pathName);
     }
 
     private static string DetectModuleTypeFromName(string name)
     {
-        if (name is "test" or "tests"
-            || name.EndsWith(".test", StringComparison.Ordinal)
-            || name.EndsWith(".tests", StringComparison.Ordinal)
-            || name.EndsWith("tests", StringComparison.Ordinal)
-            || name.StartsWith("test-", StringComparison.Ordinal)
-            || name.StartsWith("tests-", StringComparison.Ordinal))
-        {
-            return "Test";
-        }
+        var normalized = name.Trim().ToLowerInvariant();
+        var tokens = normalized.Split(['.', '-', '_', ' '], StringSplitOptions.RemoveEmptyEntries);
 
-        if (name.Equals("testing", StringComparison.Ordinal)
-            || name.EndsWith(".testing", StringComparison.Ordinal)
-            || name.Contains("testsupport", StringComparison.Ordinal))
-        {
+        if (normalized is "test" or "tests"
+            || normalized.EndsWith(".test", StringComparison.Ordinal)
+            || normalized.EndsWith(".tests", StringComparison.Ordinal)
+            || normalized.EndsWith("tests", StringComparison.Ordinal)
+            || normalized.StartsWith("test-", StringComparison.Ordinal)
+            || normalized.StartsWith("tests-", StringComparison.Ordinal))
+            return "Test";
+
+        if (normalized.Equals("testing", StringComparison.Ordinal)
+            || normalized.EndsWith(".testing", StringComparison.Ordinal)
+            || normalized.Contains("testsupport", StringComparison.Ordinal))
             return "TestSupport";
-        }
-        // Explicit contract packages take precedence over the technical family
-        // names used by adapters such as Http.Contracts.
-        if (name.Contains("contracts", StringComparison.Ordinal)
-            || name.Contains("annotations", StringComparison.Ordinal)
-            || (name.EndsWith(".headers", StringComparison.Ordinal)
-                && !name.Split('.').Contains("http", StringComparer.Ordinal))
-            || (name.EndsWith(".errors", StringComparison.Ordinal)
-                && !name.Split('.').Contains("http", StringComparer.Ordinal)))
+
+        if (tokens.Contains("contracts", StringComparer.Ordinal)
+            || normalized.Contains("contracts", StringComparison.Ordinal)
+            || tokens.Contains("annotations", StringComparer.Ordinal)
+            || (normalized.EndsWith(".headers", StringComparison.Ordinal)
+                && !tokens.Contains("http", StringComparer.Ordinal))
+            || (normalized.EndsWith(".errors", StringComparison.Ordinal)
+                && !tokens.Contains("http", StringComparer.Ordinal)))
             return "Contracts";
 
-        if (name.EndsWith(".api", StringComparison.Ordinal)
-            || name.EndsWith("api", StringComparison.Ordinal))
+        if (tokens.Contains("api", StringComparer.Ordinal)
+            || normalized.EndsWith(".api", StringComparison.Ordinal)
+            || normalized.Contains(".api.", StringComparison.Ordinal)
+            || normalized.Contains("backend", StringComparison.Ordinal)
+            || tokens.Contains("server", StringComparer.Ordinal)
+            || normalized.StartsWith("mcp-", StringComparison.Ordinal))
             return "Api";
-        if (name.Contains("application", StringComparison.Ordinal)
-            || name.EndsWith(".app", StringComparison.Ordinal))
+
+        if (tokens.Contains("application", StringComparer.Ordinal)
+            || normalized.Contains("application", StringComparison.Ordinal)
+            || normalized.Equals("app", StringComparison.Ordinal)
+            || normalized.StartsWith("app-", StringComparison.Ordinal)
+            || normalized.EndsWith(".app", StringComparison.Ordinal))
             return "Application";
-        if (name.Contains("domain", StringComparison.Ordinal)
-            || name.Contains("business", StringComparison.Ordinal)
-            || name.EndsWith(".core", StringComparison.Ordinal))
+
+        if (tokens.Contains("domain", StringComparer.Ordinal)
+            || normalized.Contains("domain", StringComparison.Ordinal)
+            || normalized.Contains("business", StringComparison.Ordinal)
+            || normalized.EndsWith(".core", StringComparison.Ordinal))
             return "Domain";
-        // Foundational runtime capabilities and platform adapters belong to
-        // infrastructure even when their package names omit "Infrastructure".
-        if (name.Contains("infrastructure", StringComparison.Ordinal)
-            || name.Contains("persistence", StringComparison.Ordinal)
-            || name.Contains("database", StringComparison.Ordinal)
-            || name.Contains("mediator", StringComparison.Ordinal)
-            || name.Contains("messaging", StringComparison.Ordinal)
-            || name.Contains("http", StringComparison.Ordinal)
-            || name.Contains("refit", StringComparison.Ordinal)
-            || name.Contains("serialization", StringComparison.Ordinal)
-            || name.Contains("serializer", StringComparison.Ordinal)
-            || name.Contains("reflection", StringComparison.Ordinal)
-            || name.Contains("dependencyinjection", StringComparison.Ordinal)
-            || name.Contains("bootstrap", StringComparison.Ordinal)
-            || name.Contains("hosting", StringComparison.Ordinal)
-            || name.Contains("entityframework", StringComparison.Ordinal)
-            || name.Contains("cosmos", StringComparison.Ordinal)
-            || name.Contains("mongodb", StringComparison.Ordinal)
-            || name.Contains("grpc", StringComparison.Ordinal)
-            || name.Contains("aras", StringComparison.Ordinal)
-            || name.Contains("mapping", StringComparison.Ordinal)
-            || name.Split('.').Contains("io", StringComparer.Ordinal)
-            || name.Contains("opentelemetry", StringComparison.Ordinal)
-            || name.Contains("polly", StringComparison.Ordinal)
-            || name.Contains("kafka", StringComparison.Ordinal)
-            || name.Contains("rabbitmq", StringComparison.Ordinal)
-            || name.Contains("masstransit", StringComparison.Ordinal)
-            || name.Contains("sagas", StringComparison.Ordinal)
-            || name.Contains("azureevent", StringComparison.Ordinal)
-            || name.Contains("multitenancy", StringComparison.Ordinal)
-            || name.Contains("identity", StringComparison.Ordinal)
-            || name.Contains("sso", StringComparison.Ordinal)
-            || name.Equals("franz.common", StringComparison.Ordinal)
-            || name.Contains("caching", StringComparison.Ordinal)
-            || name.Contains("cache", StringComparison.Ordinal)
-            || name.Contains("logging", StringComparison.Ordinal)
-            || name.Contains("security", StringComparison.Ordinal)
-            || name.Contains("integration", StringComparison.Ordinal)
-            || name.Contains("transport", StringComparison.Ordinal)
-            || name.Contains("storage", StringComparison.Ordinal)
-            || name.Contains("observability", StringComparison.Ordinal)
-            || name.Contains("resilience", StringComparison.Ordinal)
-            || name.Contains("abstractions", StringComparison.Ordinal)
-            || name.EndsWith(".base", StringComparison.Ordinal)
-            || name.StartsWith("base.", StringComparison.Ordinal))
+
+        if (normalized is "db" or "data"
+            || tokens.Contains("infrastructure", StringComparer.Ordinal)
+            || normalized.Contains("infrastructure", StringComparison.Ordinal)
+            || normalized.Contains("persistence", StringComparison.Ordinal)
+            || normalized.Contains("database", StringComparison.Ordinal)
+            || normalized.Contains("storage", StringComparison.Ordinal)
+            || normalized.Contains("mediator", StringComparison.Ordinal)
+            || normalized.Contains("messaging", StringComparison.Ordinal)
+            || normalized.Contains("http", StringComparison.Ordinal)
+            || normalized.Contains("refit", StringComparison.Ordinal)
+            || normalized.Contains("serialization", StringComparison.Ordinal)
+            || normalized.Contains("serializer", StringComparison.Ordinal)
+            || normalized.Contains("reflection", StringComparison.Ordinal)
+            || normalized.Contains("dependencyinjection", StringComparison.Ordinal)
+            || normalized.Contains("bootstrap", StringComparison.Ordinal)
+            || normalized.Contains("hosting", StringComparison.Ordinal)
+            || normalized.Contains("entityframework", StringComparison.Ordinal)
+            || normalized.Contains("cosmos", StringComparison.Ordinal)
+            || normalized.Contains("mongodb", StringComparison.Ordinal)
+            || normalized.Contains("grpc", StringComparison.Ordinal)
+            || normalized.Contains("aras", StringComparison.Ordinal)
+            || normalized.Contains("mapping", StringComparison.Ordinal)
+            || tokens.Contains("io", StringComparer.Ordinal)
+            || normalized.Contains("opentelemetry", StringComparison.Ordinal)
+            || normalized.Contains("polly", StringComparison.Ordinal)
+            || normalized.Contains("kafka", StringComparison.Ordinal)
+            || normalized.Contains("rabbitmq", StringComparison.Ordinal)
+            || normalized.Contains("masstransit", StringComparison.Ordinal)
+            || normalized.Contains("sagas", StringComparison.Ordinal)
+            || normalized.Contains("azureevent", StringComparison.Ordinal)
+            || normalized.Contains("multitenancy", StringComparison.Ordinal)
+            || normalized.Contains("identity", StringComparison.Ordinal)
+            || normalized.Contains("sso", StringComparison.Ordinal)
+            || normalized.Equals("franz.common", StringComparison.Ordinal)
+            || normalized.Contains("caching", StringComparison.Ordinal)
+            || normalized.Contains("cache", StringComparison.Ordinal)
+            || normalized.Contains("logging", StringComparison.Ordinal)
+            || normalized.Contains("security", StringComparison.Ordinal)
+            || normalized.Contains("integration", StringComparison.Ordinal)
+            || normalized.Contains("transport", StringComparison.Ordinal)
+            || normalized.Contains("observability", StringComparison.Ordinal)
+            || normalized.Contains("resilience", StringComparison.Ordinal)
+            || normalized.Contains("abstractions", StringComparison.Ordinal)
+            || normalized.EndsWith(".base", StringComparison.Ordinal)
+            || normalized.StartsWith("base.", StringComparison.Ordinal))
             return "Infrastructure";
-        if (name.Contains("consumer", StringComparison.Ordinal)
-            || name.Contains("worker", StringComparison.Ordinal)
-            || name.Contains("background", StringComparison.Ordinal))
+
+        if (tokens.Contains("shared", StringComparer.Ordinal)
+            || tokens.Contains("common", StringComparer.Ordinal)
+            || normalized.Contains("shared", StringComparison.Ordinal)
+            || normalized.Contains("common", StringComparison.Ordinal))
+            return "Shared";
+
+        if (tokens.Contains("consumer", StringComparer.Ordinal)
+            || normalized.Contains("consumer", StringComparison.Ordinal)
+            || normalized.Contains("worker", StringComparison.Ordinal)
+            || normalized.Contains("background", StringComparison.Ordinal))
             return "Consumer";
-        if (name.Contains("admin", StringComparison.Ordinal)
-            || name.Contains("presentation", StringComparison.Ordinal)
-            || name.Contains("web", StringComparison.Ordinal))
+
+        if (tokens.Contains("presentation", StringComparer.Ordinal)
+            || normalized.Contains("presentation", StringComparison.Ordinal)
+            || normalized.Contains("frontend", StringComparison.Ordinal)
+            || normalized.Contains("web", StringComparison.Ordinal)
+            || normalized.Contains("compose", StringComparison.Ordinal)
+            || normalized.Contains("ui", StringComparison.Ordinal)
+            || normalized.Contains("admin", StringComparison.Ordinal))
             return "Presentation";
-        if (name.Contains("client", StringComparison.Ordinal))
+
+        if (tokens.Contains("client", StringComparer.Ordinal)
+            || normalized.Contains("client", StringComparison.Ordinal)
+            || tokens.Contains("ios", StringComparer.Ordinal)
+            || normalized.StartsWith("wear", StringComparison.Ordinal)
+            || normalized.Contains("mobile", StringComparison.Ordinal)
+            || normalized.Contains("desktop", StringComparison.Ordinal))
             return "Client";
+
+        if (tokens.Contains("library", StringComparer.Ordinal)
+            || tokens.Contains("lib", StringComparer.Ordinal))
+            return "Library";
+
         return "Unknown";
     }
 
@@ -645,9 +914,11 @@ internal static class ModuleDetector
         {
             ".cs" => "C#",
             ".java" => "Java",
+            ".kt" => "Kotlin",
+            ".kts" when !LanguageAndBuildDetector.IsGradleManifest(file) => "Kotlin",
             ".py" => "Python",
-            ".ts" or ".tsx" => "TypeScript",
-            ".js" or ".jsx" => "JavaScript",
+            ".ts" or ".tsx" or ".mts" or ".cts" => "TypeScript",
+            ".js" or ".jsx" or ".mjs" or ".cjs" => "JavaScript",
             _ => "Unknown"
         };
     }

@@ -24,13 +24,12 @@ namespace Aegis.Architecture.Evaluators.Naming;
 /// Uses NamingConventionResolver as the authoritative source of naming rules.
 /// Scores use a 0-100 scale.
 ///
-/// This evaluator uses language-aware declaration heuristics, not compiler ASTs.
+/// Declaration discovery is sourced exclusively from the shared semantic symbol index.
 /// </summary>
 public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependency
 {
     private readonly NamingPolicy _policy;
     private readonly NamingConventionResolver _resolver;
-    private readonly CSharpNamingDeclarationAnalyzer _csharpAnalyzer;
 
     private static readonly HashSet<string> ExcludedDirectories =
         new(StringComparer.OrdinalIgnoreCase)
@@ -58,163 +57,13 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             "Third-Party"
         };
 
-    // Interfaces are scored separately and must not also inflate the type score.
-    private static readonly Regex TypeDeclarationRx = new(
-        """
-        \b
-        (?:
-            class
-            | enum
-            | record
-            | struct
-            | trait
-        )
-        \s+
-        (?:
-            [A-Za-z_][A-Za-z0-9_]*
-            \s+
-        )?
-        (?<name>[A-Za-z_][A-Za-z0-9_]*)
-        """,
-        RegexOptions.Compiled |
-        RegexOptions.IgnorePatternWhitespace,
-        TimeSpan.FromMilliseconds(500));
-
-    // Lexical masking prevents declarations in comments and literals from
-    // becoming findings. This is a safeguard, not a substitute for AST parsing.
-    private static readonly Regex NonCodeRx = new(
-        """"
-        (?s)
-        (?<literal>
-            """.*?"""
-            | '''.*?'''
-            | @?"(?:""|\\.|[^"\\])*"
-            | '(?:\\.|[^'\\])*'
-            | \x60(?:\\.|[^\x60\\])*\x60
-        )
-        |
-        (?<comment>
-            //[^\x0D\x0A]*
-            | /\*.*?\*/
-            | \#[^\x0D\x0A]*
-        )
-        """",
-        RegexOptions.Compiled |
-        RegexOptions.IgnorePatternWhitespace,
-        TimeSpan.FromMilliseconds(750));
-
-    private static readonly Regex PythonClassRx = new(
-        @"(?m)^\s*class\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|:)",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
-    private static readonly Regex PythonFunctionRx = new(
-        @"(?m)^\s*(?:async\s+)?def\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
-    private static readonly Regex CStyleMethodRx = new(
-        """
-        (?mx)
-        ^\s*
-        (?:(?:public|private|protected|internal|static|virtual|override|
-            abstract|async|extern|final|synchronized|native|default|
-            export|declare|inline|constexpr|friend|explicit|operator|
-            protected|readonly|unsafe|new)\s+)*
-        (?:(?:[\w.<>,?\[\]&:*]+\s+)+)?
-        (?<name>[A-Za-z_$][A-Za-z0-9_$]*)
-        \s*
-        \(
-        """,
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(500));
-
-    private static readonly Regex TypeScriptFunctionRx = new(
-        """
-        (?mx)
-        ^\s*
-        (?:(?:export|default|declare|async|abstract|static|public|private|
-            protected|override|readonly|private|public)\s+)*
-        (?:function\s*\*?\s+|(?<name>[A-Za-z_$][A-Za-z0-9_$]*)\s*)
-        (?:
-            function\s*\*?\s+(?<functionName>[A-Za-z_$][A-Za-z0-9_$]*)
-            |
-            \(
-        )
-        """,
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(500));
-
-    private static readonly Regex PythonVariableRx = new(
-        @"(?m)^\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\r\n]+)?=(?!=)",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
-    private static readonly Regex CStyleVariableRx = new(
-        """
-        (?mx)
-        \b
-        (?:
-            (?:const|let|var|final|static|readonly|volatile|register|auto)
-            \s+
-        )*
-        (?:
-            (?:int|long|short|byte|float|double|decimal|bool|boolean|
-                char|string|String|var|Object|object|const|final)
-            |
-            [A-Z][A-Za-z0-9_<>,?.\[\]]*
-        )
-        \s+
-        (?<name>[A-Za-z_$][A-Za-z0-9_$]*)
-        \s*
-        (?=[=;,:)\[])
-        """,
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(500));
-
-    private static readonly Regex JavaScriptVariableRx = new(
-        @"\b(?:const|let|var)\s+(?<name>[A-Za-z_$][A-Za-z0-9_$]*)",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
-    private static readonly Regex ConstantDeclarationRx = new(
-        """
-        (?mx)
-        \b
-        (?:
-            const
-            | final
-            | readonly
-        )
-        \s+
-        (?:(?:[\w.<>,?\[\]]+)\s+)?
-        (?<name>[A-Z][A-Z0-9_]{2,})
-        \s*(?:=|;|,)
-        """,
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(500));
-
-    private static readonly Regex PythonConstantDeclarationRx = new(
-        @"(?m)^\s*(?<name>[A-Z][A-Z0-9_]{2,})\s*=",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
-    private static readonly Regex InterfaceDeclarationRx = new(
-        @"\binterface\s+(?<name>[A-Za-z_$][A-Za-z0-9_$]*)",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
-    private static readonly Regex CommentOnlyLineRx = new(
-        @"(?m)^\s*(?://|#|/\*|\*|\*/)",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(250));
-
     public override string Name => "NamingEvaluator";
 
     public override string[] SupportedLanguages =>
     [
         "C#",
         "Java",
+        "Kotlin",
         "Python",
         "TypeScript",
         "JavaScript"
@@ -228,17 +77,13 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
     public NamingEvaluator(
         ILogger<NamingEvaluator> logger,
         IOptions<AegisArchitecturePolicy> options,
-        NamingConventionResolver resolver,
-        CSharpNamingDeclarationAnalyzer csharpAnalyzer)
+        NamingConventionResolver resolver)
         : base(logger)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(resolver);
-        ArgumentNullException.ThrowIfNull(csharpAnalyzer);
-
         _policy = options.Value.Naming ?? new NamingPolicy();
         _resolver = resolver;
-        _csharpAnalyzer = csharpAnalyzer;
     }
 
     protected override async Task<IEnumerable<ArchitectureEvaluatorResult>>
@@ -287,6 +132,15 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             Name,
             files.Count,
             Context.Language);
+
+        var semanticIndex = Context.SemanticSymbolIndex
+            ?? SemanticSymbolIndex.Create(Context.SemanticAnalysisRuns);
+        var semanticProjection = new SemanticNamingDeclarationProjector().Project(
+            semanticIndex,
+            projectPath,
+            Context.SemanticAnalysisRuns.Count > 0,
+            Context.SemanticAnalysisRuns,
+            files);
 
         var results = new List<ArchitectureEvaluatorResult>();
         var unreadableFiles = 0;
@@ -340,26 +194,33 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
 
             var convention = _resolver.Resolve(fileContext);
 
-            if (_csharpAnalyzer.CanAnalyze(file, language))
-            {
-                var analysis = await _csharpAnalyzer.AnalyzeAsync(
-                    file,
-                    content,
-                    fileContext.Framework,
-                    token).ConfigureAwait(false);
+            var semanticDeclarations = semanticProjection.ForFile(file);
+            var analysisDiagnostics = semanticProjection.Diagnostics
+                .Where(diagnostic => IsDiagnosticRelevantToFile(diagnostic.FilePath, file))
+                .ToArray();
+            var sourceLineCount = content.Length == 0
+                ? 0
+                : content.Count(character => character == '\n') + 1;
+            var analysis = new NamingAnalysisResult(
+                file,
+                language,
+                fileContext.Framework,
+                "SemanticSymbolIndex",
+                analysisDiagnostics.Length > 0
+                    ? NamingAnalysisStatus.PartiallyEvaluated
+                    : semanticDeclarations.Count > 0
+                        ? NamingAnalysisStatus.Evaluated
+                        : NamingAnalysisStatus.NoDeclarations,
+                semanticDeclarations,
+                analysisDiagnostics,
+                sourceLineCount);
 
-                results.Add(EvaluateCSharpFile(
-                        file,
-                        analysis,
-                        convention,
-                        fileContext.Framework,
-                        content,
-                        IsTestProjectFile(file)));
-            }
-            else
-            {
-                results.Add(EvaluateFile(file, content, convention, fileContext.Framework));
-            }
+            results.Add(EvaluateSemanticFile(
+                file,
+                analysis,
+                convention,
+                fileContext.Framework,
+                content));
         }
 
         var analyzedFileCount = results.Count;
@@ -368,7 +229,8 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             results,
             projectPath,
             files.Count,
-            unreadableFiles);
+            unreadableFiles,
+            semanticProjection.Diagnostics);
 
         results.Add(summary);
 
@@ -383,16 +245,16 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
     }
 
     /// <summary>
-    /// Evaluates C# declarations discovered by Roslyn. Parser diagnostics are
-    /// retained as coverage metadata and are never counted as naming violations.
+    /// Evaluates normalized semantic declarations for every supported language.
+    /// Incomplete semantic evidence is retained as coverage metadata and is never
+    /// counted as a naming violation or a compliance pass.
     /// </summary>
-    private ArchitectureEvaluatorResult EvaluateCSharpFile(
+    private ArchitectureEvaluatorResult EvaluateSemanticFile(
         string file,
         NamingAnalysisResult analysis,
         INamingConventionPolicy convention,
         string? framework,
-        string source,
-        bool isTestProject)
+        string source)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(convention);
@@ -488,7 +350,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         var invalidMethodDeclarations = methodDeclarations
             .Where(declaration =>
                 !convention.IsValidMethodName(declaration.Name)
-                && !((declaration.IsTestMethod || isTestProject)
+                && !(declaration.IsTestMethod
                     && IsValidDescriptiveTestMethodName(declaration.Name)))
             .ToArray();
 
@@ -511,7 +373,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             .Where(declaration => declaration.Kind == NamingDeclarationKind.Property)
             .ToArray();
         var invalidPropertyDeclarations = propertyDeclarations
-            .Where(declaration => !convention.IsValidTypeName(declaration.Name))
+            .Where(declaration => !IsValidPropertyName(declaration, convention))
             .ToArray();
         var propertyViolations = invalidPropertyDeclarations.Length;
         var constantDeclarations = declarations
@@ -544,7 +406,16 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             constantNames.Count;
 
         result.Metrics["FileNamingCompliance"] = fileScore;
+        result.Metrics["FileNamingEvaluatedCount"] = 1;
+        result.Metrics["FileNamingViolationCount"] = fileScore < 100 ? 1 : 0;
         result.Metrics["DeclarationsAnalyzed"] = declarationCount;
+        result.Metrics["TypeDeclarationCount"] = typeDeclarations.Length;
+        result.Metrics["InterfaceDeclarationCount"] = interfaceDeclarations.Length;
+        result.Metrics["MethodDeclarationCount"] = methodDeclarations.Length;
+        result.Metrics["VariableDeclarationCount"] = variableDeclarations.Length;
+        result.Metrics["FieldDeclarationCount"] = fieldDeclarations.Length;
+        result.Metrics["PropertyDeclarationCount"] = propertyDeclarations.Length;
+        result.Metrics["ConstantDeclarationCount"] = constantDeclarations.Length;
 
         if (fileScore < 100)
         {
@@ -574,6 +445,14 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             result.Metadata["ConstantsDiscovered"] = constantNames.Count.ToString();
             return result;
         }
+
+        result.Metrics["TypeViolationCount"] = typeViolations;
+        result.Metrics["InterfaceViolationCount"] = interfaceViolations;
+        result.Metrics["MethodViolationCount"] = methodViolations;
+        result.Metrics["VariableViolationCount"] = variableViolations;
+        result.Metrics["FieldViolationCount"] = fieldViolations;
+        result.Metrics["PropertyViolationCount"] = propertyViolations;
+        result.Metrics["ConstantViolationCount"] = constantViolations;
 
         var weightedScore = 0d;
         var activeWeight = 0d;
@@ -659,6 +538,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         result.Metadata["FieldsAnalyzed"] = fieldDeclarations.Length.ToString();
         result.Metadata["PropertiesAnalyzed"] = propertyNames.Length.ToString();
         result.Metadata["ConstantsAnalyzed"] = constantNames.Count.ToString();
+        result.Metadata["DeclarationsAnalyzed"] = declarationCount.ToString();
 
         return result;
     }
@@ -667,6 +547,9 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         NamingDeclaration declaration,
         INamingConventionPolicy convention)
     {
+        if (!string.Equals(declaration.Language, "C#", StringComparison.OrdinalIgnoreCase))
+            return convention.IsValidVariableName(declaration.Name);
+
         if (convention is UnityNamingConventionPolicy)
         {
             return convention.IsValidVariableName(declaration.Name)
@@ -678,13 +561,52 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 StringComparison.OrdinalIgnoreCase))
             return convention.IsValidTypeName(declaration.Name);
 
-        // Private, protected and internal C# fields commonly use _camelCase.
-        // The convention applies to the identifier after that prefix.
         var candidate = declaration.Name.StartsWith('_')
             ? declaration.Name[1..]
             : declaration.Name;
 
         return convention.IsValidVariableName(candidate);
+    }
+
+    private static bool IsValidPropertyName(
+        NamingDeclaration declaration,
+        INamingConventionPolicy convention) =>
+        string.Equals(declaration.Language, "C#", StringComparison.OrdinalIgnoreCase)
+            ? convention.IsValidTypeName(declaration.Name)
+            : convention.IsValidVariableName(declaration.Name);
+
+    private static bool IsDiagnosticRelevantToFile(string diagnosticPath, string filePath)
+    {
+        try
+        {
+            var diagnostic = Path.TrimEndingDirectorySeparator(Path.GetFullPath(diagnosticPath));
+            var file = Path.TrimEndingDirectorySeparator(Path.GetFullPath(filePath));
+            if (string.Equals(
+                    diagnostic,
+                    file,
+                    OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var prefix = Path.EndsInDirectorySeparator(diagnostic)
+                ? diagnostic
+                : diagnostic + Path.DirectorySeparatorChar;
+            return file.StartsWith(
+                prefix,
+                OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // If diagnostic scope cannot be established, conservatively apply it
+            // to every file rather than allowing uncertain evidence to pass.
+            return true;
+        }
     }
 
     private static bool IsValidDescriptiveTestMethodName(string name) =>
@@ -740,157 +662,56 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
             : string.Empty;
     }
 
-    private ArchitectureEvaluatorResult EvaluateFile(
-        string file,
-        string content,
-        INamingConventionPolicy convention,
-        string? framework)
-    {
-        var result = CreateResult(
-            file,
-            nameof(ArchitectureRuleCategory.Naming));
-
-        var language = DetectLanguage(file);
-
-        result.Metadata["FileName"] = Path.GetFileName(file);
-        result.Metadata["Language"] = language;
-        result.Metadata["Framework"] = framework ?? "Unknown";
-        result.Metadata["AnalysisMethod"] = "LanguageAwareDeclarationHeuristics";
-
-        var analysisContent = MaskNonCode(content);
-        result.Metadata["AnalysisMethod"] = "LexicallyMaskedDeclarationHeuristics";
-
-        var typeNames = ExtractTypeNames(analysisContent, language);
-
-        var typeViolations = typeNames.Count(
-            name => !convention.IsValidTypeName(name));
-
-        var interfaceNames = InterfaceDeclarationRx
-            .Matches(analysisContent)
-            .Select(match => match.Groups["name"].Value)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-
-        var interfaceViolations = interfaceNames.Count(
-            name => !convention.IsValidInterfaceName(name));
-
-        var methodNames = ExtractMethodNames(analysisContent, language);
-
-        var methodViolations = methodNames.Count(
-            name => !convention.IsValidMethodName(name));
-
-        var variableNames = ExtractVariableNames(analysisContent, language);
-
-        var variableViolations = variableNames.Count(
-            name => !convention.IsValidVariableName(name));
-
-        var constantNames = ExtractConstantNames(analysisContent, language);
-
-        var constantViolations = constantNames.Count(
-            name => !convention.IsValidConstantName(name));
-
-        var typeScore = ComputeScore(typeNames.Count, typeViolations);
-        var interfaceScore = ComputeScore(
-            interfaceNames.Length,
-            interfaceViolations);
-        var methodScore = ComputeScore(methodNames.Count, methodViolations);
-        var variableScore = ComputeScore(
-            variableNames.Count,
-            variableViolations);
-        var constantScore = ComputeScore(
-            constantNames.Count,
-            constantViolations);
-
-        var fileScore = convention.IsValidFileName(
-            GetNamingFileStem(file))
-            ? 100
-            : 0;
-
-        var declarationCount =
-            typeNames.Count +
-            interfaceNames.Length +
-            methodNames.Count +
-            variableNames.Count +
-            constantNames.Count;
-
-        // Only dimensions with observed declarations contribute to the score.
-        // An empty file has no declaration-compliance score; file-name compliance
-        // remains independently visible as its own metric.
-        var weightedScore = 0d;
-        var activeWeight = 0d;
-
-        AddDimension(typeNames.Count, typeScore, 0.25, ref weightedScore, ref activeWeight);
-        AddDimension(interfaceNames.Length, interfaceScore, 0.10, ref weightedScore, ref activeWeight);
-        AddDimension(methodNames.Count, methodScore, 0.20, ref weightedScore, ref activeWeight);
-        AddDimension(variableNames.Count, variableScore, 0.15, ref weightedScore, ref activeWeight);
-        AddDimension(constantNames.Count, constantScore, 0.05, ref weightedScore, ref activeWeight);
-
-        // Field/property dimensions are emitted by the declaration-aware C#
-        // analyzer only; all languages share the same dimension weights.
-        weightedScore += fileScore * 0.05;
-        activeWeight += 0.05;
-
-        var compliance = declarationCount == 0
-            ? 0
-            : Math.Round(weightedScore / activeWeight, 2);
-
-        if (typeNames.Count > 0)
-            result.Metrics["TypeNamingCompliance"] = typeScore;
-
-        if (interfaceNames.Length > 0)
-            result.Metrics["InterfaceNamingCompliance"] = interfaceScore;
-
-        if (methodNames.Count > 0)
-            result.Metrics["MethodNamingCompliance"] = methodScore;
-
-        if (variableNames.Count > 0)
-            result.Metrics["VariableNamingCompliance"] = variableScore;
-
-        if (constantNames.Count > 0)
-            result.Metrics["ConstantNamingCompliance"] = constantScore;
-
-        result.Metrics["FileNamingCompliance"] = fileScore;
-        result.Metrics["DeclarationsAnalyzed"] = declarationCount;
-        result.Metrics["NamingEvidenceAvailable"] = declarationCount > 0 ? 1 : 0;
-
-        result.Metadata["EvaluationStatus"] = declarationCount == 0
-            ? "NoDeclarations"
-            : "Evaluated";
-
-        if (declarationCount > 0)
-            result.Metrics["NamingComplianceScore"] = Math.Round(compliance, 2);
-
-        result.Metadata["TypesAnalyzed"] = typeNames.Count.ToString();
-        result.Metadata["InterfacesAnalyzed"] = interfaceNames.Length.ToString();
-        result.Metadata["MethodsAnalyzed"] = methodNames.Count.ToString();
-        result.Metadata["VariablesAnalyzed"] = variableNames.Count.ToString();
-        result.Metadata["ConstantsAnalyzed"] = constantNames.Count.ToString();
-
-        return result;
-    }
+    private static int SumMetric(
+        IEnumerable<ArchitectureEvaluatorResult> results,
+        string metricName) =>
+        results.Sum(result => checked((int)result.Metrics.GetValueOrDefault(metricName, 0)));
 
     private ArchitectureEvaluatorResult CreateSummary(
         IReadOnlyCollection<ArchitectureEvaluatorResult> fileResults,
         string projectPath,
         int discoveredFileCount,
-        int unreadableFileCount)
+        int unreadableFileCount,
+        IReadOnlyCollection<NamingAnalysisDiagnostic> semanticDiagnostics)
     {
         var totalDeclarations = fileResults.Sum(result =>
             result.Metrics.GetValueOrDefault("DeclarationsAnalyzed", 0));
+        var scoredFiles = fileResults
+            .Where(result => result.Metrics.ContainsKey("NamingComplianceScore"))
+            .ToArray();
+        var scoredDeclarations = scoredFiles.Sum(result =>
+            result.Metrics.GetValueOrDefault("DeclarationsAnalyzed", 0));
 
-        var averageScore = totalDeclarations == 0
-            ? 0
-            : fileResults
-                .Where(result => result.Metrics.GetValueOrDefault("DeclarationsAnalyzed", 0) > 0)
-                .Average(result => result.Metrics.GetValueOrDefault("NamingComplianceScore", 0));
+        var typeCount = SumMetric(scoredFiles, "TypeDeclarationCount");
+        var interfaceCount = SumMetric(scoredFiles, "InterfaceDeclarationCount");
+        var methodCount = SumMetric(scoredFiles, "MethodDeclarationCount");
+        var variableCount = SumMetric(scoredFiles, "VariableDeclarationCount");
+        var fieldCount = SumMetric(scoredFiles, "FieldDeclarationCount");
+        var propertyCount = SumMetric(scoredFiles, "PropertyDeclarationCount");
+        var constantCount = SumMetric(scoredFiles, "ConstantDeclarationCount");
+        var fileCount = SumMetric(fileResults, "FileNamingEvaluatedCount");
 
-        var totalViolations = fileResults.Sum(result =>
-            result.Metrics
-                .Where(metric =>
-                    metric.Key.EndsWith(
-                        "ViolationCount",
-                        StringComparison.Ordinal))
-                .Sum(metric => metric.Value));
+        var weightedScore = 0d;
+        var activeWeight = 0d;
+        AddDimension(typeCount, ComputeScore(typeCount, SumMetric(scoredFiles, "TypeViolationCount")), 0.25, ref weightedScore, ref activeWeight);
+        AddDimension(interfaceCount, ComputeScore(interfaceCount, SumMetric(scoredFiles, "InterfaceViolationCount")), 0.10, ref weightedScore, ref activeWeight);
+        AddDimension(methodCount, ComputeScore(methodCount, SumMetric(scoredFiles, "MethodViolationCount")), 0.20, ref weightedScore, ref activeWeight);
+        AddDimension(variableCount, ComputeScore(variableCount, SumMetric(scoredFiles, "VariableViolationCount")), 0.15, ref weightedScore, ref activeWeight);
+        AddDimension(fieldCount, ComputeScore(fieldCount, SumMetric(scoredFiles, "FieldViolationCount")), 0.10, ref weightedScore, ref activeWeight);
+        AddDimension(propertyCount, ComputeScore(propertyCount, SumMetric(scoredFiles, "PropertyViolationCount")), 0.10, ref weightedScore, ref activeWeight);
+        AddDimension(constantCount, ComputeScore(constantCount, SumMetric(scoredFiles, "ConstantViolationCount")), 0.05, ref weightedScore, ref activeWeight);
+        AddDimension(fileCount, ComputeScore(fileCount, SumMetric(fileResults, "FileNamingViolationCount")), 0.05, ref weightedScore, ref activeWeight);
+        var averageScore = activeWeight == 0 ? 0 : Math.Round(weightedScore / activeWeight, 2);
+
+        var totalViolations =
+            SumMetric(scoredFiles, "TypeViolationCount")
+            + SumMetric(scoredFiles, "InterfaceViolationCount")
+            + SumMetric(scoredFiles, "MethodViolationCount")
+            + SumMetric(scoredFiles, "VariableViolationCount")
+            + SumMetric(scoredFiles, "FieldViolationCount")
+            + SumMetric(scoredFiles, "PropertyViolationCount")
+            + SumMetric(scoredFiles, "ConstantViolationCount")
+            + SumMetric(fileResults, "FileNamingViolationCount");
 
         return new ArchitectureEvaluatorResult(Name, projectPath)
         {
@@ -901,6 +722,8 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 ["AnalyzedFiles"] = fileResults.Count,
                 ["DiscoveredFiles"] = discoveredFileCount,
                 ["UnreadableFiles"] = unreadableFileCount,
+                ["SemanticEvidenceDiagnosticCount"] = semanticDiagnostics.Count,
+                ["ScoredDeclarations"] = scoredDeclarations,
                 ["AverageNamingComplianceScore"] = Math.Round(averageScore, 2),
                 ["TotalNamingViolations"] = totalViolations,
                 ["DeclarationsAnalyzed"] = totalDeclarations,
@@ -912,152 +735,21 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 [EvaluationScopeMetadataKey] = ProjectScope,
                 ["Evaluator"] = Name,
                 ["ProjectPath"] = projectPath,
+                ["SemanticEvidenceDiagnostics"] = string.Join(
+                    Environment.NewLine,
+                    semanticDiagnostics.Take(30).Select(diagnostic =>
+                        $"{diagnostic.Code}: {diagnostic.FilePath}: {diagnostic.Message}")),
                 ["EvaluationStatus"] = discoveredFileCount == 0
                     ? "NoApplicableFiles"
                     : fileResults.Count == 0
                         ? "AnalysisFailed"
-                        : unreadableFileCount > 0
+                        : unreadableFileCount > 0 || semanticDiagnostics.Count > 0
                             ? "PartiallyEvaluated"
                             : totalDeclarations == 0
                                 ? "NoDeclarations"
                                 : "Evaluated"
             }
         };
-    }
-
-    private static string MaskNonCode(string content)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-
-        return NonCodeRx.Replace(content, match =>
-            string.Create(
-                match.Length,
-                match.Value,
-                static (span, value) =>
-                {
-                    for (var index = 0; index < value.Length; index++)
-                    {
-                        span[index] = value[index] is '\r' or '\n'
-                            ? value[index]
-                            : ' ';
-                    }
-                }));
-    }
-
-    private static List<string> ExtractTypeNames(
-        string content,
-        string language)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (Match match in TypeDeclarationRx.Matches(content))
-        {
-            var name = match.Groups["name"].Value;
-
-            if (name.Length > 0)
-            {
-                names.Add(name);
-            }
-        }
-
-        if (language == "Python")
-        {
-            foreach (Match match in PythonClassRx.Matches(content))
-            {
-                names.Add(match.Groups["name"].Value);
-            }
-        }
-
-        return names.ToList();
-    }
-
-    private static List<string> ExtractMethodNames(
-        string content,
-        string language)
-    {
-        var names = new List<string>();
-
-        if (language == "Python")
-        {
-            names.AddRange(
-                PythonFunctionRx.Matches(content)
-                    .Select(match => match.Groups["name"].Value));
-
-            return names;
-        }
-
-        foreach (Match match in CStyleMethodRx.Matches(content))
-        {
-            var name = match.Groups["name"].Value;
-
-            if (IsMethodCandidate(name))
-            {
-                names.Add(name);
-            }
-        }
-
-        if (language is "TypeScript" or "JavaScript")
-        {
-            foreach (Match match in TypeScriptFunctionRx.Matches(content))
-            {
-                var name = match.Groups["functionName"].Success
-                    ? match.Groups["functionName"].Value
-                    : match.Groups["name"].Value;
-
-                if (!string.IsNullOrWhiteSpace(name) &&
-                    IsMethodCandidate(name))
-                {
-                    names.Add(name);
-                }
-            }
-        }
-
-        return names;
-    }
-
-    private static List<string> ExtractVariableNames(
-        string content,
-        string language)
-    {
-        var names = new List<string>();
-
-        if (language is "JavaScript" or "TypeScript")
-        {
-            names.AddRange(
-                JavaScriptVariableRx.Matches(content)
-                    .Select(match => match.Groups["name"].Value));
-
-            return names;
-        }
-
-        if (language == "Python")
-        {
-            names.AddRange(
-                PythonVariableRx.Matches(content)
-                    .Select(match => match.Groups["name"].Value));
-
-            return names;
-        }
-
-        names.AddRange(
-            CStyleVariableRx.Matches(content)
-                .Select(match => match.Groups["name"].Value));
-
-        return names;
-    }
-
-    private static List<string> ExtractConstantNames(
-        string content,
-        string language)
-    {
-        var regex = language == "Python"
-            ? PythonConstantDeclarationRx
-            : ConstantDeclarationRx;
-
-        return regex.Matches(content)
-            .Select(match => match.Groups["name"].Value)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
     }
 
     private static void AddDimension(
@@ -1262,6 +954,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         {
             ".cs" => true,
             ".java" => true,
+            ".kt" => true,
             ".py" => true,
             ".ts" => true,
             ".tsx" => true,
@@ -1277,6 +970,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         {
             ".cs" => "C#",
             ".java" => "Java",
+            ".kt" => "Kotlin",
             ".py" => "Python",
             ".ts" or ".tsx" => "TypeScript",
             ".js" or ".jsx" => "JavaScript",
@@ -1284,16 +978,4 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         };
     }
 
-    private static bool IsMethodCandidate(string name)
-    {
-        return name is not (
-            "if" or "for" or "foreach" or "while" or "switch" or
-            "catch" or "return" or "throw" or "new" or "using" or
-            "lock" or "sizeof" or "typeof" or "nameof" or "await" or
-            "yield" or "super" or "this" or "base" or "function" or
-            "def" or "class" or "interface" or "enum" or "record" or
-            "struct" or "do" or "try" or "finally" or "else" or
-            "elif" or "except" or "with" or "assert" or "del" or
-            "pass" or "lambda" or "async" or "from" or "import");
-    }
 }

@@ -1,5 +1,6 @@
 using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.Evaluators.Persistence;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
 using Aegis.Shared.Contracts;
@@ -16,7 +17,7 @@ public sealed class ArchitectureEvaluatorBehaviorTests
     public async Task DocumentationEvaluator_distinguishes_documented_from_undocumented_declarations()
     {
         using var project = new TemporaryProject();
-        project.Write("back/DocumentationFixture.cs", """
+        var file = project.Write("back/DocumentationFixture.cs", """
             /// <summary>Documented service.</summary>
             public class DocumentationFixture
             {
@@ -31,14 +32,20 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             }
             """);
 
+        var context = CreateContext(project);
+        context.SemanticAnalysisRuns.Add(CreateDocumentationRun(
+            project.Root,
+            new DocumentationDeclaration("type", "DocumentationFixture", file, 2, SemanticDeclarationRole.Class, true),
+            new DocumentationDeclaration("documented-method", "DocumentedOperation", file, 8, SemanticDeclarationRole.Method, true, "type"),
+            new DocumentationDeclaration("undocumented-method", "UndocumentedOperation", file, 10, SemanticDeclarationRole.Method, false, "type")));
+        context.SemanticSymbolIndex = SemanticSymbolIndex.Create(context.SemanticAnalysisRuns);
+
         using var provider = CreateProvider();
         using var scope = provider.CreateScope();
         var evaluator = GetEvaluator(scope.ServiceProvider, "DocumentationEvaluator");
-
-        var results = (await evaluator.EvaluateAsync(project.Root, CreateContext(project))).ToArray();
-        var summary = Assert.Single(
-            results,
-            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
+        var results = (await evaluator.EvaluateAsync(project.Root, context)).ToArray();
+        var summary = Assert.Single(results, result =>
+            result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
 
         Assert.Equal(3, summary.Metrics["TotalDeclarations"]);
         Assert.Equal(2, summary.Metrics["DocumentedDeclarations"]);
@@ -60,7 +67,7 @@ public sealed class ArchitectureEvaluatorBehaviorTests
               <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
             </Project>
             """);
-        project.Write("Library/Production.cs", """
+        var productionFile = project.Write("Library/Production.cs", """
             public sealed class Production
             {
                 public void Execute() { }
@@ -75,7 +82,7 @@ public sealed class ArchitectureEvaluatorBehaviorTests
               <ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.0.0" /></ItemGroup>
             </Project>
             """);
-        project.Write("Library.Tests/ProductionTests.cs", """
+        var testFile = project.Write("Library.Tests/ProductionTests.cs", """
             public sealed class ProductionTests
             {
                 public void TestOperation() { }
@@ -83,20 +90,29 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             """);
 
         var context = Aegis.Architecture.Analysis.ProjectArchitectureContextDetector.Detect(project.Root);
+        var productionProjectPath = Path.Combine(project.Root, "Library");
+        context.SemanticAnalysisRuns.Add(CreateDocumentationRun(
+            productionProjectPath,
+            new DocumentationDeclaration("production-type", "Production", productionFile, 1, SemanticDeclarationRole.Class, false),
+            new DocumentationDeclaration("production-method", "Execute", productionFile, 3, SemanticDeclarationRole.Method, false, "production-type")));
+        context.SemanticAnalysisRuns.Add(CreateDocumentationRun(
+            Path.Combine(project.Root, "Library.Tests"),
+            new DocumentationDeclaration("test-type", "ProductionTests", testFile, 1, SemanticDeclarationRole.Class, true),
+            new DocumentationDeclaration("test-method", "TestOperation", testFile, 3, SemanticDeclarationRole.Method, true, "test-type")));
+        context.SemanticSymbolIndex = SemanticSymbolIndex.Create(context.SemanticAnalysisRuns);
+
         using var provider = CreateProvider();
         using var scope = provider.CreateScope();
         var evaluator = GetEvaluator(scope.ServiceProvider, "DocumentationEvaluator");
-
         var results = (await evaluator.EvaluateAsync(project.Root, context)).ToArray();
-        var summary = Assert.Single(
-            results,
-            result => result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
+        var summary = Assert.Single(results, result =>
+            result.Metadata.GetValueOrDefault("EvaluationScope") == "Project");
 
         Assert.Equal("Library", summary.ProjectName);
         Assert.Equal(2, summary.Metrics["TotalDeclarations"]);
         Assert.Contains("Production.cs", summary.Evidence);
         Assert.DoesNotContain("ProductionTests.cs", summary.Evidence);
-        Assert.True(summary.Metadata["AnalysisComplete"] == "true");
+        Assert.Equal("true", summary.Metadata["AnalysisComplete"]);
     }
 
     [Fact]
@@ -375,6 +391,8 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             public sealed class LibraryTests
             {
                 public void Given_InventoryIsAvailable_When_OrderIsCreated_Then_ReturnsCreatedOrder() { }
+                public void Create_Order() { }
+                public void Run_When_Ready() { }
             }
             """);
         project.Write("back/Library/Library.csproj", """
@@ -390,6 +408,31 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             """);
 
         var context = Aegis.Architecture.Analysis.ProjectArchitectureContextDetector.Detect(project.Root);
+        var testProjectPath = Path.Combine(project.Root, "back", "Library.Tests");
+        var productionProjectPath = Path.Combine(project.Root, "back", "Library");
+        context.SemanticAnalysisRuns.Add(CreateNamingRun(
+            testProjectPath,
+            [
+                CreateNamingSymbol("test-type", "LibraryTests", Path.Combine(testProjectPath, "LibraryTests.cs"),
+                    SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                CreateNamingSymbol("test-method", "Given_InventoryIsAvailable_When_OrderIsCreated_Then_ReturnsCreatedOrder",
+                    Path.Combine(testProjectPath, "LibraryTests.cs"), SemanticDeclarationRole.Method,
+                    SemanticAccessibility.Public, isTestMethod: true),
+                CreateNamingSymbol("unannotated-test-project-method", "Create_Order",
+                    Path.Combine(testProjectPath, "LibraryTests.cs"), SemanticDeclarationRole.Method,
+                    SemanticAccessibility.Public),
+                CreateNamingSymbolWithAnnotation("noncanonical-test-annotation", "Run_When_Ready",
+                    Path.Combine(testProjectPath, "LibraryTests.cs"), SemanticDeclarationRole.Method,
+                    SemanticAccessibility.Public, "custom.testing.marker", "true")
+            ]));
+        context.SemanticAnalysisRuns.Add(CreateNamingRun(
+            productionProjectPath,
+            [
+                CreateNamingSymbol("production-type", "LibraryService", Path.Combine(productionProjectPath, "LibraryService.cs"),
+                    SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                CreateNamingSymbol("production-method", "Create_Order", Path.Combine(productionProjectPath, "LibraryService.cs"),
+                    SemanticDeclarationRole.Method, SemanticAccessibility.Public)
+            ]));
         using var provider = CreateProvider();
         using var scope = provider.CreateScope();
         var evaluator = GetEvaluator(scope.ServiceProvider, "NamingEvaluator");
@@ -400,8 +443,10 @@ public sealed class ArchitectureEvaluatorBehaviorTests
         var productionResult = Assert.Single(results, result =>
             result.Target.Contains("LibraryService.cs", StringComparison.OrdinalIgnoreCase));
 
-        Assert.Equal(100, testResult.Metrics["MethodNamingCompliance"]);
+        Assert.Equal(100.0 / 3.0, testResult.Metrics["MethodNamingCompliance"], 2);
         Assert.Equal(0, productionResult.Metrics["MethodNamingCompliance"]);
+        Assert.Contains("Create_Order", testResult.Metadata["Evidence.MethodNamingCompliance"]);
+        Assert.Contains("Run_When_Ready", testResult.Metadata["Evidence.MethodNamingCompliance"]);
         Assert.Contains("Create_Order", productionResult.Metadata["Evidence.MethodNamingCompliance"]);
     }
 
@@ -423,13 +468,30 @@ public sealed class ArchitectureEvaluatorBehaviorTests
             }
             """);
 
+        var context = CreateContext(project);
+        context.SemanticAnalysisRuns.Add(CreateNamingRun(project.Root,
+            [
+                CreateNamingSymbol("fixture-type", "NamingFixture", Path.Combine(project.Root, "back", "NamingFixture.cs"),
+                    SemanticDeclarationRole.Class, SemanticAccessibility.Public),
+                CreateNamingSymbol("clock-field", "_clock", Path.Combine(project.Root, "back", "NamingFixture.cs"),
+                    SemanticDeclarationRole.Field, SemanticAccessibility.Private),
+                CreateNamingSymbol("logger-field", "_logger", Path.Combine(project.Root, "back", "NamingFixture.cs"),
+                    SemanticDeclarationRole.Field, SemanticAccessibility.Internal),
+                CreateNamingSymbol("invalid-field", "invalidField", Path.Combine(project.Root, "back", "NamingFixture.cs"),
+                    SemanticDeclarationRole.Field, SemanticAccessibility.Public),
+                CreateNamingSymbol("test-method", "CreateOrder_WhenInventoryIsAvailable_ReturnsCreatedOrder",
+                    Path.Combine(project.Root, "back", "NamingFixture.cs"), SemanticDeclarationRole.Method,
+                    SemanticAccessibility.Public, isTestMethod: true),
+                CreateNamingSymbol("fixture-method", "CreateFixture", Path.Combine(project.Root, "back", "NamingFixture.cs"),
+                    SemanticDeclarationRole.Method, SemanticAccessibility.Public)
+            ]));
         using var provider = CreateProvider();
         using var scope = provider.CreateScope();
         var evaluator = GetEvaluator(scope.ServiceProvider, "NamingEvaluator");
 
         var results = (await evaluator.EvaluateAsync(
             project.Root,
-            CreateContext(project))).ToArray();
+            context)).ToArray();
 
         var finding = Assert.Single(
             results,
@@ -1026,6 +1088,132 @@ public sealed class ArchitectureEvaluatorBehaviorTests
         Assert.Equal("CompletedWithDiagnostics", summary.Metadata["AnalysisStatus"]);
         Assert.Contains("appsettings.json", summary.Metadata["Diagnostics"]);
     }
+
+    private static SemanticAnalysisRun CreateNamingRun(
+        string projectPath,
+        IEnumerable<SemanticSymbol> symbols) => new()
+    {
+        RunId = Guid.NewGuid().ToString("N"),
+        Language = "C#",
+        EngineId = "Roslyn",
+        ProjectPath = projectPath,
+        Status = SemanticAnalysisStatus.Completed,
+        Symbols = symbols.ToList()
+    };
+
+    private static SemanticSymbol CreateNamingSymbolWithAnnotation(
+        string id,
+        string name,
+        string filePath,
+        SemanticDeclarationRole role,
+        SemanticAccessibility accessibility,
+        string annotationKey,
+        string annotationValue) => new()
+    {
+        Id = id,
+        Name = name,
+        QualifiedName = name,
+        Language = "C#",
+        ProjectPath = Path.GetDirectoryName(filePath)!,
+        FilePath = filePath,
+        StartLine = 1,
+        StartColumn = 1,
+        Origin = SemanticSymbolOrigin.Source,
+        DeclarationRole = role,
+        EffectiveAccessibility = accessibility,
+        EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
+        IsPublic = accessibility == SemanticAccessibility.Public,
+        SemanticAnnotations = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [annotationKey] = annotationValue
+        }
+    };
+
+    private static SemanticSymbol CreateNamingSymbol(
+        string id,
+        string name,
+        string filePath,
+        SemanticDeclarationRole role,
+        SemanticAccessibility accessibility,
+        bool isTestMethod = false) => new()
+    {
+        Id = id,
+        Name = name,
+        QualifiedName = name,
+        Language = "C#",
+        ProjectPath = Path.GetDirectoryName(filePath)!,
+        FilePath = filePath,
+        StartLine = 1,
+        StartColumn = 1,
+        Origin = SemanticSymbolOrigin.Source,
+        DeclarationRole = role,
+        EffectiveAccessibility = accessibility,
+        EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
+        IsPublic = accessibility == SemanticAccessibility.Public,
+        SemanticAnnotations = isTestMethod
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["testing.is-test-method"] = "true"
+            }
+            : new Dictionary<string, string>(StringComparer.Ordinal)
+    };
+
+    private static SemanticAnalysisRun CreateDocumentationRun(
+        string projectPath,
+        params DocumentationDeclaration[] declarations) =>
+        new()
+        {
+            RunId = Guid.NewGuid().ToString("N"),
+            Language = "C#",
+            EngineId = "roslyn-csharp",
+            ProjectPath = projectPath,
+            Status = SemanticAnalysisStatus.Completed,
+            AnalyzedFileCount = declarations.Select(declaration => declaration.FilePath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count(),
+            Capabilities = ["symbols", "documentation-evidence"],
+            Symbols = declarations.Select(declaration => new SemanticSymbol
+            {
+                Id = declaration.Id,
+                Kind = declaration.Role == SemanticDeclarationRole.Class
+                    ? SemanticSymbolKind.Class
+                    : SemanticSymbolKind.Method,
+                Name = declaration.Name,
+                QualifiedName = declaration.Name,
+                Language = "C#",
+                ProjectPath = projectPath,
+                OwningProjectPath = projectPath,
+                FilePath = declaration.FilePath,
+                StartLine = declaration.Line,
+                StartColumn = 1,
+                ContainingSymbolId = declaration.ContainingSymbolId,
+                Origin = SemanticSymbolOrigin.Source,
+                DeclarationRole = declaration.Role,
+                EffectiveAccessibility = SemanticAccessibility.Public,
+                EvidenceResolutionStatus = SemanticEvidenceResolutionStatus.Resolved,
+                IsPublic = true
+            }).ToList(),
+            DocumentationEvidence = declarations.Select(declaration => new SemanticDocumentationEvidence
+            {
+                SymbolId = declaration.Id,
+                FilePath = declaration.FilePath,
+                StartLine = declaration.Line,
+                StartColumn = 1,
+                AssociationStatus = declaration.Documented
+                    ? SemanticDocumentationAssociationStatus.Documented
+                    : SemanticDocumentationAssociationStatus.Undocumented,
+                SyntaxKind = "XmlDocumentation"
+            }).ToList()
+        };
+
+    private sealed record DocumentationDeclaration(
+        string Id,
+        string Name,
+        string FilePath,
+        int Line,
+        SemanticDeclarationRole Role,
+        bool Documented,
+        string? ContainingSymbolId = null);
 
     private static ServiceProvider CreateProvider(
         Action<AegisArchitecturePolicy>? configure = null)

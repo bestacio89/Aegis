@@ -1,4 +1,6 @@
-﻿namespace Aegis.Shared.Architecture.Models.Policies.Architecture;
+﻿using System.Collections.Generic;
+
+namespace Aegis.Shared.Architecture.Models.Policies.Architecture;
 
 /// <summary>
 /// Defines enforcement and configuration parameters for recognized design patterns
@@ -41,6 +43,9 @@ public sealed class DesignPatternPolicy
     public bool RequireAsyncMethods { get; set; } = false;
     public string RepositorySuffix { get; set; } = "Repository";
 
+    /// <summary>Exact Python repository abstractions recognized by semantic analysis.</summary>
+    public List<PythonRepositoryContractDefinition> PythonRepositoryContracts { get; set; } = [];
+
     // =========================================================================================================
     // 🔁 SINGLETON PATTERN
     // =========================================================================================================
@@ -77,6 +82,15 @@ public sealed class DesignPatternPolicy
     public bool EnforceMediatorPattern { get; set; } = false;
     public bool RequireMediatorInterface { get; set; } = false;
     public string MediatorSuffix { get; set; } = "Mediator";
+
+    /// <summary>Minimum declared production semantic-scope coverage required for MEDI001.</summary>
+    public double MinimumMediatorSemanticScopeCoverage { get; set; } = 0.90;
+
+    /// <summary>Minimum resolved production call-edge coverage required for MEDI001.</summary>
+    public double MinimumMediatorCallEdgeCoverage { get; set; } = 0.90;
+
+    /// <summary>Team-defined mediator contracts merged with built-in catalogs.</summary>
+    public List<MediatorContractPolicyEntry> MediatorContractEntries { get; set; } = new();
 
     public int MaxHandlersPerFile { get; set; } = 5;
     public int MaxMediatorCallsPerFile { get; set; } = 15;

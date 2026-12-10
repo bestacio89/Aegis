@@ -1,5 +1,4 @@
 using Aegis.Architecture.Evaluators.Naming;
-using Aegis.Architecture.Evaluators.Naming.Analysis;
 using Aegis.Architecture.Evaluators.Naming.Policies;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies;
@@ -50,8 +49,7 @@ public sealed class NamingEvaluatorScopeTests
             var evaluator = new NamingEvaluator(
                 NullLogger<NamingEvaluator>.Instance,
                 Options.Create(new AegisArchitecturePolicy()),
-                new NamingConventionResolver(),
-                new CSharpNamingDeclarationAnalyzer());
+                new NamingConventionResolver());
 
             var context = new ProjectArchitectureContext
             {

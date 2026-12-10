@@ -36,87 +36,6 @@
             <configurationViews:ConfigurationWorkspaceView />
         </DataTemplate>
 
-        <!-- Navigation -->
-
-        <Style
-            x:Key="NavigationButtonStyle"
-            TargetType="{x:Type Button}">
-
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="16,12" />
-            <Setter Property="Margin" Value="0,3" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border
-                            x:Name="NavigationSurface"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent"
-                            BorderThickness="2,0,0,0"
-                            CornerRadius="5"
-                            Padding="{TemplateBinding Padding}">
-                            <ContentPresenter
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="NavigationSurface" Property="Background"
-                                        Value="{StaticResource Brush.PanelElevated}" />
-                                <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="NavigationSurface" Property="Opacity" Value="0.8" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.45" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="NavigationButton.Architecture"
-               TargetType="{x:Type Button}"
-               BasedOn="{StaticResource NavigationButtonStyle}">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding SelectedWorkspace}" Value="Architecture">
-                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
-                    <Setter Property="Foreground" Value="{StaticResource Brush.AccentStructural}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="NavigationButton.Security"
-               TargetType="{x:Type Button}"
-               BasedOn="{StaticResource NavigationButtonStyle}">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding SelectedWorkspace}" Value="Security">
-                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
-                    <Setter Property="Foreground" Value="{StaticResource Brush.AccentStructural}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="NavigationButton.Configuration"
-               TargetType="{x:Type Button}"
-               BasedOn="{StaticResource NavigationButtonStyle}">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding SelectedWorkspace}" Value="Configuration">
-                    <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
-                    <Setter Property="Foreground" Value="{StaticResource Brush.AccentStructural}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
         <!-- Workspace actions -->
 
         <Style
@@ -128,7 +47,7 @@
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
             <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{StaticResource Brush.Line}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -160,8 +79,8 @@
 
         <Border
             Grid.Column="0"
-            Background="#111923"
-            BorderBrush="#293443"
+            Background="{StaticResource Brush.Panel}"
+            BorderBrush="{StaticResource Brush.ControlBorder}"
             BorderThickness="0,0,1,0">
 
             <DockPanel LastChildFill="True">
@@ -179,9 +98,9 @@
 
                     <TextBlock
                         Text="ARCHITECTURE INTELLIGENCE"
-                        FontSize="9"
+
                         Margin="1,5,0,0"
-                        Opacity="0.65" />
+                        Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
                 </StackPanel>
 
                 <!-- Shared project context -->
@@ -196,54 +115,234 @@
 
                     <TextBlock
                         Text="CURRENT PROJECT"
-                        FontSize="10"
+
                         FontWeight="SemiBold"
                         Margin="0,0,0,6"
-                        Opacity="0.65" />
+                        Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
 
                     <TextBlock
                         Text="{Binding RepositoryPath}"
                         TextWrapping="Wrap"
                         TextTrimming="CharacterEllipsis"
                         ToolTip="{Binding RepositoryPath}"
-                        FontSize="11"
-                        Opacity="0.8" />
+
+                        Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
 
                     <TextBlock
                         Text="{Binding SelectedWorkspace,
                             StringFormat='Workspace: {0}'}"
                         Margin="0,12,0,0"
-                        FontSize="11"
-                        Opacity="0.65" />
+
+                        Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
                 </StackPanel>
 
                 <!-- Primary navigation -->
 
-                <StackPanel Margin="12,0">
+                <ScrollViewer
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="12,0">
 
-                    <TextBlock
-                        Text="WORKSPACES"
-                        Margin="12,0,0,10"
-                        FontSize="10"
-                        FontWeight="SemiBold"
-                        Opacity="0.6" />
+                        <TextBlock
+                            Text="WORKSPACES"
+                            Margin="12,0,0,10"
+                            FontWeight="SemiBold"
+                            Style="{StaticResource Text.Caption}"
+                            Foreground="{StaticResource Brush.TextMuted}" />
 
-                    <Button
-                        Content="Architecture"
-                        Command="{Binding ShowArchitectureWorkspaceCommand}"
-                        Style="{StaticResource NavigationButton.Architecture}" />
+                        <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                    <Button
-                        Content="Security"
-                        Command="{Binding ShowSecurityWorkspaceCommand}"
-                        Style="{StaticResource NavigationButton.Security}" />
+                            <Button
+                                x:Name="ArchitectureWorkspaceButton"
+                                Grid.Column="0"
+                                Content="Architecture"
+                                Command="{Binding ShowArchitectureWorkspaceCommand}"
+                                Style="{StaticResource NavigationButton.Architecture}"
+                                AutomationProperties.Name="Architecture workspace"
+                                AutomationProperties.HelpText="Open the Architecture workspace."
+                                Margin="0" />
 
-                    <Button
-                        Content="Configuration"
-                        Command="{Binding ShowConfigurationWorkspaceCommand}"
-                        Style="{StaticResource NavigationButton.Configuration}" />
+                            <ToggleButton
+                                x:Name="ArchitectureNavigationToggle"
+                                Grid.Column="1"
+                                IsChecked="{Binding IsArchitectureNavigationExpanded, Mode=TwoWay}"
+                                Style="{StaticResource ArchitectureNavigationToggleStyle}"
+                                AutomationProperties.Name="Toggle Architecture destinations"
+                                AutomationProperties.HelpText="Expand or collapse the Architecture destination list.">
+                                <TextBlock
+                                    FontSize="16"
+                                    FontWeight="SemiBold"
+                                    TextAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Text" Value="⌄" />
+                                            <Style.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"
+                                                    Value="False">
+                                                    <Setter Property="Text" Value="›" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </ToggleButton>
+                        </Grid>
 
-                </StackPanel>
+                        <ListBox
+                            x:Name="ArchitectureDestinations"
+                            ItemsSource="{Binding ArchitectureTabs}"
+                            SelectedItem="{Binding SelectedArchitectureTab, Mode=TwoWay}"
+                            ItemContainerStyle="{StaticResource ArchitectureDestinationItemStyle}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Margin="18,0,0,8"
+                            MaxHeight="420"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                            ScrollViewer.CanContentScroll="True"
+                            VirtualizingPanel.IsVirtualizing="True"
+                            VirtualizingPanel.VirtualizationMode="Recycling"
+                            KeyboardNavigation.TabNavigation="Once"
+                            AutomationProperties.Name="Architecture destinations"
+                            AutomationProperties.HelpText="Select an architecture view. The current destination remains selected.">
+                            <ListBox.Style>
+                                <Style TargetType="{x:Type ListBox}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding IsArchitectureNavigationExpanded}"
+                                            Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.Style>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="{Binding Glyph}"
+                                            Width="20"
+                                            Margin="0,0,8,0"
+                                            FontSize="14"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            Text="{Binding Name}"
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button
+                                x:Name="SecurityWorkspaceButton"
+                                Grid.Column="0"
+                                Content="Security"
+                                Command="{Binding ShowSecurityWorkspaceCommand}"
+                                Style="{StaticResource NavigationButton.Security}"
+                                AutomationProperties.Name="Security workspace"
+                                AutomationProperties.HelpText="Open the Security workspace."
+                                Margin="0" />
+
+                            <ToggleButton
+                                x:Name="SecurityNavigationToggle"
+                                Grid.Column="1"
+                                IsChecked="{Binding IsSecurityNavigationExpanded, Mode=TwoWay}"
+                                Style="{StaticResource ArchitectureNavigationToggleStyle}"
+                                AutomationProperties.Name="Toggle Security destinations"
+                                AutomationProperties.HelpText="Expand or collapse the Security destination list.">
+                                <TextBlock
+                                    FontSize="16"
+                                    FontWeight="SemiBold"
+                                    TextAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Text" Value="⌄" />
+                                            <Style.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"
+                                                    Value="False">
+                                                    <Setter Property="Text" Value="›" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </ToggleButton>
+                        </Grid>
+
+                        <ListBox
+                            x:Name="SecurityDestinations"
+                            ItemsSource="{Binding SecurityTabs}"
+                            SelectedItem="{Binding SelectedSecurityTab, Mode=TwoWay}"
+                            ItemContainerStyle="{StaticResource SecurityDestinationItemStyle}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Margin="18,0,0,8"
+                            MaxHeight="240"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                            ScrollViewer.CanContentScroll="True"
+                            VirtualizingPanel.IsVirtualizing="True"
+                            VirtualizingPanel.VirtualizationMode="Recycling"
+                            KeyboardNavigation.TabNavigation="Once"
+                            AutomationProperties.Name="Security destinations"
+                            AutomationProperties.HelpText="Select Overview, Domains, Findings, or Live probing.">
+                            <ListBox.Style>
+                                <Style TargetType="{x:Type ListBox}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding IsSecurityNavigationExpanded}"
+                                            Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.Style>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="{Binding Glyph}"
+                                            Width="20"
+                                            Margin="0,0,8,0"
+                                            FontSize="14"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            Text="{Binding Name}"
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <Button
+                            Content="Configuration"
+                            Command="{Binding ShowConfigurationWorkspaceCommand}"
+                            Style="{StaticResource NavigationButton.Configuration}"
+                            AutomationProperties.Name="Configuration workspace"
+                            AutomationProperties.HelpText="Open the Configuration workspace." />
+
+                    </StackPanel>
+                </ScrollViewer>
 
             </DockPanel>
         </Border>
@@ -265,7 +364,7 @@
             <Border
                 Grid.Row="0"
                 Padding="26,16"
-                BorderBrush="#293443"
+                BorderBrush="{StaticResource Brush.ControlBorder}"
                 BorderThickness="0,0,0,1">
 
                 <Grid>
@@ -284,8 +383,7 @@
                         <TextBlock
                             Text="Assess, understand, and improve your system."
                             Margin="0,4,0,0"
-                            FontSize="12"
-                            Opacity="0.65" />
+                            FontSize="12" Foreground="{StaticResource Brush.TextMuted}" />
 
                     </StackPanel>
 
@@ -294,8 +392,7 @@
                         Text="AEGIS"
                         VerticalAlignment="Center"
                         FontSize="12"
-                        FontWeight="SemiBold"
-                        Opacity="0.45" />
+                        FontWeight="SemiBold" Foreground="{StaticResource Brush.TextMuted}" />
 
                 </Grid>
             </Border>
@@ -316,7 +413,7 @@
                 <Border
                     Grid.Row="0"
                     Padding="24,14"
-                    BorderBrush="#293443"
+                    BorderBrush="{StaticResource Brush.ControlBorder}"
                     BorderThickness="0,0,0,1">
 
                     <Border.Style>
@@ -353,9 +450,9 @@
 
                             <TextBlock
                                 Text="ASSESSMENT SOURCE"
-                                FontSize="10"
+
                                 FontWeight="SemiBold"
-                                Opacity="0.65" />
+                                Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
 
                             <TextBlock
                                 Text="{Binding RepositoryPath,
@@ -419,8 +516,8 @@
             <Border
                 Grid.Row="2"
                 Padding="20,9"
-                Background="#111923"
-                BorderBrush="#293443"
+                Background="{StaticResource Brush.Panel}"
+                BorderBrush="{StaticResource Brush.ControlBorder}"
                 BorderThickness="0,1,0,0">
 
                 <Grid>
@@ -433,18 +530,17 @@
 
                         <TextBlock
                             Text="Workspace:"
-                            FontSize="11"
-                            Opacity="0.65" />
+
+                            Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
 
                         <TextBlock
                             Text="{Binding SelectedWorkspace}"
-                            Margin="6,0,18,0"
-                            FontSize="11" />
+                            Margin="6,0,18,0" Style="{StaticResource Text.Caption}" />
 
                         <TextBlock
                             Text="Analysis progress:"
-                            FontSize="11"
-                            Opacity="0.65" />
+
+                            Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
 
                         <ProgressBar
                             Width="140"
@@ -458,26 +554,26 @@
                         <TextBlock
                             Text="{Binding AnalysisProgress,
                                 StringFormat={}{0:F0}%}"
-                            FontSize="11"
-                            VerticalAlignment="Center" />
+
+                            VerticalAlignment="Center" Style="{StaticResource Text.Caption}" />
 
                         <TextBlock
                             Text="{Binding AnalysisStage}"
                             Margin="10,0,0,0"
-                            FontSize="11"
+
                             MaxWidth="380"
                             TextTrimming="CharacterEllipsis"
                             VerticalAlignment="Center"
-                            Foreground="{StaticResource Brush.TextMuted}" />
+                            Foreground="{StaticResource Brush.TextMuted}" Style="{StaticResource Text.Caption}" />
 
                     </StackPanel>
 
                     <TextBlock
                         Grid.Column="1"
                         Text="Architecture Intelligence Platform"
-                        FontSize="10"
+
                         VerticalAlignment="Center"
-                        Opacity="0.5" />
+                        Style="{StaticResource Text.Caption}" Foreground="{StaticResource Brush.TextMuted}" />
 
                 </Grid>
             </Border>

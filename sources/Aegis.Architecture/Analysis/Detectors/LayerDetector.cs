@@ -1,3 +1,4 @@
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies.Architecture;
 
@@ -55,7 +56,8 @@ internal static class LayerDetector
             var (layerName, confidence) = ResolveLayer(
                 module,
                 filesByModule[module],
-                layerHints);
+                layerHints,
+                context);
 
             var layer = new ProjectLayerContext
             {
@@ -74,7 +76,10 @@ internal static class LayerDetector
         // aggregated. Test projects and test-support modules retain their own
         // path-specific Tests layer without becoming production architecture layers.
         var productionLayers = context.Modules
-            .Where(module => !module.IsTestProject && !module.IsTestSupport)
+            .Where(module => !module.IsTestProject
+                && !module.IsTestSupport
+                && !module.Roles.Contains(ProjectModuleRole.Test)
+                && !module.Roles.Contains(ProjectModuleRole.TestSupport))
             .SelectMany(module => module.Layers);
 
         foreach (var group in productionLayers.GroupBy(
@@ -96,7 +101,8 @@ internal static class LayerDetector
     private static (string Name, double Confidence) ResolveLayer(
         ProjectModuleContext module,
         IReadOnlyCollection<string> moduleFiles,
-        IReadOnlyDictionary<string, string[]> layerHints)
+        IReadOnlyDictionary<string, string[]> layerHints,
+        ProjectArchitectureContext context)
     {
         var projectIdentifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -108,26 +114,8 @@ internal static class LayerDetector
                 Path.GetFileNameWithoutExtension(module.ProjectFile));
         }
 
-        // Explicit project semantics take precedence over broad naming hints.
-        // For example, a foundational "Base.Abstractions" module is classified
-        // as Infrastructure by module discovery; a generic "abstractions"
-        // hint must not incorrectly remap it to Contracts.
-        var inferredLayer = ResolveKnownLayerName(module.Type);
-
-        if (inferredLayer is not null)
-            return (inferredLayer, 0.95);
-
         var projectMatches = FindMatchingLayers(layerHints, projectIdentifiers);
-
-        if (projectMatches.Length == 1)
-            return (projectMatches[0], 0.9);
-
-        if (projectMatches.Length > 1)
-            return ($"Unclassified:{module.Name}", 0.25);
-
-        var folderIdentifiers = new HashSet<string>(
-            projectIdentifiers,
-            StringComparer.OrdinalIgnoreCase);
+        var folderIdentifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         AddIdentifiers(folderIdentifiers, Path.GetFileName(module.Path));
 
@@ -149,15 +137,100 @@ internal static class LayerDetector
             }
         }
 
+        folderIdentifiers.ExceptWith(projectIdentifiers);
         var folderMatches = FindMatchingLayers(layerHints, folderIdentifiers);
+
+        // A package manifest carries an explicit package identity that can
+        // disambiguate a directory-derived module type (for example, client-app
+        // under a directory named "ui"). Other project names remain supporting
+        // evidence and must not override a more specific resolved module type.
+        var hasExplicitPackageIdentity = string.Equals(
+            Path.GetFileName(module.ProjectFile),
+            "package.json",
+            StringComparison.OrdinalIgnoreCase);
+        if (hasExplicitPackageIdentity && projectMatches.Length == 1)
+            return (projectMatches[0], 0.9);
+
+        // Unity project markers establish a client application boundary. Asset
+        // folder names are implementation structure, not competing layer claims.
+        if (module.ProjectKind.Equals("UnityProject", StringComparison.OrdinalIgnoreCase))
+            return ("Client", 0.95);
+
+        // A resolved, specific module type remains authoritative over generic
+        // project-name tokens such as "Common". Independent source-folder evidence
+        // can still block a contradictory resolved type.
+        var inferredLayer = ResolveKnownLayerName(module.Type);
+        if (inferredLayer is not null)
+        {
+            if (folderMatches.Length == 1
+                && !folderMatches[0].Equals(inferredLayer, StringComparison.OrdinalIgnoreCase))
+            {
+                AddFallbackDiagnostic(
+                    context,
+                    module,
+                    "ModuleLayerHintsAmbiguous",
+                    "Module identity and independent source-folder hints identify conflicting architectural layers; a conservative fallback classification was applied pending an explicit mapping.");
+                return (ResolveFallbackLayer(module), 0.25);
+            }
+
+            return (inferredLayer, folderMatches.Length == 1 ? 0.85 : 0.95);
+        }
+
+        if (projectMatches.Length == 1 && folderMatches.Length == 1)
+        {
+            if (projectMatches[0].Equals(folderMatches[0], StringComparison.OrdinalIgnoreCase))
+                return (projectMatches[0], 0.9);
+
+            AddFallbackDiagnostic(
+                context,
+                module,
+                "ModuleLayerHintsAmbiguous",
+                "Project-name and source-folder hints identify conflicting architectural layers; a conservative fallback classification was applied pending an explicit mapping.");
+            return (ResolveFallbackLayer(module), 0.25);
+        }
+
+        if (projectMatches.Length == 1 && folderMatches.Length > 1)
+        {
+            AddFallbackDiagnostic(
+                context,
+                module,
+                "ModuleLayerHintsAmbiguous",
+                "A unique project-name hint conflicts with multiple source-folder hints; a conservative fallback classification was applied pending an explicit mapping.");
+            return (ResolveFallbackLayer(module), 0.25);
+        }
+
+        if (projectMatches.Length == 1)
+            return (projectMatches[0], 0.9);
 
         if (folderMatches.Length == 1)
             return (folderMatches[0], 0.85);
 
         if (folderMatches.Length > 1)
-            return ($"Unclassified:{module.Name}", 0.25);
+        {
+            AddFallbackDiagnostic(
+                context,
+                module,
+                "ModuleLayerHintsAmbiguous",
+                "Multiple source-folder layer hints matched with equal authority; a conservative fallback classification was applied pending an explicit mapping.");
+            return (ResolveFallbackLayer(module), 0.25);
+        }
 
-        return ($"Unclassified:{module.Name}", 0.5);
+        if (projectMatches.Length > 1)
+        {
+            AddFallbackDiagnostic(
+                context,
+                module,
+                "ModuleLayerHintsAmbiguous",
+                "Multiple project-name layer hints matched with equal authority and no unique source-folder hint resolved the conflict; a conservative fallback classification was applied.");
+            return (ResolveFallbackLayer(module), 0.25);
+        }
+
+        AddFallbackDiagnostic(
+            context,
+            module,
+            "ModuleLayerClassificationFallback",
+            "No project or source-folder convention identified an architectural layer; a conservative fallback classification was applied.");
+        return (ResolveFallbackLayer(module), 0.35);
     }
 
     private static string[] FindMatchingLayers(
@@ -238,6 +311,39 @@ internal static class LayerDetector
             .Select(char.ToLowerInvariant)
             .ToArray());
 
+    private static string ResolveFallbackLayer(ProjectModuleContext module)
+    {
+        if (module.IsTestProject || module.IsTestSupport)
+            return "Tests";
+        if (module.Roles.Contains(ProjectModuleRole.Shared))
+            return "Shared";
+        if (module.Roles.Contains(ProjectModuleRole.Frontend))
+            return "Presentation";
+        if (module.Roles.Contains(ProjectModuleRole.Backend))
+            return "Api";
+        if (module.Roles.Contains(ProjectModuleRole.Desktop))
+            return "Client";
+        return "Library";
+    }
+
+    private static void AddFallbackDiagnostic(
+        ProjectArchitectureContext context,
+        ProjectModuleContext module,
+        string code,
+        string message)
+    {
+        context.ArchitectureClassificationDiagnostics.Add(new ArchitectureClassificationDiagnostic
+        {
+            Code = code,
+            Severity = "Information",
+            Message = message,
+            Target = module.Name,
+            Language = module.Languages.Count == 1 ? module.Languages[0] : string.Join(", ", module.Languages),
+            ModulePath = module.Path,
+            AffectsCoverage = true
+        });
+    }
+
     private static string? ResolveKnownLayerName(string? type) =>
         type?.Trim().ToLowerInvariant() switch
         {
@@ -249,6 +355,8 @@ internal static class LayerDetector
             "presentation" => "Presentation",
             "consumer" => "Consumer",
             "client" => "Client",
+            "shared" => "Shared",
+            "library" => "Library",
             "test" => "Tests",
             "testsupport" => "Tests",
             "unity" => "Client",

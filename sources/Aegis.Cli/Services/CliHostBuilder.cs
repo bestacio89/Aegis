@@ -12,7 +12,7 @@ public static class CliHostBuilder
             .UseLog() // Franz Logging Integration
             .ConfigureServices(services =>
             {
-                services.AddSingleton<AegisArchitectureAnalysisRunner>(); // 👈 This line is key
+                services.AddScoped<AegisArchitectureAnalysisRunner>(); // 👈 This line is key
             })
             .Build();
 }

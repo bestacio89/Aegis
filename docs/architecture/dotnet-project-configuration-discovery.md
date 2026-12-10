@@ -1,0 +1,58 @@
+# Canonical .NET Project Configuration Discovery (D1-C2)
+
+## Purpose
+
+Aegis discovers .NET project configuration as immutable evidence. It does not evaluate MSBuild and does not claim that XML declarations represent the effective build configuration.
+
+The canonical registry is keyed by normalized project-file identity. Two `.csproj` files in the same directory remain two distinct projects.
+
+## Discovery topology
+
+```mermaid
+flowchart TD
+    A["Governed file inventory"] --> B["Enumerate every .csproj"]
+    B --> C["Normalize project-file identity"]
+    C --> D["Discover nearest Directory.Build.props"]
+    D --> E["Parse bounded XML declarations"]
+    E --> F["Traverse safe literal imports"]
+    F --> G["Discover nearest Directory.Build.targets"]
+    G --> H["Preserve provenance and condition chains"]
+    H --> I["Create immutable project and target snapshots"]
+    I --> J["Build canonical project-path registry"]
+    J --> K["Attach registry to ProjectArchitectureContext"]
+```
+
+## Evidence lifecycle
+
+```mermaid
+flowchart LR
+    A["XML declaration"] --> B["Declared"]
+    C["Literal import path"] --> D{"Exists inside workspace?"}
+    D -->|Yes| E["Resolved import path"]
+    D -->|No| F["Unavailable + diagnostic"]
+    G["Existing artifact"] --> H["Observed"]
+    B -. "No implicit promotion" .-> H
+    E -. "Path resolution only" .-> H
+```
+
+- **Declared** means the XML contains the declaration.
+- **Resolved** means a literal import path was safely resolved to an existing file inside the governed workspace. It does not mean the import condition evaluated to true.
+- **Observed** is reserved for evidence read from an existing artifact. D1-C2 does not manufacture observed values from XML.
+- **Unavailable** means the value or traversal could not be established safely.
+
+## Import and safety policy
+
+- Parse XML as data only. DTD processing and external XML resolution are disabled.
+- Never invoke MSBuild, restore, build, generators, targets, tasks, shell commands or project-controlled scripts.
+- Expand only the known `$(MSBuildThisFileDirectory)` token. Other property/item/metadata expressions and wildcards remain unavailable.
+- Preserve import expressions, source file, conditions and resolved path where applicable.
+- Combine inherited import conditions with local property/item conditions; do not evaluate either.
+- Reject traversal outside the governed workspace.
+- Stop import cycles and enforce file-size, cumulative-byte, import-count, import-depth and project-count limits.
+- Do not traverse reparse-point directories through the governed file inventory.
+- The nearest governed `Directory.Build.props` and `Directory.Build.targets` are discovered independently. External ancestor files are not read.
+- SDK implicit imports are not expanded. Their absence is a known coverage limitation, not an empty configuration claim.
+
+## Current checkpoint boundary
+
+D1-C2 creates the canonical registry and attaches it before module detection. Existing module, framework, dependency and semantic consumers are intentionally not migrated here; that is D1-C3/D1-C4. Until those migrations are complete, legacy consumers may still independently interpret project XML. The registry is the canonical evidence source being established, but this checkpoint does not yet claim all consumers use it.

@@ -1,7 +1,10 @@
 ﻿using System.Text.Json;
 
 using Aegis.Architecture.Analysis;
+using Aegis.Architecture.Analysis.Classification;
+using Aegis.Architecture.Analysis.Detectors;
 using Aegis.Architecture.RuleEngines;
+using Aegis.Architecture.Analysis.Semantics;
 using Aegis.Shared.Architecture.Models;
 using Microsoft.Extensions.Logging;
 
@@ -27,14 +30,23 @@ public sealed class AegisArchitectureAnalyzer
 {
     private readonly RuleEngine _ruleEngine;
     private readonly ILogger<AegisArchitectureAnalyzer> _logger;
+    private readonly JavaSemanticAnalysisOrchestrator? _semanticAnalysisOrchestrator;
+    private readonly SemanticAnalysisPipeline? _semanticAnalysisPipeline;
 
 
     public AegisArchitectureAnalyzer(
         RuleEngine ruleEngine,
-        ILogger<AegisArchitectureAnalyzer> logger)
+        ILogger<AegisArchitectureAnalyzer> logger,
+        JavaSemanticAnalysisOrchestrator? semanticAnalysisOrchestrator = null,
+        SemanticAnalysisPipeline? semanticAnalysisPipeline = null)
     {
+        ArgumentNullException.ThrowIfNull(ruleEngine);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _ruleEngine = ruleEngine;
         _logger = logger;
+        _semanticAnalysisOrchestrator = semanticAnalysisOrchestrator;
+        _semanticAnalysisPipeline = semanticAnalysisPipeline;
     }
 
 
@@ -70,17 +82,34 @@ public sealed class AegisArchitectureAnalyzer
 
 
 
+        if (_semanticAnalysisPipeline is not null)
+        {
+            await _semanticAnalysisPipeline.AnalyzeAsync(context, token)
+                .ConfigureAwait(false);
+        }
+        else if (_semanticAnalysisOrchestrator is not null)
+        {
+            await _semanticAnalysisOrchestrator.AnalyzeAsync(context, token)
+                .ConfigureAwait(false);
+
+            // The Java orchestrator supplies raw semantic evidence. Apply the same
+            // declarative architecture map and provider-neutral projection used by
+            // the full semantic pipeline.
+            var architectureMap = await ArchitectureMapConfigurationLoader.LoadAsync(
+                context.RootPath,
+                token).ConfigureAwait(false);
+
+            SemanticAnalysisPipeline.ProjectArchitectureComponents(
+                context,
+                architectureMap.Configuration);
+            context.ArchitectureClassificationDiagnostics.InsertRange(0, architectureMap.Diagnostics);
+        }
+
         var report =
             await _ruleEngine.RunAsync(
                 projectPath,
                 context,
                 token);
-
-        if (context.DiscoveryDiagnostics.Count > 0)
-        {
-            report.Diagnostics.AddRange(context.DiscoveryDiagnostics);
-            report.Metrics.AssessmentComplete = false;
-        }
 
         EnrichReportContext(
             report,
@@ -129,6 +158,44 @@ public sealed class AegisArchitectureAnalyzer
 
         report.TotalFilesScanned =
             context.FileCount;
+
+        report.Diagnostics.RemoveAll(diagnostic =>
+            string.Equals(diagnostic.Source, "ArchitectureClassification", StringComparison.Ordinal));
+
+        foreach (var diagnostic in context.ArchitectureClassificationDiagnostics)
+        {
+            report.Diagnostics.Add(new AnalysisDiagnostic
+            {
+                Code = diagnostic.Code,
+                Component = nameof(ArchitecturalComponentClassifier),
+                Source = "ArchitectureClassification",
+                Severity = diagnostic.Severity,
+                Message = diagnostic.Message,
+                Target = diagnostic.Target
+                    ?? diagnostic.CodeComponentId
+                    ?? diagnostic.MappingId,
+                Language = diagnostic.Language,
+                ProjectPath = diagnostic.ModulePath,
+                AffectsCoverage = diagnostic.AffectsCoverage
+            });
+        }
+
+        report.Diagnostics.RemoveAll(diagnostic =>
+            string.Equals(diagnostic.Source, "ArchitecturalDependencyProjection", StringComparison.Ordinal));
+
+        foreach (var diagnostic in context.ArchitecturalDependencyProjectionDiagnostics)
+        {
+            report.Diagnostics.Add(new AnalysisDiagnostic
+            {
+                Code = diagnostic.Code,
+                Component = nameof(ArchitecturalComponentDependencyProjector),
+                Source = "ArchitecturalDependencyProjection",
+                Severity = "Warning",
+                Message = diagnostic.Message,
+                Target = $"{diagnostic.SourceCodeComponentId} -> {diagnostic.TargetCodeComponentId}",
+                AffectsCoverage = diagnostic.AffectsCoverage
+            });
+        }
     }
 
 
@@ -136,6 +203,11 @@ public sealed class AegisArchitectureAnalyzer
     private static ArchitectureEvaluatorResult BuildContextFact(
         ProjectArchitectureContext context)
     {
+        var classifiedCodeContainerCount = context.ArchitecturalComponentMemberships.Count(
+            membership => membership.ArchitecturalComponentId is not null);
+        var unclassifiedCodeContainerCount = context.ArchitecturalComponentMemberships.Count
+            - classifiedCodeContainerCount;
+
         return new ArchitectureEvaluatorResult(
             "ProjectContextFact",
             context.RootPath)
@@ -164,7 +236,37 @@ public sealed class AegisArchitectureAnalyzer
                     context.DiscoveryDiagnostics.Count,
 
                 ["ExcludedPathEntryCount"] =
-                    context.ExcludedEntriesByReason.Values.Sum()
+                    context.ExcludedEntriesByReason.Values.Sum(),
+
+                ["ArchitecturalComponentCount"] =
+                    context.ArchitecturalComponents.Count,
+
+                ["ClassifiedCodeContainerCount"] =
+                    classifiedCodeContainerCount,
+
+                ["UnclassifiedCodeContainerCount"] =
+                    unclassifiedCodeContainerCount,
+
+                ["ArchitectureClassificationDiagnosticCount"] =
+                    context.ArchitectureClassificationDiagnostics.Count,
+
+                ["CodeContainerInternalDependencyCount"] =
+                    context.ArchitectureComponentInternalDependencies.Count,
+
+                ["ArchitecturalComponentDependencyCount"] =
+                    context.ArchitecturalComponentDependencies.Count,
+
+                ["ProductionArchitecturalComponentDependencyCount"] =
+                    context.ProductionArchitecturalComponentDependencies.Count,
+
+                ["TestArchitecturalComponentDependencyCount"] =
+                    context.TestArchitecturalComponentDependencies.Count,
+
+                ["InternalArchitecturalComponentDependencyCount"] =
+                    context.InternalArchitecturalComponentDependencies.Count,
+
+                ["ArchitecturalDependencyProjectionDiagnosticCount"] =
+                    context.ArchitecturalDependencyProjectionDiagnostics.Count
             },
 
             Metadata =

@@ -1,16 +1,7 @@
 name: WPF build validation
 
 on:
-  pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - ready_for_review
-  push:
-    branches:
-      - main
-      - develop
+  workflow_call:
 
 permissions:
   contents: read
@@ -23,9 +14,18 @@ jobs:
   wpf-build:
     name: Build WPF desktop application
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Package Eclipse JDT worker and private runtime
+        uses: ./.github/actions/package-java-worker
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -37,3 +37,26 @@ jobs:
 
       - name: Build WPF application
         run: dotnet build sources/Aegis.App.WPF/Aegis.Wpf.csproj --configuration Release --no-restore
+
+      - name: Restore WPF ViewModel tests
+        run: dotnet restore tests/Aegis.Wpf.Tests/Aegis.Wpf.Tests.csproj
+
+      - name: Run WPF ViewModel tests
+        timeout-minutes: 16
+        shell: pwsh
+        run: |
+          $resultsDirectory = Join-Path $PWD 'artifacts/test-results/Aegis.Wpf.Tests'
+          New-Item -ItemType Directory -Path $resultsDirectory -Force | Out-Null
+
+          dotnet test tests/Aegis.Wpf.Tests/Aegis.Wpf.Tests.csproj --configuration Release --no-restore --logger "console;verbosity=normal" --logger "trx;LogFileName=Aegis.Wpf.Tests.trx" --results-directory $resultsDirectory --blame-hang-timeout 14m --blame-hang-dump-type mini --diag (Join-Path $resultsDirectory 'vstest-diag.log')
+          if ($LASTEXITCODE -ne 0) {
+            throw "WPF ViewModel tests failed or exceeded the hang threshold. Exit code: $LASTEXITCODE"
+          }
+
+      - name: Upload WPF test and diagnostic results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wpf-test-results
+          path: artifacts/test-results/**
+          if-no-files-found: warn

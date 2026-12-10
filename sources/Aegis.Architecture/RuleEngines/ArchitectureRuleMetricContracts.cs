@@ -46,6 +46,8 @@ internal static class ArchitectureRuleMetricContracts
 
                 ["AEG-DES-BLD001"] = ["BuilderPatternEvaluator"],
                 ["AEG-DES-CMD001"] = ["CommandPatternEvaluator"],
+                ["AEG-DES-MEDI001"] = ["MediatorApplicabilityEvidenceEvaluator"],
+                ["AEG-DES-MEDI002"] = ["MediatorSemanticEvidenceEvaluator"],
                 ["AEG-DES-DEC001"] = ["DecoratorPatternEvaluator"],
                 ["AEG-DES-FAC001"] = ["FacadePatternEvaluator"],
                 ["AEG-DES-FAC002"] = ["FacadePatternEvaluator"],
@@ -104,8 +106,6 @@ internal static class ArchitectureRuleMetricContracts
                 ["AEG-DES-FACR001"] = ("FactoryPatternEvaluator", "FactoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-FACR002"] = ("FactoryPatternEvaluator", "FactoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-GOD001"] = ("GodClassEvaluator", "ClassCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
-                ["AEG-DES-MEDI001"] = ("MediatorPatternEvaluator", "MediatorImplementationCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
-                ["AEG-DES-MEDI002"] = ("MediatorPatternEvaluator", "MediatorImplementationCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-OBS001"] = ("ObserverPatternEvaluator", "ObserverCandidateCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-OBS002"] = ("ObserverPatternEvaluator", "ObserverCandidateCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
                 ["AEG-DES-REPO001"] = ("RepositoryPatternEvaluator", "RepositoryCount", "UnreadableFiles", "AnalyzedFiles", "DiscoveredFiles"),
@@ -124,8 +124,6 @@ internal static class ArchitectureRuleMetricContracts
                     "ErrorHandlingEvaluator currently measures catch/except blocks without recognized logging or rethrowing indicators. This is not operation-level error-handling coverage and can misclassify legitimate fallback handling; retain as diagnostic until semantic handling analysis exists.",
                 ["AEG-DES-ADM001"] =
                     "AnemicDomainModelEvaluator currently emits lexical state-to-method heuristics and explicitly does not establish domain-model role or behavior semantics. Keep the metric diagnostic-only until candidate identification and behavior analysis are compiler-backed.",
-                ["AEG-DES-MEDI001"] =
-                    "MediatorPatternEvaluator currently emits lexical adoption and service-like call signals, not a validated mediator-coupling index. Pattern usage or service-like calls alone do not prove excessive mediator centralization.",
                 ["AEG-DES-CIRC001"] =
                     "No dedicated pattern-circular-reference producer exists yet; CircularDependencyEvaluator measures module dependency cycles and is not a semantic substitute.",
                 ["AEG-DES-OVER001"] =
@@ -146,7 +144,6 @@ internal static class ArchitectureRuleMetricContracts
                 ["AEG-DES-BLD002"] = "BuilderPatternEvaluator treats internal mutation without a fluent return as a mutability violation. Builder implementations commonly mutate internal state while being configured; this heuristic does not prove externally exposed mutable state, so keep diagnostic-only until member accessibility and object-state semantics are resolved.",
                 ["AEG-DES-FACR002"] = "FactoryPatternEvaluator measures instantiation inside factory candidates, where construction is expected; it does not measure direct construction outside a factory boundary.",
                 ["AEG-DES-CMD002"] = "CommandPatternEvaluator pairs command and handler names but does not measure handler overloads.",
-                ["AEG-DES-MEDI002"] = "MediatorPatternEvaluator does not resolve direct handler calls independently from service-like coupling signals.",
                 ["AEG-DES-OBS002"] = "ObserverPatternEvaluator does not emit a file-scope observer coupling index.",
                 ["AEG-DES-SING002"] = "SingletonPatternEvaluator does not currently measure global-state usage.",
                 ["AEG-PERF-R3"] = "No runtime allocation profiler is integrated; static lexical analysis cannot claim a memory allocation rate.",
@@ -305,6 +302,78 @@ internal static class ArchitectureRuleMetricContracts
 
         return RuleProducerContracts.TryGetValue(ruleId, out var producers)
             && producers.Contains(producerName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Recognizes narrowly declared incomplete evidence for MEDI001 and
+    /// Repository abstraction adherence. An absent producer or arbitrary
+    /// missing metric is never sufficient to establish this disposition.
+    /// </summary>
+    public static bool TryGetExplicitIncompleteMetricEvidence(
+        ArchitectureRuleDefinition rule,
+        ArchitectureEvaluatorResult fact,
+        out string reason)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(fact);
+
+        reason = string.Empty;
+
+        if (string.Equals(rule.Id, "AEG-DES-REPO001", StringComparison.OrdinalIgnoreCase))
+        {
+            var resolutionStatus = fact.Metadata?.GetValueOrDefault("InterfaceResolutionStatus");
+            var hasIncompleteResolutionStatus =
+                string.Equals(resolutionStatus, "BaseClass", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolutionStatus, "Ambiguous", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolutionStatus, "DeclaredInUnreachableProject", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolutionStatus, "Unresolved", StringComparison.OrdinalIgnoreCase);
+
+            if (rule.Scope != RuleEvaluationScope.File
+                || !string.Equals(rule.MetricKey, "InterfaceAdherence", StringComparison.Ordinal)
+                || !IsDeclaredProducer(rule.Id, fact.Source)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("EvaluationScope"),
+                    "File",
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("AnalysisComplete"),
+                    bool.FalseString,
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("MetricStatus.InterfaceAdherence"),
+                    "InsufficientEvidence",
+                    StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(
+                    fact.Metadata?.GetValueOrDefault("MetricStatus.RepositoryComplianceScore"),
+                    "InsufficientEvidence",
+                    StringComparison.OrdinalIgnoreCase)
+                || !hasIncompleteResolutionStatus)
+            {
+                return false;
+            }
+
+            reason = fact.Metadata?.GetValueOrDefault("InterfaceResolutionReason")
+                ?? "Repository interface adherence was withheld because the declared base-type relationship could not be resolved with sufficient evidence.";
+
+            return true;
+        }
+
+        if (!string.Equals(rule.Id, "AEG-DES-MEDI001", StringComparison.OrdinalIgnoreCase)
+            || rule.Scope != RuleEvaluationScope.Project
+            || !IsDeclaredProducer(rule.Id, fact.Source)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("EvaluationScope"), "Project", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("ProjectionStatus"), "Incomplete", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("AnalysisComplete"), bool.FalseString, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("MetricStatus.MediatorApplicabilityCandidateCount"), "InsufficientEvidence", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(fact.Metadata?.GetValueOrDefault("RuntimeExecutionEstablished"), bool.FalseString, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        reason = fact.Metadata?.GetValueOrDefault("CandidateProjectionReason")
+            ?? "MEDI001 withheld its candidate count because production semantic evidence is incomplete.";
+
+        return true;
     }
 
     /// <summary>
@@ -520,7 +589,9 @@ internal static class ArchitectureRuleMetricContracts
         new Dictionary<string, MetricSemanticsContract>(StringComparer.OrdinalIgnoreCase)
         {
             ["AEG-DES-FAC002"] = new("PublicSurfaceRatio", "RatioOfConfiguredMaximum", ComparisonOperator.GreaterThan, 0.0, 0.0, 1.0),
-            ["AEG-DES-GOD001"] = new("GodClassSeverity", "MinimumOfLineAndMethodLimitRatios", ComparisonOperator.GreaterThan, 0.0, 1.0, null)
+            ["AEG-DES-GOD001"] = new("GodClassSeverity", "MinimumOfLineAndMethodLimitRatios", ComparisonOperator.GreaterThan, 0.0, 1.0, null),
+            ["AEG-DES-MEDI001"] = new("MediatorApplicabilityCandidateCount", "DistinctProductionSourceMethodCoordinationCandidateCount", ComparisonOperator.GreaterThan, 0.0, 0.0, null),
+            ["AEG-DES-MEDI002"] = new("MediatorDirectCallCount", "ResolvedProductionSourceCallSiteCount", ComparisonOperator.GreaterThan, 1.0, 0.0, null)
         };
 
     public static bool TryValidateMetricContract(ArchitectureRuleDefinition rule, ArchitectureEvaluatorResult fact, double value, double threshold, out string reason)
@@ -625,12 +696,6 @@ internal static class ArchitectureRuleMetricContracts
         ArgumentNullException.ThrowIfNull(context);
 
         reason = string.Empty;
-
-        if (IsCSharpOnlyNamingRule(rule.Id) && !HasCSharpEvidence(context))
-        {
-            reason = $"Rule '{rule.Id}' applies only when the repository contains C# field/property declarations.";
-            return false;
-        }
 
         if (IsLayerBoundaryRule(rule.Id)
             && ArchitectureLayerApplicability.IsMultiProjectWithoutLayerBoundaryModel(context))
@@ -765,12 +830,22 @@ internal static class ArchitectureRuleMetricContracts
             return false;
         }
 
-        if (IsCSharpOnlyNamingRule(rule.Id))
+        if (string.Equals(rule.Id, "AEG-DES-MEDI002", StringComparison.OrdinalIgnoreCase))
         {
-            var language = fact.Metadata?.GetValueOrDefault("Language");
-            if (!string.Equals(language, "C#", StringComparison.OrdinalIgnoreCase))
+            var metadata = fact.Metadata;
+            if (metadata is null
+                || !string.Equals(metadata.GetValueOrDefault("ProjectionStatus"), "Complete", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("SemanticIndexStatus"), "Complete", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("SemanticEvidenceLevel"), "Observed", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("MediatorSourceOwnership"), "Production", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(metadata.GetValueOrDefault("RuntimeExecutionEstablished"), bool.FalseString, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(metadata.GetValueOrDefault("DirectHandlerEvidenceIds"))
+                || !fact.Metrics.TryGetValue(rule.MetricKey, out var directCallCount)
+                || !double.IsFinite(directCallCount)
+                || directCallCount < 1)
             {
-                reason = $"Rule '{rule.Id}' applies only to C# field/property declarations.";
+                reason =
+                    $"Rule '{rule.Id}' requires complete, unambiguous, production-owned semantic direct-handler call-site evidence; diagnostic, test, unknown-ownership, incomplete, and empty observations are not eligible.";
                 return false;
             }
         }
@@ -787,9 +862,6 @@ internal static class ArchitectureRuleMetricContracts
             reason = $"Rule '{rule.Id}' is not applicable because this file contains no declarations of the required kind.";
             return false;
         }
-
-        if (IsCSharpOnlyNamingRule(rule.Id))
-            return true;
 
         if (!FrontendRuleScopes.TryGetValue(rule.Id, out var targetScope))
             return true;
@@ -839,19 +911,14 @@ internal static class ArchitectureRuleMetricContracts
         || ruleId.Equals("AEG-ARCH-R3", StringComparison.OrdinalIgnoreCase)
         || ruleId.Equals("AEG-ARCH-R5", StringComparison.OrdinalIgnoreCase);
 
-    private static bool HasCSharpEvidence(ProjectArchitectureContext context) =>
-        string.Equals(context.Language, "C#", StringComparison.OrdinalIgnoreCase)
-        || context.Modules.Any(module =>
-            module.Languages.Any(language =>
-                string.Equals(language, "C#", StringComparison.OrdinalIgnoreCase)));
-
-    private static bool IsCSharpOnlyNamingRule(string ruleId) =>
-        ruleId.Equals("AEG-NAM-R8", StringComparison.OrdinalIgnoreCase)
-        || ruleId.Equals("AEG-NAM-R9", StringComparison.OrdinalIgnoreCase);
-
     private static string? GetNamingDeclarationCountKey(string ruleId) =>
         ruleId.ToUpperInvariant() switch
         {
+            "AEG-NAM-R1" => "TypesAnalyzed",
+            "AEG-NAM-R2" => "InterfacesAnalyzed",
+            "AEG-NAM-R3" => "MethodsAnalyzed",
+            "AEG-NAM-R4" => "VariablesAnalyzed",
+            "AEG-NAM-R6" => "DeclarationsAnalyzed",
             "AEG-NAM-R7" => "ConstantsAnalyzed",
             "AEG-NAM-R8" => "FieldsAnalyzed",
             "AEG-NAM-R9" => "PropertiesAnalyzed",

@@ -1,0 +1,137 @@
+name: Aegis CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      validation_scope:
+        description: Select changed-only validation or the complete CI matrix
+        required: true
+        type: choice
+        default: full
+        options: [full, changed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegis-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-impact:
+    name: Resolve validation impact
+    runs-on: ubuntu-latest
+    outputs:
+      non_wpf: ${{ steps.impact.outputs.non_wpf }}
+      wpf: ${{ steps.impact.outputs.wpf }}
+      java: ${{ steps.impact.outputs.java }}
+      kotlin: ${{ steps.impact.outputs.kotlin }}
+      python: ${{ steps.impact.outputs.python }}
+      performance: ${{ steps.impact.outputs.performance }}
+      summary: ${{ steps.impact.outputs.summary }}
+    steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test change-impact resolver
+        shell: pwsh
+        run: ./tests/ci/Resolve-CiImpact.Tests.ps1
+      - name: Resolve changed-file impact
+        id: impact
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CURRENT_SHA: ${{ github.sha }}
+          DISPATCH_SCOPE: ${{ inputs.validation_scope || 'full' }}
+        run: ./.github/scripts/Resolve-CiImpact.ps1
+
+  non-wpf:
+    name: Non-WPF quality gates
+    needs: resolve-impact
+    if: needs.resolve-impact.outputs.non_wpf == 'true'
+    uses: ./.github/workflows/architecture-tests.yml
+
+  wpf:
+    name: WPF build and ViewModel validation
+    needs: resolve-impact
+    if: needs.resolve-impact.outputs.wpf == 'true'
+    uses: ./.github/workflows/wpf-build.yml
+
+  java:
+    name: Java semantic worker validation
+    needs: resolve-impact
+    if: needs.resolve-impact.outputs.java == 'true'
+    uses: ./.github/workflows/java-semantic-worker.yml
+
+  kotlin:
+    name: Kotlin semantic worker validation
+    needs: resolve-impact
+    if: needs.resolve-impact.outputs.kotlin == 'true'
+    uses: ./.github/workflows/kotlin-semantic-worker.yml
+
+  python:
+    name: Python semantic worker validation
+    needs: resolve-impact
+    if: needs.resolve-impact.outputs.python == 'true'
+    uses: ./.github/workflows/python-semantic-worker.yml
+
+  performance:
+    name: Architecture performance baseline
+    needs: resolve-impact
+    if: needs.resolve-impact.outputs.performance == 'true'
+    uses: ./.github/workflows/architecture-performance.yml
+
+  aggregate:
+    name: Required aggregate result
+    if: always()
+    needs: [resolve-impact, non-wpf, wpf, java, kotlin, python, performance]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate selected gate outcomes
+        shell: pwsh
+        env:
+          RESOLVER_RESULT: ${{ needs.resolve-impact.result }}
+          NON_WPF_SELECTED: ${{ needs.resolve-impact.outputs.non_wpf }}
+          NON_WPF_RESULT: ${{ needs.non-wpf.result }}
+          WPF_SELECTED: ${{ needs.resolve-impact.outputs.wpf }}
+          WPF_RESULT: ${{ needs.wpf.result }}
+          JAVA_SELECTED: ${{ needs.resolve-impact.outputs.java }}
+          JAVA_RESULT: ${{ needs.java.result }}
+          KOTLIN_SELECTED: ${{ needs.resolve-impact.outputs.kotlin }}
+          KOTLIN_RESULT: ${{ needs.kotlin.result }}
+          PYTHON_SELECTED: ${{ needs.resolve-impact.outputs.python }}
+          PYTHON_RESULT: ${{ needs.python.result }}
+          PERFORMANCE_SELECTED: ${{ needs.resolve-impact.outputs.performance }}
+          PERFORMANCE_RESULT: ${{ needs.performance.result }}
+        run: |
+          if ($env:RESOLVER_RESULT -ne 'success') {
+            throw "Change-impact resolution completed as '$($env:RESOLVER_RESULT)'."
+          }
+          $gates = @(
+            @{ Name = 'Non-WPF'; Selected = $env:NON_WPF_SELECTED; Result = $env:NON_WPF_RESULT },
+            @{ Name = 'WPF'; Selected = $env:WPF_SELECTED; Result = $env:WPF_RESULT },
+            @{ Name = 'Java'; Selected = $env:JAVA_SELECTED; Result = $env:JAVA_RESULT },
+            @{ Name = 'Kotlin'; Selected = $env:KOTLIN_SELECTED; Result = $env:KOTLIN_RESULT },
+            @{ Name = 'Python'; Selected = $env:PYTHON_SELECTED; Result = $env:PYTHON_RESULT },
+            @{ Name = 'Performance'; Selected = $env:PERFORMANCE_SELECTED; Result = $env:PERFORMANCE_RESULT }
+          )
+          $failures = [System.Collections.Generic.List[string]]::new()
+          foreach ($gate in $gates) {
+            if ($gate.Selected -eq 'true' -and $gate.Result -ne 'success') {
+              $failures.Add("$($gate.Name): selected but completed as '$($gate.Result)'")
+            }
+          }
+          if ($failures.Count -gt 0) {
+            $failures | ForEach-Object { Write-Error $_ }
+            throw 'One or more selected CI gates did not succeed.'
+          }
+          $executed = @($gates | Where-Object { $_.Selected -eq 'true' }).Count
+          Write-Host "Aggregate CI succeeded. Selected gates: $executed/$($gates.Count)."
+          if ($executed -eq 0) { Write-Host 'Documentation-only change; no code-validation gates were required.' }

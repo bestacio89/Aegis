@@ -11,17 +11,24 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aegis.Wpf.ViewModels;
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
-    private readonly AegisArchitectureAnalysisRunner _runner;
+    private readonly IServiceScopeFactory _scopeFactory;
 
     private readonly ArchitectureOverviewViewModel _architectureOverview;
-    private readonly DependencyGraphViewModel _dependencyGraph = new();
-    private readonly RelationshipLedgerViewModel _relationshipLedger = new();
+    private readonly ArchitectureGraphViewOptions _architectureGraphOptions = new();
+    private readonly DependencyGraphViewModel _dependencyGraph;
+    private readonly SystemLandscapeViewModel _systemLandscape;
+    private readonly SystemTopologyViewModel _systemTopology;
+    private readonly ClassificationIntelligenceViewModel _businessView;
+    private readonly ClassificationIntelligenceViewModel _servicesView;
+    private readonly RelationshipLedgerViewModel _relationshipLedger;
+    private readonly UnprojectedEvidenceViewModel _unprojectedEvidence;
     private readonly SectionDashboardViewModel _sectionDashboard;
     private readonly LayerDashboardViewModel _layerDashboard;
     private readonly RuleDashboardViewModel _ruleDashboard;
@@ -40,9 +47,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private object? _activeWorkspaceViewModel;
     private string? _selectedWorkspace;
     private string _selectedExportFormat = "pdf";
+    private bool _isArchitectureNavigationExpanded = true;
+    private bool _isSecurityNavigationExpanded = true;
 
     public MainViewModel(
-        AegisArchitectureAnalysisRunner runner,
+        IServiceScopeFactory scopeFactory,
         ArchitectureOverviewViewModel architectureOverview,
         SectionDashboardViewModel sectionDashboard,
         LayerDashboardViewModel layerDashboard,
@@ -51,8 +60,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SecurityWorkspaceViewModel securityWorkspace,
         ConfigurationWorkspaceViewModel configurationWorkspace)
     {
-        _runner = runner;
+        _scopeFactory = scopeFactory;
 
+        _dependencyGraph = new DependencyGraphViewModel(_architectureGraphOptions);
+        _systemLandscape = new SystemLandscapeViewModel(_architectureGraphOptions);
+        _systemTopology = new SystemTopologyViewModel(_systemLandscape);
+        var classificationProjectionBuilder = new ClassificationIntelligenceProjectionBuilder();
+        _businessView = new ClassificationIntelligenceViewModel(classificationProjectionBuilder, businessView: true);
+        _servicesView = new ClassificationIntelligenceViewModel(classificationProjectionBuilder, businessView: false);
+        _relationshipLedger = new RelationshipLedgerViewModel(_architectureGraphOptions);
+        _unprojectedEvidence = new UnprojectedEvidenceViewModel();
         _architectureOverview = architectureOverview;
         _sectionDashboard = sectionDashboard;
         _layerDashboard = layerDashboard;
@@ -63,14 +80,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _configurationWorkspace = configurationWorkspace;
 
         _architectureWorkspace = new ArchitectureWorkspaceViewModel(
+            new SystemOverviewViewModel(_systemLandscape),
+            _systemTopology,
             _architectureOverview,
             _dependencyGraph,
             _relationshipLedger,
+            _unprojectedEvidence,
+            _businessView,
+            _servicesView,
             _sectionDashboard,
             _layerDashboard,
             _ruleDashboard,
             _findingsLedger,
             _reportVisualization);
+        _architectureWorkspace.PropertyChanged += HandleArchitectureWorkspacePropertyChanged;
+        _securityWorkspace.PropertyChanged += HandleSecurityWorkspacePropertyChanged;
 
         SelectRepositoryCommand =
             new RelayCommand(ExecuteSelectRepository);
@@ -88,8 +112,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             new RelayCommand(ShowArchitectureWorkspace);
 
         ShowSecurityWorkspaceCommand =
-            new RelayCommand(() =>
-                ShowWorkspace(_securityWorkspace, "Security"));
+            new RelayCommand(ShowSecurityWorkspace);
 
         ShowConfigurationWorkspaceCommand =
             new RelayCommand(() =>
@@ -108,9 +131,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ShowReportVisualizationCommand =
             new RelayCommand(() => ShowArchitectureTab("Reports"));
 
-        foreach (var format in _runner.AvailableExportFormats)
+        using (var scope = _scopeFactory.CreateScope())
         {
-            ExportFormats.Add(format);
+            var runner = scope.ServiceProvider
+                .GetRequiredService<AegisArchitectureAnalysisRunner>();
+
+            foreach (var format in runner.AvailableExportFormats)
+            {
+                ExportFormats.Add(format);
+            }
         }
 
         // Start in the Architecture workspace.
@@ -149,6 +178,59 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set => SetField(ref _selectedWorkspace, value);
     }
 
+    public ObservableCollection<ArchitectureTab> ArchitectureTabs => _architectureWorkspace.Tabs;
+
+    public ArchitectureTab? SelectedArchitectureTab
+    {
+        get => _architectureWorkspace.SelectedTab;
+        set
+        {
+            if (value is null || ReferenceEquals(_architectureWorkspace.SelectedTab, value))
+            {
+                return;
+            }
+
+            if (_architectureWorkspace.SelectTabByIdentity(value))
+            {
+                ShowArchitectureWorkspace();
+            }
+        }
+    }
+
+    public bool IsArchitectureNavigationExpanded
+    {
+        get => _isArchitectureNavigationExpanded;
+        set => SetField(ref _isArchitectureNavigationExpanded, value);
+    }
+
+    public ObservableCollection<SecurityTab> SecurityTabs => _securityWorkspace.Tabs;
+
+    public SecurityTab? SelectedSecurityTab
+    {
+        get => _securityWorkspace.SelectedTab;
+        set
+        {
+            if (value is null || ReferenceEquals(_securityWorkspace.SelectedTab, value))
+            {
+                return;
+            }
+
+            if (!_securityWorkspace.Tabs.Contains(value))
+            {
+                return;
+            }
+
+            _securityWorkspace.SelectedTab = value;
+            ShowSecurityWorkspace();
+        }
+    }
+
+    public bool IsSecurityNavigationExpanded
+    {
+        get => _isSecurityNavigationExpanded;
+        set => SetField(ref _isSecurityNavigationExpanded, value);
+    }
+
     public string SelectedExportFormat
     {
         get => _selectedExportFormat;
@@ -182,9 +264,38 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public ICommand ShowReportVisualizationCommand { get; }
 
+    private void HandleArchitectureWorkspacePropertyChanged(
+        object? sender,
+        PropertyChangedEventArgs eventArgs)
+    {
+        if (eventArgs.PropertyName == nameof(ArchitectureWorkspaceViewModel.SelectedTab))
+        {
+            PropertyChanged?.Invoke(
+                this,
+                new PropertyChangedEventArgs(nameof(SelectedArchitectureTab)));
+        }
+    }
+
+    private void HandleSecurityWorkspacePropertyChanged(
+        object? sender,
+        PropertyChangedEventArgs eventArgs)
+    {
+        if (eventArgs.PropertyName == nameof(SecurityWorkspaceViewModel.SelectedTab))
+        {
+            PropertyChanged?.Invoke(
+                this,
+                new PropertyChangedEventArgs(nameof(SelectedSecurityTab)));
+        }
+    }
+
     private void ShowArchitectureWorkspace()
     {
         ShowWorkspace(_architectureWorkspace, "Architecture");
+    }
+
+    private void ShowSecurityWorkspace()
+    {
+        ShowWorkspace(_securityWorkspace, "Security");
     }
 
     private void ShowArchitectureTab(string tabName)
@@ -257,7 +368,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
                     : $"{update.Stage}: {update.Detail}";
             });
 
-            var result = await _runner.RunSessionAsync(
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var runner = scope.ServiceProvider
+                .GetRequiredService<AegisArchitectureAnalysisRunner>();
+
+            var result = await runner.RunSessionAsync(
                 RepositoryPath,
                 policyPath: null,
                 progress: progress);
@@ -295,8 +410,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ProjectArchitectureContext context)
     {
         _architectureOverview.Update(report, context);
+        _systemLandscape.Update(context);
+        _systemTopology.RefreshProjection();
         _dependencyGraph.Update(context);
         _relationshipLedger.Update(context);
+        _unprojectedEvidence.Update(context);
+        _businessView.Update(context);
+        _servicesView.Update(context);
         _layerDashboard.Update(report);
         _sectionDashboard.Update(report);
         _ruleDashboard.Update(report);
@@ -328,7 +448,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             Logs.Add($"[EXEC] Exporting report -> {dialog.FileName}");
 
-            await _runner.ExportReportAsync(
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var runner = scope.ServiceProvider
+                .GetRequiredService<AegisArchitectureAnalysisRunner>();
+
+            await runner.ExportReportAsync(
                 _currentReport,
                 _currentContext,
                 SelectedExportFormat,

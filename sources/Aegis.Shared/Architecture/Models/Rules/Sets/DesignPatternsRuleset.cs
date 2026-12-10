@@ -167,14 +167,15 @@ public static class DesignPatternRuleset
         new ArchitectureRuleDefinition
         {
             Id = "AEG-DES-MEDI001",
-            Scope = RuleEvaluationScope.File,
-            Name = "Mediator Centralization Too High",
+            Scope = RuleEvaluationScope.Project,
+            Name = "Inter-Layer Coupling and Mediator Applicability",
             Category = nameof(ArchitectureRuleCategory.DesignPatterns),
-            MetricKey = "CouplingRisk",
+            MetricKey = "MediatorApplicabilityCandidateCount",
             Operator = ComparisonOperator.GreaterThan,
-            Threshold = 0.6,
-            Severity = ArchitectureRuleSeverity.Medium,
-            Recommendation = "Mediator should not become a God Object; delegate responsibilities appropriately."
+            Threshold = 0,
+            Severity = ArchitectureRuleSeverity.Info,
+            OutcomeKind = RuleOutcomeKind.Recommendation,
+            Recommendation = "Review evidence-backed source-level coordination candidates and consider whether Mediator would improve separation between architectural components."
         },
         new ArchitectureRuleDefinition
         {

@@ -19,6 +19,7 @@
 
     <!-- Avoid platform warnings -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <JavaWorkerPackageDirectory Condition="'$(JavaWorkerPackageDirectory)' == ''">$(MSBuildProjectDirectory)\..\..\artifacts\java-worker-package</JavaWorkerPackageDirectory>
   </PropertyGroup>
 
   <!-- =============================================
@@ -47,13 +48,22 @@
    </Content>
  </ItemGroup>
 
+  <!-- The isolated JVM semantic workers is packaged by the repository script. -->
+  <ItemGroup Condition="Exists('$(JavaWorkerPackageDirectory)\Java\worker\classes\org\aegis\worker\WorkerMain.class')">
+    <Content Include="$(JavaWorkerPackageDirectory)\Java\**\*">
+      <Link>Java\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <TargetPath>Java\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
   <!-- =============================================
        Dependencies — Updated to .NET 10 compatible versions
        ============================================= -->
   <ItemGroup>
 
     <!-- WPF UI -->
-    <PackageReference Include="Franz.Common.EntityFramework.PostGres" Version="2.2.17" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView" Version="2.0.5" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.0.5" />
     <PackageReference Include="MahApps.Metro" Version="2.4.11" />
@@ -61,12 +71,15 @@
     <!-- MVVM -->
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
 
+    <!-- Nodify graph interaction and presentation -->
+    <PackageReference Include="Nodify" Version="7.3.0" />
+
     <!-- Logging -->
-    <PackageReference Include="Franz.Common.Logging" Version="2.2.17" />
+    <PackageReference Include="Franz.Common.Logging" Version="3.0.2" />
 
     <!-- Dependency Injection -->
-    <PackageReference Include="Franz.Common.DependencyInjection" Version="2.2.17" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.9">
+    <PackageReference Include="Franz.Common.DependencyInjection" Version="3.0.2" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.14">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -75,8 +88,8 @@
     </PackageReference>
 
     <!-- Microsoft Extensions (.NET 10 versions) -->
-    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.9" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
 
     <!-- WebView for in-app HTML reports -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4078.44" />

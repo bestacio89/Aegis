@@ -1,3 +1,4 @@
+using Aegis.Architecture.Analysis.Semantics;
 using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.RuleEngines;
 using Aegis.Shared.Contracts;
@@ -60,7 +61,42 @@ public sealed class ArchitectureDependencyInjectionTests
     }
 
     [Fact]
-    public void Core_engines_are_registered_as_singletons()
+    public async Task AddAegisCore_registers_all_semantic_language_providers()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAegisCore();
+
+        await using var provider = services.BuildServiceProvider();
+        var analyzers = provider.GetServices<ISemanticAnalysisProjectAnalyzer>()
+            .Select(analyzer => analyzer.Language)
+            .OrderBy(language => language, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var pipeline = provider.GetRequiredService<SemanticAnalysisPipeline>();
+
+        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "Python", "TypeScript"], analyzers);
+        Assert.Equal(["C#", "Java", "JavaScript", "Kotlin", "Python", "TypeScript"], pipeline.RegisteredLanguages);
+        Assert.NotNull(provider.GetRequiredService<CSharpSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<KotlinSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<TypeScriptSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<JavaScriptSemanticAnalysisOrchestrator>());
+        Assert.NotNull(provider.GetRequiredService<PythonSemanticAnalysisOrchestrator>());
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("C#", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("Java", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("Kotlin", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("TypeScript", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("JavaScript", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(provider.GetServices<ISemanticAnalysisAdapter>(), adapter =>
+            adapter.Language.Equals("Python", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Core_engines_are_registered_as_scoped_per_analysis()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -68,9 +104,18 @@ public sealed class ArchitectureDependencyInjectionTests
 
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(RuleEngine)
-            && descriptor.Lifetime == ServiceLifetime.Singleton);
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(RuleEngineCore)
-            && descriptor.Lifetime == ServiceLifetime.Singleton);
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
+
+        var evaluatorRegistrations = services
+            .Where(descriptor => descriptor.ServiceType == typeof(IEvaluator))
+            .ToArray();
+
+        Assert.NotEmpty(evaluatorRegistrations);
+        Assert.All(
+            evaluatorRegistrations,
+            descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
     }
 }

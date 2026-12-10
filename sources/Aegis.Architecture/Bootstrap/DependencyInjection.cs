@@ -1,4 +1,5 @@
 ﻿using Aegis.Architecture.Aggregation;
+using Aegis.Architecture.Analysis.Semantics;
 using Aegis.Architecture.Evaluators.Naming.Analysis;
 using Aegis.Architecture.Evaluators.Naming.Policies;
 using Aegis.Architecture.RuleEngines;
@@ -18,6 +19,11 @@ public static class DependencyInjection
     ILogger? logger = null)
     {
         services.AddScopedDependencies(a => a.FullName?.StartsWith("Aegis") ?? false);
+        services.AddCSharpSemanticAnalysis();
+        services.AddJavaSemanticAnalysis();
+        services.AddKotlinSemanticAnalysis();
+        services.AddTypeScriptSemanticAnalysis();
+        services.AddPythonSemanticAnalysis();
 
         services.AddMissingArchitectureEvaluators();
 
@@ -40,10 +46,10 @@ public static class DependencyInjection
         // ⚙️ Core Engines
         // ===============================================================
 
-        services.AddSingleton<RuleEngine>();
-        services.AddSingleton<RuleEngineCore>();
-        services.AddSingleton<RuleWeightingEngine>();
-        services.AddSingleton<CrossEvaluatorAggregator>();
+        services.AddScoped<RuleEngine>();
+        services.AddScoped<RuleEngineCore>();
+        services.AddScoped<RuleWeightingEngine>();
+        services.AddScoped<CrossEvaluatorAggregator>();
 
 
         return services;

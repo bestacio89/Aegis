@@ -193,27 +193,19 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
 
         foreach (var node in GraphNodes)
             node.IsSelected = ReferenceEquals(node, value);
+
+        UpdateRelationshipEmphasis();
     }
 
     partial void OnSelectedGraphEdgeChanged(ArchitectureGraphEdgeViewModel? value)
     {
         if (value is not null && SelectedGraphNode is not null)
-        {
-            var selectedEdgeId = value.GraphEdgeId;
-            SelectedGraphNode = null;
-            RefreshFilter();
-
-            value = GraphEdges.FirstOrDefault(edge =>
-                string.Equals(edge.GraphEdgeId, selectedEdgeId, StringComparison.Ordinal));
-            SelectedGraphEdge = value;
-            return;
-        }
-
-        if (value is not null)
             SelectedGraphNode = null;
 
         foreach (var edge in GraphEdges)
             edge.IsSelected = ReferenceEquals(edge, value);
+
+        UpdateRelationshipEmphasis();
     }
 
     public void Update(ProjectArchitectureContext? context)
@@ -432,7 +424,6 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private void SelectGraphNode(ArchitectureGraphNodeViewModel? node)
     {
         SelectedGraphNode = ReferenceEquals(SelectedGraphNode, node) ? null : node;
-        RefreshFilter();
     }
 
     [RelayCommand]
@@ -470,34 +461,20 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
     private void RefreshFilter()
     {
         var selectedNodeId = SelectedGraphNode?.Id;
-        var baseDependencies = _activeRelations
+        var graphDependencies = _activeRelations
             .Where(MatchesBaseFilter)
             .ToArray();
 
-        var graphDependencies = selectedNodeId is null
-            ? baseDependencies
-            : baseDependencies.Where(dependency =>
-                string.Equals(dependency.SourceId, selectedNodeId, StringComparison.Ordinal)
-                || string.Equals(dependency.TargetId, selectedNodeId, StringComparison.Ordinal))
-                .ToArray();
-
-        BuildGraph(graphDependencies, selectedNodeId);
+        BuildGraph(graphDependencies);
 
         if (selectedNodeId is not null)
         {
             var resolvedNode = GraphNodes.FirstOrDefault(node =>
                 string.Equals(node.Id, selectedNodeId, StringComparison.Ordinal));
-
             if (resolvedNode is null)
-            {
                 SelectedGraphNode = null;
-                graphDependencies = baseDependencies;
-                BuildGraph(graphDependencies, null);
-            }
             else
-            {
                 SelectedGraphNode = resolvedNode;
-            }
         }
 
         FilteredDependencies = graphDependencies.Sum(dependency => dependency.RelationshipCount);
@@ -527,9 +504,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             || Contains(dependency.File, query);
     }
 
-    private void BuildGraph(
-        IReadOnlyCollection<GraphRelation> dependencies,
-        string? selectedNodeId)
+    private void BuildGraph(IReadOnlyCollection<GraphRelation> dependencies)
     {
         SelectedGraphEdge = null;
         GraphNodes.Clear();
@@ -548,9 +523,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         var componentLayers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var componentNames = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var node in _activeNodes.Where(node =>
-                     (selectedNodeId is null || node.Id == selectedNodeId)
-                     && MatchesNodeFilter(node)))
+        foreach (var node in _activeNodes.Where(MatchesNodeFilter))
         {
             AddLayer(node.Id, node.Name, node.Group, componentLayers, componentNames);
         }
@@ -731,8 +704,21 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         GraphWidth = Math.Max(clusteredLayout.Width, graphRight + 48);
         GraphHeight = Math.Max(clusteredLayout.Height, graphBottom + 48);
 
+        UpdateRelationshipEmphasis();
+
         if (_fitToView)
             ApplyFitZoom();
+    }
+
+    private void UpdateRelationshipEmphasis()
+    {
+        var selectedNodeId = SelectedGraphNode?.Id;
+        foreach (var edge in GraphEdges)
+        {
+            edge.IsHighlighted = selectedNodeId is null
+                || string.Equals(edge.SourceNodeId, selectedNodeId, StringComparison.Ordinal)
+                || string.Equals(edge.TargetNodeId, selectedNodeId, StringComparison.Ordinal);
+        }
     }
 
     private bool MatchesNodeFilter(GraphNode node)

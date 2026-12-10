@@ -383,24 +383,23 @@
                   AutomationProperties.Name="{Binding AutomationName}">
                 <Border Background="{StaticResource Brush.PanelElevated}"
                         BorderBrush="{StaticResource Brush.AccentStructural}"
-                        BorderThickness="1"
-                        CornerRadius="14"
-                        Opacity="0.72" />
+                        BorderThickness="1.25"
+                        CornerRadius="14" />
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Left"
                             VerticalAlignment="Top"
                             Margin="14,10,14,0"
                             IsHitTestVisible="False">
                     <TextBlock Text="{Binding Name}"
-                               Foreground="{StaticResource Brush.AccentStructural}"
-                               FontSize="11"
+                               Foreground="{StaticResource Brush.TextPrimary}"
+                               FontSize="12"
                                FontWeight="Bold"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Name}" />
                     <TextBlock Text="{Binding NodeCount, StringFormat='{}{0:N0} nodes'}"
-                               Foreground="{StaticResource Brush.TextMuted}"
+                               Foreground="{StaticResource Brush.TextPrimary}"
                                FontFamily="{StaticResource Font.Data}"
-                               FontSize="10"
+                               FontSize="11"
                                Margin="10,0,0,0"
                                VerticalAlignment="Center" />
                 </StackPanel>
@@ -422,11 +421,16 @@
                         <Setter Property="Stroke" Value="{StaticResource Brush.TextMuted}" />
                         <Setter Property="Fill" Value="{StaticResource Brush.TextMuted}" />
                         <Setter Property="StrokeThickness" Value="{Binding StrokeThickness}" />
+                        <Setter Property="Opacity" Value="0.82" />
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsHighlighted}" Value="False">
+                                <Setter Property="Opacity" Value="0.16" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                 <Setter Property="Stroke" Value="{StaticResource Brush.AccentStructural}" />
                                 <Setter Property="Fill" Value="{StaticResource Brush.AccentStructural}" />
                                 <Setter Property="StrokeThickness" Value="3" />
+                                <Setter Property="Opacity" Value="1" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>

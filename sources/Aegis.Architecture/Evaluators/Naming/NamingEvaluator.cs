@@ -193,6 +193,9 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 Context.Confidence);
 
             var convention = _resolver.Resolve(fileContext);
+            var fileNameConvention = _resolver.ResolveFileNameConvention(
+                fileContext,
+                file);
 
             var semanticDeclarations = semanticProjection.ForFile(file);
             var analysisDiagnostics = semanticProjection.Diagnostics
@@ -219,6 +222,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 file,
                 analysis,
                 convention,
+                fileNameConvention,
                 fileContext.Framework,
                 content));
         }
@@ -253,11 +257,13 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         string file,
         NamingAnalysisResult analysis,
         INamingConventionPolicy convention,
+        INamingConventionPolicy fileNameConvention,
         string? framework,
         string source)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(convention);
+        ArgumentNullException.ThrowIfNull(fileNameConvention);
 
         var result = CreateResult(
             file,
@@ -392,7 +398,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         var propertyScore = ComputeScore(propertyNames.Length, propertyViolations);
         var constantScore = ComputeScore(constantNames.Count, constantViolations);
 
-        var fileScore = convention.IsValidFileName(GetNamingFileStem(file))
+        var fileScore = fileNameConvention.IsValidFileName(GetNamingFileStem(file))
             ? 100
             : 0;
 
@@ -906,10 +912,14 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
     {
         var fileName = Path.GetFileName(file);
 
-        // Blazor code-behind files follow the component's name, not the
-        // artificial compound identifier "Component.razor".
-        if (fileName.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase))
-            return fileName[..^".razor.cs".Length];
+        // Blazor component code-behind and JavaScript isolation files follow
+        // the component's name, not the artificial compound identifier
+        // "Component.razor".
+        if (fileName.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".razor.js", StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName[..fileName.LastIndexOf(".razor", StringComparison.OrdinalIgnoreCase)];
+        }
 
         return Path.GetFileNameWithoutExtension(fileName);
     }

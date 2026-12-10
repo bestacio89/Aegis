@@ -230,7 +230,7 @@
                     <ControlTemplate TargetType="Button">
                         <Grid>
                             <Path x:Name="NodeSilhouette"
-                                  Data="M 18,0 H 206 L 224,50 L 206,100 H 18 L 0,50 Z"
+                                  Data="M 12,0 H 212 L 224,12 V 88 L 212,100 H 12 L 0,88 V 12 Z"
                                   Fill="{StaticResource Brush.TopologyBuildSurface}"
                                   Stroke="{StaticResource Brush.TopologyBuildBorder}"
                                   StrokeThickness="1.5"
@@ -516,7 +516,7 @@
                                               ConnectionTemplate="{StaticResource AegisDependencyConnectionTemplate}"
                                               DecoratorTemplate="{StaticResource GraphLayerHeaderTemplate}"
                                               SelectedConnection="{Binding SelectedGraphEdge, Mode=TwoWay}"
-                                              Background="{StaticResource Brush.Panel}" DisplayConnectionsOnTop="False"
+                                              Background="{StaticResource Brush.Panel}" DisplayConnectionsOnTop="True"
                                               Focusable="True" Loaded="GraphEditor_OnLoaded" SizeChanged="GraphEditor_OnSizeChanged"
                                               AutomationProperties.Name="Dependency graph editor"
                                               AutomationProperties.HelpText="Read-only architecture dependency map. Nodes and evidence-preserving directed connections share one Nodify viewport. Aegis owns node positions, route geometry, and relationship semantics.">

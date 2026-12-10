@@ -16,6 +16,9 @@ public sealed class NamingEvaluatorRegressionTests
         var componentPath = project.Write(
             "Components/CreateSkill.razor.cs",
             "namespace Fixture; public partial class CreateSkill { private int _count; public string DisplayName { get; set; } = string.Empty; public void Save() { } }");
+        var componentScriptPath = project.Write(
+            "Components/ReconnectModal.razor.js",
+            "export function reconnectModal() { return true; }");
         project.Write(
             "Components/Generated.Designer.cs",
             "public sealed class Generated { public void Bad_name() { } }");
@@ -67,6 +70,15 @@ public sealed class NamingEvaluatorRegressionTests
         Assert.Equal(100, component.Metrics["PropertyNamingCompliance"]);
         Assert.Equal("Blazor", component.Metadata["Framework"]);
         Assert.Equal("FirstParty", component.Metadata["SourceOwnership"]);
+
+        var componentScript = Assert.Single(
+            results,
+            result => string.Equals(
+                result.Metadata.GetValueOrDefault("FilePath"),
+                componentScriptPath,
+                StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(100, componentScript.Metrics["FileNamingCompliance"]);
+        Assert.Equal("Blazor", componentScript.Metadata["Framework"]);
 
         var invalid = Assert.Single(
             results,

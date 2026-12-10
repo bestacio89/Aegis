@@ -1214,10 +1214,14 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
     {
         var fileName = Path.GetFileName(file);
 
-        // Blazor code-behind files follow the component's name, not the
-        // artificial compound identifier "Component.razor".
-        if (fileName.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase))
-            return fileName[..^".razor.cs".Length];
+        // Blazor component code-behind and JavaScript isolation files follow
+        // the component's name, not the artificial compound identifier
+        // "Component.razor".
+        if (fileName.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".razor.js", StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName[..fileName.LastIndexOf(".razor", StringComparison.OrdinalIgnoreCase)];
+        }
 
         return Path.GetFileNameWithoutExtension(fileName);
     }

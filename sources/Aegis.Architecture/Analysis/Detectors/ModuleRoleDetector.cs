@@ -120,17 +120,32 @@ internal static class ModuleRoleDetector
             if (isJvmModule && hasJvmExecutablePlugin)
                 module.IsExecutable = true;
 
-            if (module.ProjectKind.Equals("AndroidApplication", StringComparison.OrdinalIgnoreCase))
-                module.Type = "Client";
+            var isClient = module.ProjectKind.Equals("AndroidApplication", StringComparison.OrdinalIgnoreCase)
+                || module.ProjectKind.Equals("ClientApplication", StringComparison.OrdinalIgnoreCase)
+                || module.ProjectKind.Equals("UnityProject", StringComparison.OrdinalIgnoreCase);
 
-            var isFrontend = module.ProjectKind.Equals("FrontendApplication", StringComparison.OrdinalIgnoreCase)
-                || module.Type is "Presentation" or "Client"
-                || module.Frameworks.Any(FrontendFrameworks.Contains);
-            var isBackend = module.ProjectKind.Equals("BackendApplication", StringComparison.OrdinalIgnoreCase)
-                || module.ProjectKind.Equals("WebApplication", StringComparison.OrdinalIgnoreCase)
-                || module.Type is "Api" or "Consumer"
-                || module.Frameworks.Any(BackendFrameworks.Contains)
-                || (module.IsWebProject && !isFrontend);
+            if (isClient)
+            {
+                module.Type = "Client";
+                AddRole(module, ProjectModuleRole.Client);
+            }
+
+            // Client is an application role in its own right. It must not be
+            // collapsed into the web Frontend or Backend roles merely because
+            // it presents UI or uses web transport.
+            var isFrontend = !isClient
+                && (module.ProjectKind.Equals("FrontendApplication", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(module.Type, "Presentation", StringComparison.OrdinalIgnoreCase)
+                    // Preserve existing Kotlin Multiplatform client-target semantics.
+                    // Explicit ClientApplication projects are handled by isClient above.
+                    || string.Equals(module.Type, "Client", StringComparison.OrdinalIgnoreCase)
+                    || module.Frameworks.Any(FrontendFrameworks.Contains));
+            var isBackend = !isClient
+                && (module.ProjectKind.Equals("BackendApplication", StringComparison.OrdinalIgnoreCase)
+                    || module.ProjectKind.Equals("WebApplication", StringComparison.OrdinalIgnoreCase)
+                    || module.Type is "Api" or "Consumer"
+                    || module.Frameworks.Any(BackendFrameworks.Contains)
+                    || (module.IsWebProject && !isFrontend));
 
             if (module.ProjectKind.Equals("FullStackApplication", StringComparison.OrdinalIgnoreCase))
             {

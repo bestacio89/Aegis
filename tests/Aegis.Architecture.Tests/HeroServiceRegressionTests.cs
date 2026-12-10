@@ -1,6 +1,7 @@
 using Aegis.Architecture.Analysis;
 using Aegis.Architecture.Bootstrap;
 using Aegis.Architecture.RuleEngines;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models.Policies;
 using Aegis.Shared.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,8 +33,16 @@ public sealed class HeroServiceRegressionTests
 
         Assert.Contains(rootContext.Modules, module => module.Name == "HeroService.API");
         Assert.Contains(rootContext.Modules, module => module.Name == "HeroService.Admin");
-        Assert.Contains(rootContext.Modules, module => module.Type == "Unity"
-            && string.Equals(module.Path, unityPath, StringComparison.OrdinalIgnoreCase));
+        var unityModule = Assert.Single(
+            rootContext.Modules,
+            module => string.Equals(
+                module.Path,
+                unityPath,
+                StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("ClientApplication", unityModule.ProjectKind);
+        Assert.Equal("Client", unityModule.Type);
+        Assert.Contains(ProjectModuleRole.Client, unityModule.Roles);
+        Assert.Contains("Unity", unityModule.Frameworks, StringComparer.OrdinalIgnoreCase);
 
         var services = new ServiceCollection();
         services.AddLogging();

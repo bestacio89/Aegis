@@ -1,4 +1,5 @@
 using Aegis.Architecture.Analysis;
+using Aegis.Shared.Architecture.Enums;
 using Xunit;
 
 namespace Aegis.Architecture.Tests;
@@ -535,9 +536,125 @@ public sealed class ProjectArchitectureContextDetectorTests
         Assert.Contains("Unity", context.DetectedFrameworks);
         Assert.Equal("Mixed", context.DomainType);
         Assert.Equal("MultiProject", context.Nature);
-        Assert.Contains(context.Modules, module =>
-            module.Type == "Unity"
-            && string.Equals(module.Path, Path.Combine(directory.Path, "UnityClient"), StringComparison.OrdinalIgnoreCase));
+        var unityModule = Assert.Single(
+            context.Modules,
+            module => string.Equals(
+                module.Path,
+                Path.Combine(directory.Path, "UnityClient"),
+                StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Client", unityModule.Type);
+        Assert.Equal("ClientApplication", unityModule.ProjectKind);
+        Assert.Contains(ProjectModuleRole.Client, unityModule.Roles);
+        Assert.DoesNotContain(ProjectModuleRole.Backend, unityModule.Roles);
+        Assert.DoesNotContain(ProjectModuleRole.Frontend, unityModule.Roles);
+    }
+
+    [Fact]
+    public void Detect_classifies_blazor_webassembly_as_client_without_backend_role()
+    {
+        using var directory = new TemporaryDirectory();
+
+        var clientRoot = Path.Combine(directory.Path, "Game.WebClient");
+        Directory.CreateDirectory(clientRoot);
+        File.WriteAllText(
+            Path.Combine(clientRoot, "Game.WebClient.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(
+            Path.Combine(clientRoot, "Program.cs"),
+            "public static class Program { public static void Main() { } }");
+
+        var context = ProjectArchitectureContextDetector.Detect(directory.Path);
+        var module = Assert.Single(context.Modules);
+
+        Assert.Contains("Blazor", module.Frameworks);
+        Assert.Contains("Blazor", context.DetectedFrameworks);
+        Assert.DoesNotContain("ASP.NET Core", context.DetectedFrameworks);
+        Assert.Equal("Blazor", module.Framework);
+        Assert.Equal("ClientApplication", module.ProjectKind);
+        Assert.Equal("Client", module.Type);
+        Assert.Contains(ProjectModuleRole.Client, module.Roles);
+        Assert.DoesNotContain(ProjectModuleRole.Backend, module.Roles);
+        Assert.DoesNotContain(ProjectModuleRole.Frontend, module.Roles);
+    }
+
+    [Fact]
+    public void Detect_discovers_multiple_unity_clients_without_classifying_them_as_web_frontends_or_backends()
+    {
+        using var directory = new TemporaryDirectory();
+
+        var serverRoot = Path.Combine(directory.Path, "Server");
+        var firstUnityRoot = Path.Combine(directory.Path, "MobileGame");
+        var secondUnityRoot = Path.Combine(directory.Path, "DesktopGame");
+
+        CreateUnityProject(firstUnityRoot, "MobileGame");
+        CreateUnityProject(secondUnityRoot, "DesktopGame");
+
+        Directory.CreateDirectory(serverRoot);
+        File.WriteAllText(
+            Path.Combine(serverRoot, "Server.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(serverRoot, "Program.cs"), "public sealed class Program { }");
+
+        var context = ProjectArchitectureContextDetector.Detect(directory.Path);
+
+        Assert.Contains("Unity", context.DetectedFrameworks);
+        Assert.Contains("ASP.NET Core", context.DetectedFrameworks);
+
+        foreach (var unityRoot in new[] { firstUnityRoot, secondUnityRoot })
+        {
+            var module = Assert.Single(
+                context.Modules,
+                candidate => string.Equals(
+                    candidate.Path,
+                    unityRoot,
+                    StringComparison.OrdinalIgnoreCase));
+
+            Assert.Equal("Unity", module.Framework);
+            Assert.Contains("Unity", module.Frameworks);
+            Assert.Equal("ClientApplication", module.ProjectKind);
+            Assert.Equal("Client", module.Type);
+            Assert.Contains(ProjectModuleRole.Client, module.Roles);
+            Assert.DoesNotContain(ProjectModuleRole.Backend, module.Roles);
+            Assert.DoesNotContain(ProjectModuleRole.Frontend, module.Roles);
+        }
+
+        var server = Assert.Single(context.Modules, module => module.Name == "Server");
+        Assert.Equal("WebApplication", server.ProjectKind);
+        Assert.Contains(ProjectModuleRole.Backend, server.Roles);
+    }
+
+    private static void CreateUnityProject(string projectRoot, string assemblyName)
+    {
+        Directory.CreateDirectory(Path.Combine(projectRoot, "Assets", "Scripts"));
+        Directory.CreateDirectory(Path.Combine(projectRoot, "ProjectSettings"));
+        Directory.CreateDirectory(Path.Combine(projectRoot, "Packages"));
+
+        File.WriteAllText(
+            Path.Combine(projectRoot, "Assets", "Scripts", $"{assemblyName}.asmdef"),
+            $"{{ \"name\": \"{assemblyName}\" }}");
+        File.WriteAllText(
+            Path.Combine(projectRoot, "ProjectSettings", "ProjectVersion.txt"),
+            "m_EditorVersion: 6000.0.0f1");
+        File.WriteAllText(
+            Path.Combine(projectRoot, "Packages", "manifest.json"),
+            "{ \"dependencies\": { \"com.unity.inputsystem\": \"1.0.0\" } }");
+        File.WriteAllText(
+            Path.Combine(projectRoot, "Assets", "Scripts", "GameController.cs"),
+            "public sealed class GameController { }");
     }
 
     [Fact]

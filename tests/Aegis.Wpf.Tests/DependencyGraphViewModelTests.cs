@@ -232,6 +232,44 @@ public sealed class DependencyGraphViewModelTests
     }
 
     [Fact]
+    public void DependencyGraphView_uses_distinct_code_container_and_build_module_node_shapes()
+    {
+        var xamlPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "ApplicationXaml",
+            "Views",
+            "Architecture",
+            "DependencyGraphView.xaml");
+        var document = XDocument.Load(xamlPath);
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        var nodeStyle = Assert.Single(document.Descendants(presentation + "Style"),
+            style => (string?)style.Attribute(xaml + "Key") == "GraphNodeButton");
+        var nodeTemplate = Assert.Single(nodeStyle.Descendants(presentation + "ControlTemplate"));
+        var silhouette = Assert.Single(nodeTemplate.Descendants(presentation + "Path"),
+            path => (string?)path.Attribute(xaml + "Name") == "NodeSilhouette");
+        var codeTrigger = Assert.Single(nodeTemplate.Descendants(presentation + "DataTrigger"),
+            trigger => (string?)trigger.Attribute("Binding") == "{Binding NodeCategory}"
+                && (string?)trigger.Attribute("Value") == "Code container");
+
+        Assert.NotEqual(
+            (string?)silhouette.Attribute("Data"),
+            (string?)codeTrigger.Descendants(presentation + "Setter")
+                .Single(setter => (string?)setter.Attribute("TargetName") == "NodeSilhouette"
+                    && (string?)setter.Attribute("Property") == "Data")
+                .Attribute("Value"));
+        Assert.Contains(codeTrigger.Descendants(presentation + "Setter"), setter =>
+            (string?)setter.Attribute("TargetName") == "NodeSilhouette"
+            && (string?)setter.Attribute("Property") == "Fill"
+            && (string?)setter.Attribute("Value") == "{StaticResource Brush.TopologyCodeSurface}");
+        Assert.Contains(codeTrigger.Descendants(presentation + "Setter"), setter =>
+            (string?)setter.Attribute("TargetName") == "NodeSilhouette"
+            && (string?)setter.Attribute("Property") == "Stroke"
+            && (string?)setter.Attribute("Value") == "{StaticResource Brush.TopologyCodeBorder}");
+    }
+
+    [Fact]
     public void Update_uses_unified_projection_and_keeps_graph_edges_identical_across_node_modes()
     {
         var projection = new ArchitectureGraphProjection(
@@ -376,6 +414,7 @@ public sealed class DependencyGraphViewModelTests
         var viewModel = new DependencyGraphViewModel();
         viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
 
+        viewModel.GraphProjection = "Code containers";
         Assert.All(viewModel.GraphNodes, node => Assert.Equal("Code container", node.NodeCategory));
         Assert.All(viewModel.GraphNodes, node => Assert.Equal("⌘", node.PresentationGlyph));
 
@@ -611,6 +650,7 @@ public sealed class DependencyGraphViewModelTests
             var landscape = new SystemLandscapeViewModel(options);
 
             graph.Update(context);
+            graph.GraphProjection = "Code containers";
             ledger.Update(context);
             landscape.Update(context);
 

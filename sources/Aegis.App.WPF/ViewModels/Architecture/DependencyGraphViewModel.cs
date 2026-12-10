@@ -268,7 +268,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
             if (codeNodes.Length > 0) options.Add("Code containers");
             if (logicalNodes.Length > 0) options.Add("Architectural components");
             GraphProjectionOptions = options;
-            var preferred = codeNodes.Length > 0 ? "Code containers" : logicalNodes.Length > 0 ? "Architectural components" : "Build modules";
+            var preferred = moduleNodes.Length > 0 ? "Build modules" : codeNodes.Length > 0 ? "Code containers" : "Architectural components";
             if (!GraphProjectionOptions.Contains(GraphProjection, StringComparer.OrdinalIgnoreCase)
                 || (!_hasUserSelectedProjection && !string.Equals(GraphProjection, preferred, StringComparison.OrdinalIgnoreCase)))
                 GraphProjection = preferred;
@@ -299,11 +299,24 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
                 .ToArray();
 
             var nodesByGroup = rollup.Nodes.ToDictionary(node => node.GroupKey, StringComparer.Ordinal);
+            var codeContainerModuleGroups = string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                ? ArchitectureRelationshipProjectionPolicy.ResolveCodeContainerModuleGroups(codeNodes, projection)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            var codeContainerGroupKeys = codeNodes
+                .Select(node => node.GroupKey)
+                .ToHashSet(StringComparer.Ordinal);
             var projectedRelations = rollup.Edges
                 .Where(edge =>
                     nodesByGroup[edge.SourceGroupKey].Kind == selectedNodeKind
                     && nodesByGroup[edge.TargetGroupKey].Kind == selectedNodeKind)
                 .Where(edge => !string.Equals(edge.SourceGroupKey, edge.TargetGroupKey, StringComparison.Ordinal))
+                .Where(edge =>
+                    !string.Equals(GraphProjection, "Code containers", StringComparison.Ordinal)
+                    || ArchitectureRelationshipProjectionPolicy.IsInterModuleRelationship(
+                        edge.SourceGroupKey,
+                        edge.TargetGroupKey,
+                        codeContainerModuleGroups,
+                        codeContainerGroupKeys))
                 .OrderBy(edge => edge.SourceGroupKey, StringComparer.Ordinal)
                 .ThenBy(edge => edge.TargetGroupKey, StringComparer.Ordinal)
                 .ThenBy(edge => edge.Domain)

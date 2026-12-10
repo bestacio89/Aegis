@@ -136,6 +136,9 @@ internal static class ModuleRoleDetector
             var isFrontend = !isClient
                 && (module.ProjectKind.Equals("FrontendApplication", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(module.Type, "Presentation", StringComparison.OrdinalIgnoreCase)
+                    // Preserve existing Kotlin Multiplatform client-target semantics.
+                    // Explicit ClientApplication projects are handled by isClient above.
+                    || string.Equals(module.Type, "Client", StringComparison.OrdinalIgnoreCase)
                     || module.Frameworks.Any(FrontendFrameworks.Contains));
             var isBackend = !isClient
                 && (module.ProjectKind.Equals("BackendApplication", StringComparison.OrdinalIgnoreCase)

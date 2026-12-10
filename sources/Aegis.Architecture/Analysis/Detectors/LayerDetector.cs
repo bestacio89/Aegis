@@ -151,10 +151,14 @@ internal static class LayerDetector
         if (hasExplicitPackageIdentity && projectMatches.Length == 1)
             return (projectMatches[0], 0.9);
 
-        // Unity project markers establish a client application boundary. Asset
-        // folder names are implementation structure, not competing layer claims.
-        if (module.ProjectKind.Equals("UnityProject", StringComparison.OrdinalIgnoreCase))
+        // Explicit client application boundaries establish the architectural
+        // client layer. Platform-owned folders (Unity Assets, Library, etc.) are
+        // implementation structure, not competing layer claims.
+        if (module.ProjectKind.Equals("ClientApplication", StringComparison.OrdinalIgnoreCase)
+            || module.ProjectKind.Equals("UnityProject", StringComparison.OrdinalIgnoreCase))
+        {
             return ("Client", 0.95);
+        }
 
         // A resolved, specific module type remains authoritative over generic
         // project-name tokens such as "Common". Independent source-folder evidence

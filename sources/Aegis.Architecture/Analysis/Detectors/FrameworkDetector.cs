@@ -242,9 +242,9 @@ internal static class FrameworkDetector
         return module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, "Unity", StringComparison.OrdinalIgnoreCase))
             ?? module.Frameworks.FirstOrDefault(framework =>
-                   string.Equals(framework, "Blazor", StringComparison.OrdinalIgnoreCase))
-            ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, "ASP.NET Core", StringComparison.OrdinalIgnoreCase))
+            ?? module.Frameworks.FirstOrDefault(framework =>
+                   string.Equals(framework, "Blazor", StringComparison.OrdinalIgnoreCase))
             ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, ".NET (EF Core)", StringComparison.OrdinalIgnoreCase))
             ?? module.Frameworks.FirstOrDefault(framework =>

@@ -33,12 +33,16 @@ public sealed class HeroServiceRegressionTests
 
         Assert.Contains(rootContext.Modules, module => module.Name == "HeroService.API");
         Assert.Contains(rootContext.Modules, module => module.Name == "HeroService.Admin");
-        Assert.Contains(rootContext.Modules, module =>
-            module.ProjectKind == "UnityProject"
-            && module.Type == "Client"
-            && module.Roles.Contains(ProjectModuleRole.Client)
-            && module.Frameworks.Contains("Unity", StringComparer.OrdinalIgnoreCase)
-            && string.Equals(module.Path, unityPath, StringComparison.OrdinalIgnoreCase));
+        var unityModule = Assert.Single(
+            rootContext.Modules,
+            module => string.Equals(
+                module.Path,
+                unityPath,
+                StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("ClientApplication", unityModule.ProjectKind);
+        Assert.Equal("Client", unityModule.Type);
+        Assert.Contains(ProjectModuleRole.Client, unityModule.Roles);
+        Assert.Contains("Unity", unityModule.Frameworks, StringComparer.OrdinalIgnoreCase);
 
         var services = new ServiceCollection();
         services.AddLogging();

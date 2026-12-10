@@ -265,7 +265,8 @@ public abstract class BaseArchitectureEvaluator : IEvaluator, IScopedDependency
 
         var extension = Path.GetExtension(filePath);
         if (extension.Equals(".razor", StringComparison.OrdinalIgnoreCase)
-            || filePath.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase))
+            || filePath.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase)
+            || filePath.EndsWith(".razor.js", StringComparison.OrdinalIgnoreCase))
         {
             return "Blazor";
         }

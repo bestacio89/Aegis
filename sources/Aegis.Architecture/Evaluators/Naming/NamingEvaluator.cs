@@ -193,6 +193,9 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 Context.Confidence);
 
             var convention = _resolver.Resolve(fileContext);
+            var fileNameConvention = _resolver.ResolveFileNameConvention(
+                fileContext,
+                file);
 
             var semanticDeclarations = semanticProjection.ForFile(file);
             var analysisDiagnostics = semanticProjection.Diagnostics
@@ -219,6 +222,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
                 file,
                 analysis,
                 convention,
+                fileNameConvention,
                 fileContext.Framework,
                 content));
         }
@@ -253,11 +257,13 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         string file,
         NamingAnalysisResult analysis,
         INamingConventionPolicy convention,
+        INamingConventionPolicy fileNameConvention,
         string? framework,
         string source)
     {
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(convention);
+        ArgumentNullException.ThrowIfNull(fileNameConvention);
 
         var result = CreateResult(
             file,
@@ -392,7 +398,7 @@ public sealed class NamingEvaluator : BaseArchitectureEvaluator, IScopedDependen
         var propertyScore = ComputeScore(propertyNames.Length, propertyViolations);
         var constantScore = ComputeScore(constantNames.Count, constantViolations);
 
-        var fileScore = convention.IsValidFileName(GetNamingFileStem(file))
+        var fileScore = fileNameConvention.IsValidFileName(GetNamingFileStem(file))
             ? 100
             : 0;
 

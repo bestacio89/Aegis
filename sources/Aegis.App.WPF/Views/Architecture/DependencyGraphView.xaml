@@ -2,14 +2,224 @@
     x:Class="Aegis.Wpf.Views.Architecture.DependencyGraphView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:nodify="clr-namespace:Nodify;assembly=Nodify"
+    xmlns:local="clr-namespace:Aegis.Wpf.Views.Architecture"
     Background="{StaticResource Brush.Ink}"
     Foreground="{StaticResource Brush.TextPrimary}"
     FontFamily="{StaticResource Font.Body}">
 
     <UserControl.Resources>
+        <Style x:Key="GraphFilterComboBox" TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="MaxDropDownHeight" Value="360" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ComboBox}">
+                        <Grid SnapsToDevicePixels="True">
+                            <ToggleButton x:Name="DropDownToggle"
+                                          Focusable="False"
+                                          ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Background="{TemplateBinding Background}"
+                                          BorderBrush="{TemplateBinding BorderBrush}"
+                                          BorderThickness="{TemplateBinding BorderThickness}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                        <Border x:Name="ToggleSurface"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="3">
+                                            <Path Data="M 0 0 L 4 4 L 8 0"
+                                                  Stroke="{StaticResource Brush.TextPrimary}"
+                                                  StrokeThickness="1.6"
+                                                  HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,12,0" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ToggleSurface" Property="BorderBrush"
+                                                        Value="{StaticResource Brush.AccentStructural}" />
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="ToggleSurface" Property="Background"
+                                                        Value="{StaticResource Brush.SelectionHighlight}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <TextBlock x:Name="Placeholder"
+                                       Text="Select an option"
+                                       Foreground="{StaticResource Brush.TextMuted}"
+                                       FontFamily="{StaticResource Font.Body}"
+                                       FontSize="12"
+                                       Margin="{TemplateBinding Padding}"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False"
+                                       Visibility="Collapsed" />
+                            <ContentPresenter x:Name="SelectionPresenter"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              TextElement.Foreground="{TemplateBinding Foreground}"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Popup x:Name="PART_Popup"
+                                   Placement="Bottom"
+                                   PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border x:Name="DropDownBorder"
+                                        Background="{StaticResource Brush.PanelElevated}"
+                                        BorderBrush="{StaticResource Brush.ControlBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="3"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                                  CanContentScroll="True"
+                                                  SnapsToDevicePixels="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"
+                                                        SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="SelectedIndex" Value="-1">
+                                <Setter TargetName="SelectionPresenter" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="DropDownToggle" Property="BorderBrush"
+                                        Value="{StaticResource Brush.FocusRing}" />
+                            </Trigger>
+                            <Trigger Property="IsDropDownOpen" Value="True">
+                                <Setter TargetName="DropDownToggle" Property="BorderBrush"
+                                        Value="{StaticResource Brush.AccentStructural}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="SelectionPresenter" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   Foreground="{StaticResource Brush.TextPrimary}"
+                                   FontFamily="{StaticResource Font.Body}"
+                                   FontSize="12" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+                        <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                        <Setter Property="Padding" Value="10,8" />
+                        <Setter Property="MinHeight" Value="36" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="ItemSurface"
+                                            Background="{TemplateBinding Background}"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter
+                                            TextElement.Foreground="{TemplateBinding Foreground}"
+                                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="ItemSurface" Property="Background"
+                                                    Value="{StaticResource Brush.SelectionHighlight}" />
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="ItemSurface" Property="Background"
+                                                    Value="{StaticResource Brush.SelectionSelected}" />
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Style.Resources>
+                <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}"
+                                 Color="{StaticResource Color.PanelElevated}" />
+                <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}"
+                                 Color="{StaticResource Color.TextPrimary}" />
+            </Style.Resources>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.FocusRing}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="GraphToolbarButton" TargetType="Button">
+            <Setter Property="MinWidth" Value="36" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="9,5" />
+            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <Style x:Key="GraphInspectorToggle" TargetType="ToggleButton">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Margin" Value="3,0,0,0" />
+            <Setter Property="Background" Value="{StaticResource Brush.PanelElevated}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.ControlBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Body}" />
+            <Setter Property="FontSize" Value="12" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Brush.SelectionSelected}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource Brush.AccentStructural}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="GraphNodeButton" TargetType="Button">
-            <Setter Property="Width" Value="196" />
-            <Setter Property="Height" Value="72" />
+            <Setter Property="Width" Value="224" />
+            <Setter Property="Height" Value="100" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
@@ -18,294 +228,543 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="NodeBorder"
-                                Background="{StaticResource Brush.PanelElevated}"
-                                BorderBrush="{StaticResource Brush.Line}"
-                                BorderThickness="1" CornerRadius="5" Padding="10,8">
-                            <Grid>
+                        <Grid>
+                            <Path x:Name="NodeSilhouette"
+                                  Data="M 12,0 H 212 L 224,12 V 88 L 212,100 H 12 L 0,88 V 12 Z"
+                                  Fill="{StaticResource Brush.TopologyBuildSurface}"
+                                  Stroke="{StaticResource Brush.TopologyBuildBorder}"
+                                  StrokeThickness="1.5"
+                                  Stretch="Fill"
+                                  SnapsToDevicePixels="True" />
+                            <Path x:Name="NodeAccent"
+                                  Data="M 34,30 L 54,50 L 34,70 L 14,50 Z"
+                                  Fill="{StaticResource Brush.TopologyBuildBorder}"
+                                  Stroke="{StaticResource Brush.TopologyBuildBorder}"
+                                  StrokeThickness="1"
+                                  Stretch="Fill"
+                                  Width="42"
+                                  Height="42"
+                                  HorizontalAlignment="Left"
+                                  VerticalAlignment="Center"
+                                  Margin="7,0,0,0" />
+                            <TextBlock x:Name="NodeGlyph"
+                                       Text="{Binding PresentationGlyph}"
+                                       Foreground="{StaticResource Brush.Ink}"
+                                       FontFamily="{StaticResource Font.Data}"
+                                       FontSize="17"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Left"
+                                       VerticalAlignment="Center"
+                                       Width="56"
+                                       TextAlignment="Center"
+                                       IsHitTestVisible="False" />
+                            <Grid Margin="66,10,13,9">
                                 <Grid.RowDefinitions>
+                                    <RowDefinition Height="19" />
                                     <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="1" />
+                                    <RowDefinition Height="22" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Text="{Binding Name}"
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding NodeCategory}"
+                                               Foreground="{StaticResource Brush.TopologyBuildBorder}"
+                                               FontSize="10"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding RelationshipCount, StringFormat={}{0:N0} REL}"
+                                               Foreground="{StaticResource Brush.TextMuted}"
+                                               FontFamily="{StaticResource Font.Data}"
+                                               FontSize="10"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Grid.Row="1"
+                                           Text="{Binding Name}"
                                            Foreground="{StaticResource Brush.TextPrimary}"
-                                           FontSize="12" FontWeight="SemiBold"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding Name}" />
-                                <TextBlock Grid.Row="1" Text="{Binding Layer}"
-                                           Foreground="{StaticResource Brush.TextMuted}"
-                                           FontSize="10" Margin="0,4,0,0"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding Layer}" />
-                                <TextBlock Grid.Row="1"
-                                           Text="{Binding RelationshipCount, StringFormat={}{0} relationships}"
-                                           Foreground="{StaticResource Brush.AccentStructural}"
-                                           FontSize="9" HorizontalAlignment="Right"
-                                           VerticalAlignment="Bottom" />
+                                <Rectangle Grid.Row="2"
+                                           Fill="{StaticResource Brush.Line}"
+                                           Height="1"
+                                           VerticalAlignment="Center" />
+                                <Grid Grid.Row="3" Margin="0,3,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Layer}"
+                                               Foreground="{StaticResource Brush.TextMuted}"
+                                               FontSize="10"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Layer}" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <TextBlock Text="{Binding IncomingCount, StringFormat='{}{0:N0} IN'}"
+                                                   Foreground="{StaticResource Brush.TextMuted}"
+                                                   FontFamily="{StaticResource Font.Data}"
+                                                   FontSize="10"
+                                                   Margin="5,0,0,0" />
+                                        <TextBlock Text="{Binding OutgoingCount, StringFormat='{}{0:N0} OUT'}"
+                                                   Foreground="{StaticResource Brush.AccentStructural}"
+                                                   FontFamily="{StaticResource Font.Data}"
+                                                   FontSize="10"
+                                                   Margin="5,0,0,0" />
+                                    </StackPanel>
+                                </Grid>
                             </Grid>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding NodeCategory}" Value="Code container">
+                                <Setter TargetName="NodeSilhouette" Property="Data"
+                                        Value="M 0,0 H 202 L 224,22 V 78 L 202,100 H 0 Z" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCodeSurface}" />
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCodeBorder}" />
+                                <Setter TargetName="NodeGlyph" Property="Foreground"
+                                        Value="{StaticResource Brush.Ink}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding NodeCategory}" Value="Architectural component">
+                                <Setter TargetName="NodeSilhouette" Property="Data"
+                                        Value="M 18,0 H 206 L 224,50 L 206,100 H 18 L 0,50 Z" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCollectionSurface}" />
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Fill"
+                                        Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeAccent" Property="Stroke"
+                                        Value="{StaticResource Brush.TopologyCollectionBorder}" />
+                                <Setter TargetName="NodeGlyph" Property="Foreground"
+                                        Value="{StaticResource Brush.Ink}" />
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="NodeBorder" Property="BorderBrush"
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
                                         Value="{StaticResource Brush.AccentStructural}" />
-                                <Setter TargetName="NodeBorder" Property="Background"
-                                        Value="{StaticResource Brush.Panel}" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.PanelElevated}" />
                             </Trigger>
                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                <Setter TargetName="NodeBorder" Property="BorderBrush"
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
                                         Value="{StaticResource Brush.AccentStructural}" />
-                                <Setter TargetName="NodeBorder" Property="BorderThickness" Value="2" />
-                                <Setter TargetName="NodeBorder" Property="Background"
-                                        Value="{StaticResource Brush.Panel}" />
+                                <Setter TargetName="NodeSilhouette" Property="StrokeThickness" Value="2.5" />
+                                <Setter TargetName="NodeSilhouette" Property="Fill"
+                                        Value="{StaticResource Brush.SelectionSelected}" />
                             </DataTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="NodeSilhouette" Property="Opacity" Value="0.65" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="NodeSilhouette" Property="Stroke"
+                                        Value="{StaticResource Brush.FocusRing}" />
+                                <Setter TargetName="NodeSilhouette" Property="StrokeThickness" Value="2.5" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <DataTemplate x:Key="GraphLayerHeaderTemplate">
+            <Grid Width="{Binding Width}"
+                  Height="{Binding Height}"
+                  AutomationProperties.Name="{Binding AutomationName}">
+                <Border Background="{StaticResource Brush.PanelElevated}"
+                        BorderBrush="{StaticResource Brush.AccentStructural}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Opacity="0.72" />
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="14,10,14,0"
+                            IsHitTestVisible="False">
+                    <TextBlock Text="{Binding Name}"
+                               Foreground="{StaticResource Brush.AccentStructural}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Name}" />
+                    <TextBlock Text="{Binding NodeCount, StringFormat='{}{0:N0} nodes'}"
+                               Foreground="{StaticResource Brush.TextMuted}"
+                               FontFamily="{StaticResource Font.Data}"
+                               FontSize="10"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="AegisDependencyConnectionTemplate">
+            <local:AegisDependencyConnection
+                RouteGeometry="{Binding RouteGeometry}"
+                Source="{Binding SourcePoint}"
+                Target="{Binding TargetPoint}"
+                StrokeDashArray="{Binding StrokeDashArray}"
+                Stretch="None"
+                nodify:BaseConnection.IsSelectable="True"
+                nodify:BaseConnection.IsSelected="{Binding IsSelected, Mode=TwoWay}"
+                AutomationProperties.Name="{Binding AutomationName}"
+                AutomationProperties.HelpText="{Binding AutomationHelpText}">
+                <local:AegisDependencyConnection.Style>
+                    <Style TargetType="{x:Type local:AegisDependencyConnection}">
+                        <Setter Property="Stroke" Value="{StaticResource Brush.TextMuted}" />
+                        <Setter Property="Fill" Value="{StaticResource Brush.TextMuted}" />
+                        <Setter Property="StrokeThickness" Value="{Binding StrokeThickness}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Stroke" Value="{StaticResource Brush.AccentStructural}" />
+                                <Setter Property="Fill" Value="{StaticResource Brush.AccentStructural}" />
+                                <Setter Property="StrokeThickness" Value="3" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </local:AegisDependencyConnection.Style>
+            </local:AegisDependencyConnection>
+        </DataTemplate>
     </UserControl.Resources>
 
-    <Grid Margin="12">
+    <Grid Margin="10">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-
-        <Border Grid.Row="0" Style="{StaticResource Card.Structural}" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Text="DEPENDENCY GRAPH" Style="{StaticResource Text.Eyebrow}"
-                               Foreground="{StaticResource Brush.AccentStructural}" />
-                    <TextBlock Text="{Binding ProjectName}" Style="{StaticResource Text.Title}"
-                               Margin="0,5,0,0" TextWrapping="Wrap" />
-                    <TextBlock
-                        Text="Explore detector-reported source-to-target dependencies across the system. Select a component to isolate its incoming and outgoing relationships."
-                        Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
-                        Margin="0,6,12,0" TextWrapping="Wrap" MaxWidth="900" />
+        <Border Grid.Row="0" Style="{StaticResource Card.Structural}" Padding="8" Margin="0,0,0,8">
+            <WrapPanel VerticalAlignment="Center">
+                <StackPanel Width="160" VerticalAlignment="Center" Margin="4,0,12,0">
+                    <TextBlock Text="DEPENDENCY GRAPH" Style="{StaticResource Text.Eyebrow}" Foreground="{StaticResource Brush.AccentStructural}" />
+                    <TextBlock Text="{Binding ProjectName}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProjectName}" />
                 </StackPanel>
-                <Border Grid.Column="1" Background="{StaticResource Brush.PanelElevated}"
-                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                        CornerRadius="4" Padding="12,8" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock Text="VISIBLE / TOTAL" Style="{StaticResource Text.Eyebrow}" />
-                        <TextBlock Text="{Binding FilteredDependencies, StringFormat={}{0:N0}}"
-                                   Style="{StaticResource Text.KpiValue}" FontSize="22" />
-                        <TextBlock Text="{Binding TotalDependencies, StringFormat='of {0:N0} production relationships'}"
-                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="11" />
-                        <TextBlock Text="{Binding TestRelationshipCount, StringFormat='{}{0:N0} test-scope records excluded'}"
-                                   Foreground="{StaticResource Brush.TextMuted}" FontSize="10" />
-                    </StackPanel>
-                </Border>
-            </Grid>
+                <ComboBox Style="{StaticResource GraphFilterComboBox}" Width="190" Margin="3,0"
+                          ItemsSource="{Binding GraphProjectionOptions}" SelectedItem="{Binding GraphProjection, Mode=TwoWay}"
+                          ToolTip="Choose build modules, code containers, or logical architectural components"
+                          AutomationProperties.Name="Graph projection"
+                          AutomationProperties.HelpText="Choose the architecture abstraction displayed in the dependency graph." />
+                <TextBox Width="220" MinHeight="38" Margin="3,0" Padding="10,7"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="Search components, layers, dependency types, or evidence files"
+                         Background="{StaticResource Brush.PanelElevated}" Foreground="{StaticResource Brush.TextPrimary}"
+                         BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" VerticalContentAlignment="Center"
+                         AutomationProperties.Name="Search dependency graph"
+                         AutomationProperties.HelpText="Search component names, architecture layers, dependency types, and evidence file paths." />
+                <ToggleButton Content="Filters" Style="{StaticResource GraphInspectorToggle}"
+                              IsChecked="{Binding IsFilterDrawerOpen, Mode=TwoWay}"
+                              ToolTip="Show or hide architecture graph filters"
+                              AutomationProperties.Name="Toggle dependency graph filters"
+                              AutomationProperties.HelpText="Open the filter drawer to choose an architecture layer and package rollup depth." />
+                <Button Content="Show all modules" Command="{Binding ShowAllModulesCommand}"
+                        Style="{StaticResource GraphToolbarButton}" MinHeight="38"
+                        AutomationProperties.Name="Show all modules"
+                        AutomationProperties.HelpText="Return to the complete top-level build module graph and reset search, layer, rollup, and selection filters." />
+                <Border Width="1" Height="26" Background="{StaticResource Brush.Line}" Margin="8,0" VerticalAlignment="Center" />
+                <Button Content="−" Style="{StaticResource GraphToolbarButton}" Command="{Binding ZoomOutCommand}"
+                        ToolTip="Zoom out" AutomationProperties.Name="Zoom out dependency graph" />
+                <TextBlock Text="{Binding GraphZoomLabel}" Foreground="{StaticResource Brush.TextPrimary}"
+                           FontSize="12" MinWidth="48" TextAlignment="Center" VerticalAlignment="Center" />
+                <Button Content="+" Style="{StaticResource GraphToolbarButton}" Command="{Binding ZoomInCommand}"
+                        ToolTip="Zoom in" AutomationProperties.Name="Zoom in dependency graph" />
+                <Button Content="Fit" Style="{StaticResource GraphToolbarButton}" Command="{Binding FitGraphToViewCommand}"
+                        ToolTip="Fit the complete graph into the visible map area" AutomationProperties.Name="Fit dependency graph to view" />
+                <Button Content="100%" Style="{StaticResource GraphToolbarButton}" Command="{Binding ResetGraphZoomCommand}"
+                        ToolTip="Reset graph zoom to 100%" AutomationProperties.Name="Reset dependency graph zoom" />
+                <ToggleButton Content="Inspector" Style="{StaticResource GraphInspectorToggle}"
+                              IsChecked="{Binding IsInspectorVisible, Mode=TwoWay}"
+                              ToolTip="Show or hide the component inspector"
+                              AutomationProperties.Name="Toggle component inspector" />
+            </WrapPanel>
         </Border>
-
-        <UniformGrid Grid.Row="1" Columns="3" Margin="-6,0,-6,4">
-            <Border Style="{StaticResource Card.Kpi}" Width="Auto" Height="Auto" MinHeight="76">
-                <StackPanel>
-                    <TextBlock Text="COMPONENTS" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding ComponentCount}" Style="{StaticResource Text.KpiValue}" FontSize="24" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card.Kpi}" Width="Auto" Height="Auto" MinHeight="76">
-                <StackPanel>
-                    <TextBlock Text="ARCHITECTURE LAYERS" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding LayerCount}" Style="{StaticResource Text.KpiValue}" FontSize="24" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card.Kpi}" Width="Auto" Height="Auto" MinHeight="76">
-                <StackPanel>
-                    <TextBlock Text="DIRECTED RELATIONSHIPS" Style="{StaticResource Text.Eyebrow}" />
-                    <TextBlock Text="{Binding TotalDependencies}" Style="{StaticResource Text.KpiValue}" FontSize="24" />
-                </StackPanel>
-            </Border>
-        </UniformGrid>
-
-        <Grid Grid.Row="2" Margin="0,4,0,10">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="190" />
+                <ColumnDefinition Width="*" MinWidth="0" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="Search components, layers, dependency types, or evidence files"
-                     MinHeight="38" Padding="12,8" Margin="0,0,10,0"
-                     Background="{StaticResource Brush.PanelElevated}"
-                     Foreground="{StaticResource Brush.TextPrimary}"
-                     BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                     VerticalContentAlignment="Center" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding LayerFilters}"
-                      SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
-                      MinHeight="38" Margin="0,0,10,0" Padding="8,4"
-                      Background="{StaticResource Brush.PanelElevated}"
-                      Foreground="{StaticResource Brush.TextPrimary}"
-                      BorderBrush="{StaticResource Brush.Line}"
-                      VerticalContentAlignment="Center" />
-            <Button Grid.Column="2" Content="Clear filters"
-                    Command="{Binding ClearFiltersCommand}"
-                    Padding="14,8" MinHeight="38"
-                    Background="{StaticResource Brush.PanelElevated}"
-                    Foreground="{StaticResource Brush.TextPrimary}"
-                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" />
-        </Grid>
-
-        <Grid Grid.Row="3">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="7*" MinWidth="0" />
-                <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="220" MinWidth="200" />
-            </Grid.ColumnDefinitions>
-
-            <Border Grid.Column="0" Background="{StaticResource Brush.Panel}"
-                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                    CornerRadius="4" Padding="8">
+            <Border Grid.Column="0" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1" CornerRadius="4" Padding="8">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0"
-                               Text="ARROWS REPRESENT DETECTOR-REPORTED SOURCE → TARGET DEPENDENCIES"
-                               Foreground="{StaticResource Brush.TextMuted}"
-                               FontSize="9" FontWeight="SemiBold" Margin="8,4,8,10" />
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Auto" CanContentScroll="False">
-                        <Canvas Width="{Binding GraphWidth}" Height="{Binding GraphHeight}"
-                                Background="{StaticResource Brush.Panel}">
-                            <ItemsControl ItemsSource="{Binding GraphEdges}"
-                                          Width="{Binding GraphWidth}" Height="{Binding GraphHeight}"
-                                          IsHitTestVisible="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemContainerStyle>
-                                    <Style TargetType="ContentPresenter">
-                                        <Setter Property="Canvas.Left" Value="{Binding Left}" />
-                                        <Setter Property="Canvas.Top" Value="{Binding Top}" />
-                                    </Style>
-                                </ItemsControl.ItemContainerStyle>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid ToolTip="{Binding EvidenceLabel}">
-                                            <Path Data="{Binding LineGeometry}" Stretch="None"
-                                                  Stroke="{StaticResource Brush.TextMuted}" StrokeThickness="1.5" />
-                                            <Path Data="{Binding ArrowGeometry}" Stretch="None"
-                                                  Stroke="{StaticResource Brush.TextMuted}"
-                                                  Fill="{StaticResource Brush.TextMuted}" StrokeThickness="1.5" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <ItemsControl ItemsSource="{Binding GraphLayerHeaders}"
-                                          Width="{Binding GraphWidth}" Height="{Binding GraphHeight}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemContainerStyle>
-                                    <Style TargetType="ContentPresenter">
-                                        <Setter Property="Canvas.Left" Value="{Binding Left}" />
-                                        <Setter Property="Canvas.Top" Value="18" />
-                                    </Style>
-                                </ItemsControl.ItemContainerStyle>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Name}" Width="196"
-                                                   Foreground="{StaticResource Brush.AccentStructural}"
-                                                   FontSize="11" FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <ItemsControl ItemsSource="{Binding GraphNodes}"
-                                          Width="{Binding GraphWidth}" Height="{Binding GraphHeight}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemContainerStyle>
-                                    <Style TargetType="ContentPresenter">
-                                        <Setter Property="Canvas.Left" Value="{Binding Left}" />
-                                        <Setter Property="Canvas.Top" Value="{Binding Top}" />
-                                    </Style>
-                                </ItemsControl.ItemContainerStyle>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Style="{StaticResource GraphNodeButton}"
-                                                Command="{Binding DataContext.SelectGraphNodeCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
-                                                CommandParameter="{Binding}"
-                                                ToolTip="Select to isolate incoming and outgoing relationships">
-                                            <TextBlock Text="{Binding Name}" />
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Canvas>
-                    </ScrollViewer>
-
-                    <Border Grid.Row="1" Background="{StaticResource Brush.PanelElevated}" Padding="24"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="430">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding GraphNodes.Count}" Value="0">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <StackPanel>
-                            <TextBlock Text="No dependency graph to display" FontSize="15"
-                                       FontWeight="SemiBold" Foreground="{StaticResource Brush.TextPrimary}"
-                                       TextAlignment="Center" TextWrapping="Wrap" />
-                            <TextBlock Text="No relationships match the current filters. Clear the filters or load an assessment that provides dependency edges."
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
-                                       TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0" />
-                        </StackPanel>
-                    </Border>
+                    <Grid Grid.Row="0" Margin="8,4,8,10">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="{Binding ProjectionDescription}" Foreground="{StaticResource Brush.TextMuted}"
+                                   FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1"
+                                   Text="RELATIONSHIP LEGEND  Solid: native semantic · dashed: data access · dotted: build · dash-dot: configuration · thicker: test scope"
+                                   FontSize="12" Foreground="{StaticResource Brush.TextMuted}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                    </Grid>
+                    <Grid Grid.Row="1">
+                        <nodify:NodifyEditor x:Name="GraphEditor" ItemsSource="{Binding GraphNodes}"
+                                              Connections="{Binding GraphEdges}" Decorators="{Binding GraphLayerHeaders}"
+                                              ViewportZoom="{Binding GraphZoom, Mode=TwoWay}" MinViewportZoom="0.05" MaxViewportZoom="2.0"
+                                              ConnectionTemplate="{StaticResource AegisDependencyConnectionTemplate}"
+                                              DecoratorTemplate="{StaticResource GraphLayerHeaderTemplate}"
+                                              SelectedConnection="{Binding SelectedGraphEdge, Mode=TwoWay}"
+                                              Background="{StaticResource Brush.Panel}" DisplayConnectionsOnTop="False"
+                                              Focusable="True" Loaded="GraphEditor_OnLoaded" SizeChanged="GraphEditor_OnSizeChanged"
+                                              AutomationProperties.Name="Dependency graph editor"
+                                              AutomationProperties.HelpText="Read-only architecture dependency map. Nodes and evidence-preserving directed connections share one Nodify viewport. Aegis owns node positions, route geometry, and relationship semantics.">
+                            <nodify:NodifyEditor.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource GraphNodeButton}"
+                                            Command="{Binding DataContext.SelectGraphNodeCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                            CommandParameter="{Binding}" ToolTip="Select to isolate incoming and outgoing relationships"
+                                            AutomationProperties.Name="{Binding AutomationName}"
+                                            AutomationProperties.HelpText="{Binding AutomationHelpText}">
+                                        <TextBlock Text="{Binding Name}" />
+                                    </Button>
+                                </DataTemplate>
+                            </nodify:NodifyEditor.ItemTemplate>
+                            <nodify:NodifyEditor.ItemContainerStyle>
+                                <Style TargetType="{x:Type nodify:ItemContainer}">
+                                    <Setter Property="Location" Value="{Binding Location, Mode=OneWay}" />
+                                    <Setter Property="IsDraggable" Value="False" />
+                                    <Setter Property="IsSelectable" Value="False" />
+                                </Style>
+                            </nodify:NodifyEditor.ItemContainerStyle>
+                            <nodify:NodifyEditor.DecoratorContainerStyle>
+                                <Style TargetType="{x:Type nodify:DecoratorContainer}">
+                                    <Setter Property="Location" Value="{Binding Location, Mode=OneWay}" />
+                                    <Setter Property="IsHitTestVisible" Value="False" />
+                                    <Setter Property="Focusable" Value="False" />
+                                </Style>
+                            </nodify:NodifyEditor.DecoratorContainerStyle>
+                        </nodify:NodifyEditor>
+                        <Border Background="{StaticResource Brush.PanelElevated}" Padding="24"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="430" Panel.ZIndex="2">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding GraphNodes.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="No dependency graph to display" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{StaticResource Brush.TextPrimary}" TextAlignment="Center" TextWrapping="Wrap" />
+                                <TextBlock Text="No relationships match the current filters. Clear the filters or load an assessment that provides dependency edges."
+                                           Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
+                                           TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="FilterDrawer" Width="300" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Background="{StaticResource Brush.PanelElevated}" BorderBrush="{StaticResource Brush.Line}"
+                                BorderThickness="1" CornerRadius="4" Padding="14" Panel.ZIndex="10">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFilterDrawerOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="GRAPH FILTERS" Style="{StaticResource Text.Eyebrow}"
+                                                   Foreground="{StaticResource Brush.AccentStructural}" VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Content="Clear" Command="{Binding ClearFiltersCommand}"
+                                                Style="{StaticResource GraphToolbarButton}"
+                                                AutomationProperties.Name="Clear dependency graph filters"
+                                                AutomationProperties.HelpText="Reset the graph search and architecture layer filters." />
+                                    </Grid>
+                                    <TextBlock Text="Architecture layer" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                    <ComboBox Style="{StaticResource GraphFilterComboBox}" ItemsSource="{Binding LayerFilters}"
+                                              SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
+                                              AutomationProperties.Name="Filter by architecture layer"
+                                              AutomationProperties.HelpText="Show relationships connected to the selected architecture layer." />
+                                    <TextBlock Text="Package rollup depth" FontSize="12" FontWeight="SemiBold" Margin="0,14,0,4" />
+                                    <ComboBox Style="{StaticResource GraphFilterComboBox}" ItemsSource="{Binding DepthOptions}"
+                                              SelectedItem="{Binding RollupDepth, Mode=TwoWay}"
+                                              AutomationProperties.Name="Package rollup depth"
+                                              AutomationProperties.HelpText="Set the package grouping depth used by graph projections." />
+                                    <TextBlock Text="{Binding BasePackageLabel}" FontSize="12" Foreground="{StaticResource Brush.TextMuted}"
+                                               TextWrapping="Wrap" Margin="0,10,0,0" />
+                                    <Border Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
+                                            BorderThickness="1" CornerRadius="3" Padding="10" Margin="0,14,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="VISIBLE NODES" Style="{StaticResource Text.Eyebrow}" />
+                                            <TextBlock Text="{Binding VisibleNodeCount, StringFormat={}{0:N0}}"
+                                                       Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                                            <TextBlock Text="{Binding HiddenNodeCount, StringFormat='{}{0:N0} hidden'}"
+                                                       FontSize="12" Foreground="{StaticResource Brush.TextMuted}" />
+                                            <TextBlock Text="VISIBLE RELATIONSHIPS" Style="{StaticResource Text.Eyebrow}" Margin="0,12,0,0" />
+                                            <TextBlock Text="{Binding FilteredDependencies, StringFormat={}{0:N0}}"
+                                                       Style="{StaticResource Text.KpiValue}" FontSize="22" />
+                                            <TextBlock Text="{Binding HiddenRelationshipCount, StringFormat='{}{0:N0} hidden'}"
+                                                       FontSize="12" Foreground="{StaticResource Brush.TextMuted}" />
+                                            <TextBlock Text="{Binding TotalDependencies, StringFormat='{}{0:N0} total relationship occurrences'}"
+                                                       FontSize="12" Foreground="{StaticResource Brush.TextMuted}" Margin="0,4,0,0" />
+                                            <TextBlock Text="{Binding TestRelationshipCount, StringFormat='{}{0:N0} test-scope occurrences in projection'}"
+                                                       FontSize="12" Foreground="{StaticResource Brush.TextMuted}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Border>
-
-            <Border Grid.Column="2" Background="{StaticResource Brush.Panel}"
-                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1" CornerRadius="4">
+            <Border Grid.Column="1" Background="Transparent">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsInspectorVisible}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
+            <Border x:Name="GraphInspector" Grid.Column="2" Width="260" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1" CornerRadius="4" AutomationProperties.Name="Dependency graph selection inspector">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsInspectorVisible}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                     <Border Grid.Row="0" Padding="16,13" Background="{StaticResource Brush.PanelElevated}"
                             BorderBrush="{StaticResource Brush.Line}" BorderThickness="0,0,0,1">
                         <StackPanel>
-                            <TextBlock Text="COMPONENT INSPECTOR" Style="{StaticResource Text.Eyebrow}"
+                            <TextBlock Text="ARCHITECTURE INSPECTOR" Style="{StaticResource Text.Eyebrow}"
                                        Foreground="{StaticResource Brush.AccentStructural}" />
-                            <TextBlock Text="{Binding SelectedGraphNode.Name, TargetNullValue='Select a component'}"
-                                       FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,0" />
-                            <TextBlock Text="{Binding SelectedGraphNode.Layer, TargetNullValue='Select a node to inspect its layer'}"
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
-                                       TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="Contextual architecture details" Foreground="{StaticResource Brush.TextMuted}"
+                                       FontSize="12" Margin="0,5,0,0" />
                         </StackPanel>
                     </Border>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="16,4,16,16">
-                            <TextBlock Text="INCOMING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="10" FontWeight="SemiBold" Margin="0,12,0,4" />
-                            <TextBlock Text="{Binding SelectedGraphNode.IncomingCount, TargetNullValue='—'}"
-                                       Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
-                            <TextBlock Text="OUTGOING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="10" FontWeight="SemiBold" Margin="0,12,0,4" />
-                            <TextBlock Text="{Binding SelectedGraphNode.OutgoingCount, TargetNullValue='—'}"
-                                       Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
-                            <TextBlock Text="GRAPH SEMANTICS" Foreground="{StaticResource Brush.TextMuted}"
-                                       FontSize="10" FontWeight="SemiBold" Margin="0,18,0,4" />
-                            <TextBlock Text="Edges preserve the source-to-target direction reported by the detector. Repeated source-target pairs are represented as one visual edge; the relationship ledger retains the individual records."
-                                       Foreground="{StaticResource Brush.TextMuted}" FontSize="11"
-                                       TextWrapping="Wrap" />
+                            <StackPanel x:Name="NodeInspectorPanel">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedGraphNode}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="{Binding SelectedGraphNode.Name}" FontSize="15"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                <TextBlock Text="{Binding SelectedGraphNode.Layer}" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="INCOMING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                <TextBlock Text="{Binding SelectedGraphNode.IncomingCount, TargetNullValue='—'}"
+                                           Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
+                                <TextBlock Text="OUTGOING RELATIONSHIPS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                <TextBlock Text="{Binding SelectedGraphNode.OutgoingCount, TargetNullValue='—'}"
+                                           Foreground="{StaticResource Brush.TextPrimary}" FontSize="12" />
+                                <TextBlock Text="GRAPH SEMANTICS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,18,0,4" />
+                                <TextBlock Text="Edges preserve the source-to-target direction reported by the detector. Repeated source-target pairs are represented as one visual edge; the relationship ledger retains the individual records."
+                                           Foreground="{StaticResource Brush.TextMuted}" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="EdgeInspectorPanel">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedGraphEdge}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="DIRECTED RELATIONSHIP" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12" FontWeight="SemiBold" Margin="0,5,0,6" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Source}" FontSize="14"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="↓" Foreground="{StaticResource Brush.AccentStructural}"
+                                           FontSize="18" Margin="0,1" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Target}" FontSize="14"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="RELATIONSHIP KIND" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,14,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.RelationshipKind}" FontSize="12"
+                                           Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="DOMAIN / SCOPE" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Domain}" FontSize="12"
+                                           Foreground="{StaticResource Brush.TextPrimary}" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.Scope}" FontSize="12"
+                                           Foreground="{StaticResource Brush.TextMuted}" />
+                                <TextBlock Text="RELATIONSHIP COUNT" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.RelationshipCount, StringFormat='{}{0:N0}'}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" />
+                                <TextBlock Text="BUNDLE MEMBERS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.BundleMemberCount, StringFormat='{}{0:N0}'}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" />
+                                <TextBlock Text="CONTRIBUTING LEAF EDGE IDS" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.ContributingLeafEdgeIdsLabel}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="EVIDENCE OCCURRENCES" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.EvidenceDetailsLabel}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="EVIDENCE FILES" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.EvidenceFilesLabel}"
+                                           FontSize="12" Foreground="{StaticResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                                <TextBlock Text="STABLE GRAPH EDGE ID" Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,12,0,3" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.GraphEdgeId}"
+                                           FontSize="11" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SelectedGraphEdge.BundleLabel}"
+                                           FontSize="11" Foreground="{StaticResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="EmptyInspectorPanel">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding SelectedGraphNode}" Value="{x:Null}" />
+                                                    <Condition Binding="{Binding SelectedGraphEdge}" Value="{x:Null}" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="Select a component or relationship to inspect its architecture context."
+                                           Foreground="{StaticResource Brush.TextMuted}" FontSize="12"
+                                           TextWrapping="Wrap" Margin="0,8,0,0" />
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

@@ -12,6 +12,7 @@ public sealed class ConfigurationDocument : INotifyPropertyChanged
 {
     private string? _loadError;
     private JsonObject? _root;
+    private string? _originalFingerprint;
 
     public ConfigurationDocument(
         string fileName,
@@ -19,7 +20,8 @@ public sealed class ConfigurationDocument : INotifyPropertyChanged
         string description,
         string filePath,
         JsonObject? root,
-        string? loadError = null)
+        string? loadError = null,
+        string? originalFingerprint = null)
     {
         FileName = fileName;
         Title = title;
@@ -27,6 +29,7 @@ public sealed class ConfigurationDocument : INotifyPropertyChanged
         FilePath = filePath;
         _root = root;
         _loadError = loadError;
+        _originalFingerprint = originalFingerprint;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -50,6 +53,7 @@ public sealed class ConfigurationDocument : INotifyPropertyChanged
     }
 
     public bool IsLoaded => Root is not null && string.IsNullOrWhiteSpace(LoadError);
+    internal string? OriginalFingerprint => _originalFingerprint;
     public bool IsDirty => Settings.Any(setting => setting.IsDirty);
     public int DirtySettingCount => Settings.Count(setting => setting.IsDirty);
 
@@ -72,9 +76,10 @@ public sealed class ConfigurationDocument : INotifyPropertyChanged
         OnPropertyChanged(nameof(DirtySettingCount));
     }
 
-    internal void MarkSaved(JsonObject root)
+    internal void MarkSaved(JsonObject root, string fingerprint)
     {
         Root = root;
+        _originalFingerprint = fingerprint;
 
         foreach (var setting in Settings)
         {

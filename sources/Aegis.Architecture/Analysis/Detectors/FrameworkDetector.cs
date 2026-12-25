@@ -1,6 +1,6 @@
 ﻿using Aegis.Shared.Architecture.Models;
+using Aegis.Architecture.Analysis.Configuration;
 using System.Text.Json.Nodes;
-using System.Xml.Linq;
 
 namespace Aegis.Architecture.Analysis.Detectors;
 
@@ -16,32 +16,17 @@ internal static class FrameworkDetector
         switch (ctx.Language)
         {
             case "C#":
-                foreach (var proj in files.Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+                foreach (var snapshot in ctx.DotNetProjectConfigurations.Projects)
                 {
-                    try
-                    {
-                        var xml = XDocument.Load(proj);
-                        foreach (var pkg in xml.Descendants("PackageReference"))
-                        {
-                            var name = pkg.Attribute("Include")?.Value ?? pkg.Attribute("Update")?.Value;
-                            if (!string.IsNullOrWhiteSpace(name))
-                                deps.Add(name);
-                        }
-                    }
-                    catch (Exception exception) when (exception is System.Xml.XmlException
-                        or IOException or UnauthorizedAccessException)
-                    {
-                        // Configuration diagnostics own malformed/unreadable
-                        // project files. One bad manifest must not abort detection
-                        // of other projects and frameworks in the repository.
-                    }
+                    var projection = DotNetProjectConfigurationProjector.Create(snapshot);
+                    deps.UnionWith(projection.PackageReferences);
                 }
                 ctx.DetectedDependencies = deps.ToList();
                 DetectDotNetFramework(ctx, deps, files);
                 break;
 
             case "Java":
-                DetectJavaFramework(ctx, files, deps);
+                deps.UnionWith(ctx.DetectedDependencies);
                 break;
 
             case "Python":
@@ -52,6 +37,10 @@ internal static class FrameworkDetector
                 DetectNodeFramework(ctx, files, deps);
                 break;
         }
+
+        // Java modules can coexist with another primary repository language.
+        // Classify them independently from module-owned build dependency evidence.
+        DetectJavaFrameworks(ctx);
 
         // Discover frontend frameworks independently of the repository's primary
         // language. A C# web API and an Angular/React client are separate technology
@@ -198,27 +187,13 @@ internal static class FrameworkDetector
         if (hasUnityProjectEvidence)
             AddFramework(ctx, "Unity");
 
-        // Read project SDK metadata independently from the repository's primary
-        // framework. A mixed repository may contain Web, class-library and Unity
-        // projects simultaneously.
-        var hasWebSdk = files
-            .Where(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-            .Any(projectFile =>
-            {
-                try
-                {
-                    var project = XDocument.Load(projectFile);
-                    var sdk = project.Root?.Attribute("Sdk")?.Value;
-                    return sdk?.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase) == true;
-                }
-                catch (Exception ex) when (ex is System.Xml.XmlException or IOException or UnauthorizedAccessException)
-                {
-                    return false;
-                }
-            });
+        // SDK identity is projected from the canonical .NET configuration registry.
+        var hasWebSdk = ctx.DotNetProjectConfigurations.Projects.Any(snapshot =>
+            DotNetProjectConfigurationProjector.Create(snapshot).Sdk?.Contains(
+                "Microsoft.NET.Sdk.Web",
+                StringComparison.OrdinalIgnoreCase) == true);
 
-        var hasAspNetCore = hasWebSdk || deps.Any(d =>
-            d.Contains("AspNetCore", StringComparison.OrdinalIgnoreCase));
+        var hasAspNetCore = hasWebSdk || deps.Any(IsAspNetCoreServerPackage);
 
         if (hasAspNetCore
             && !ctx.DetectedFrameworks.Contains(
@@ -265,7 +240,11 @@ internal static class FrameworkDetector
         // runtime. Prefer the runtime for repository identity; individual
         // files retain their concrete framework through module.Frameworks.
         return module.Frameworks.FirstOrDefault(framework =>
+                   string.Equals(framework, "Unity", StringComparison.OrdinalIgnoreCase))
+            ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, "ASP.NET Core", StringComparison.OrdinalIgnoreCase))
+            ?? module.Frameworks.FirstOrDefault(framework =>
+                   string.Equals(framework, "Blazor", StringComparison.OrdinalIgnoreCase))
             ?? module.Frameworks.FirstOrDefault(framework =>
                    string.Equals(framework, ".NET (EF Core)", StringComparison.OrdinalIgnoreCase))
             ?? module.Frameworks.FirstOrDefault(framework =>
@@ -277,10 +256,38 @@ internal static class FrameworkDetector
             ?? "Multi-Framework";
     }
 
+    private static bool IsAspNetCoreServerPackage(string package)
+    {
+        if (!package.StartsWith("Microsoft.AspNetCore.", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // Blazor WebAssembly client packages use the ASP.NET Core component
+        // namespace but do not establish an ASP.NET Core server application.
+        if (package.StartsWith(
+                "Microsoft.AspNetCore.Components.WebAssembly",
+                StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return package.Equals("Microsoft.AspNetCore.App", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Hosting", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Server.", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.SignalR", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Components.Server", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Authentication", StringComparison.OrdinalIgnoreCase)
+            || package.StartsWith("Microsoft.AspNetCore.Authorization", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void AddFramework(ProjectArchitectureContext context, string framework)
     {
         if (!context.DetectedFrameworks.Contains(framework, StringComparer.OrdinalIgnoreCase))
             context.DetectedFrameworks.Add(framework);
+    }
+
+    private static void AddFramework(ProjectModuleContext module, string framework)
+    {
+        if (!module.Frameworks.Contains(framework, StringComparer.OrdinalIgnoreCase))
+            module.Frameworks.Add(framework);
     }
 
     private static string SafeReadText(string path)
@@ -290,21 +297,108 @@ internal static class FrameworkDetector
         catch (UnauthorizedAccessException) { return string.Empty; }
     }
 
-    private static void DetectJavaFramework(ProjectArchitectureContext ctx, List<string> files, HashSet<string> deps)
+    private static void DetectJavaFrameworks(ProjectArchitectureContext context)
     {
-        if (files.Any(f => f.Contains("spring", StringComparison.OrdinalIgnoreCase)))
-            ctx.Framework = "Spring Boot";
-        else if (deps.Any(d => d.Contains("hibernate"))) ctx.Framework = "Hibernate";
-        else ctx.Framework = "Java SE";
+        foreach (var module in context.Modules.Where(module =>
+                     module.BuildSystem is Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Maven
+                         or Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Gradle
+                     || module.Languages.Contains("Java", StringComparer.OrdinalIgnoreCase)))
+        {
+            var dependencies = context.DependencyEvidence.Where(dependency =>
+                    PathsEqual(dependency.SourceProjectPath, module.Path)
+                    && dependency.Ecosystem is "Maven" or "Gradle")
+                .ToArray();
+
+            var frameworks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dependency in dependencies)
+            {
+                var separator = dependency.Name.IndexOf(':');
+                if (separator <= 0 || separator == dependency.Name.Length - 1)
+                    continue;
+
+                var group = dependency.Name[..separator];
+                var artifact = dependency.Name[(separator + 1)..];
+
+                if (group.Equals("org.springframework.boot", StringComparison.OrdinalIgnoreCase)
+                    && artifact.StartsWith("spring-boot", StringComparison.OrdinalIgnoreCase))
+                {
+                    frameworks.Add("Spring Boot");
+                }
+                else if (group.Equals("org.springframework", StringComparison.OrdinalIgnoreCase)
+                         && artifact.StartsWith("spring-", StringComparison.OrdinalIgnoreCase))
+                {
+                    frameworks.Add("Spring Framework");
+                }
+                else if (group.Equals("io.quarkus", StringComparison.OrdinalIgnoreCase))
+                {
+                    frameworks.Add("Quarkus");
+                }
+                else if (group.Equals("io.micronaut", StringComparison.OrdinalIgnoreCase))
+                {
+                    frameworks.Add("Micronaut");
+                }
+                else if ((group.Equals("org.hibernate", StringComparison.OrdinalIgnoreCase)
+                          || group.Equals("org.hibernate.orm", StringComparison.OrdinalIgnoreCase))
+                         && artifact.StartsWith("hibernate-", StringComparison.OrdinalIgnoreCase))
+                {
+                    frameworks.Add("Hibernate");
+                }
+                else if (group.StartsWith("jakarta.", StringComparison.OrdinalIgnoreCase)
+                         || group.Equals("jakarta", StringComparison.OrdinalIgnoreCase))
+                {
+                    frameworks.Add("Jakarta EE");
+                }
+            }
+
+            foreach (var framework in frameworks)
+            {
+                AddFramework(module, framework);
+                AddFramework(context, framework);
+            }
+
+            // Keep all detected framework signals on the module, while selecting
+            // a deterministic primary identity for repository aggregation.
+            module.Framework = frameworks
+                .OrderBy(GetJavaFrameworkPriority)
+                .ThenBy(framework => framework, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault() ?? "Java SE";
+        }
+
+        if (string.Equals(context.Language, "Java", StringComparison.OrdinalIgnoreCase)
+            && !context.Modules.Any(module =>
+                module.BuildSystem is Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Maven
+                    or Aegis.Shared.Architecture.Enums.ArchitectureBuildSystem.Gradle
+                || module.Languages.Contains("Java", StringComparer.OrdinalIgnoreCase)))
+        {
+            context.Framework ??= "Java SE";
+        }
     }
+
+    private static int GetJavaFrameworkPriority(string framework) => framework switch
+    {
+        "Spring Boot" => 0,
+        "Quarkus" => 1,
+        "Micronaut" => 2,
+        "Jakarta EE" => 3,
+        "Spring Framework" => 4,
+        "Hibernate" => 5,
+        _ => int.MaxValue
+    };
+
+    private static bool PathsEqual(string left, string right) =>
+        string.Equals(
+            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal);
 
     private static void DetectPythonFramework(ProjectArchitectureContext ctx, List<string> files, HashSet<string> deps)
     {
-        var text = string.Join("\n", files.Select(File.ReadAllText));
-        if (text.Contains("flask")) ctx.Framework = "Flask";
-        else if (text.Contains("django")) ctx.Framework = "Django";
-        else if (text.Contains("fastapi")) ctx.Framework = "FastAPI";
-        else ctx.Framework = "Python Standard";
+        // Framework identity is not inferred from arbitrary source text. Python
+        // framework evidence is produced after module-scoped dependency and
+        // semantic analysis can distinguish declarations from actual constructs.
+        ctx.Framework = "Python Standard";
     }
 
     private static void DetectNodeFramework(

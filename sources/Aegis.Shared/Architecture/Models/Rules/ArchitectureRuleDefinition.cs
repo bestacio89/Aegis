@@ -24,6 +24,9 @@ public sealed class ArchitectureRuleDefinition
 
     public string MetricKey { get; init; } = "";
 
+    /// <summary>Determines whether a matching measurement is a compliance check or an advisory recommendation.</summary>
+    public RuleOutcomeKind OutcomeKind { get; init; } = RuleOutcomeKind.Compliance;
+
     public double Threshold { get; set; }
 
     public ComparisonOperator Operator { get; init; } =

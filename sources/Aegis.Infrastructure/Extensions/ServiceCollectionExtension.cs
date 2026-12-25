@@ -1,49 +1,40 @@
-﻿using Aegis.Infrastructure.Data;
-using Aegis.Infrastructure.Exporters;
+using Aegis.Infrastructure.Data;
 using Aegis.Infrastructure.Persistence;
 using Aegis.Infrastructure.Repositories;
-using Aegis.Shared.Contracts;
 using Franz.Common.DependencyInjection.Extensions;
 using Franz.Common.EntityFramework.Extensions;
-
-// Franz persistence entrypoint
-using Franz.Common.Http.EntityFramework.Extensions;
+using Franz.Common.EntityFramework.Postgres.Extensions;
+using Franz.Common.MultiTenancy;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
-namespace Aegis.Infrastructure.Extensions
+namespace Aegis.Infrastructure.Extensions;
+
+public static class ServiceCollectionExtensions
 {
-    /// <summary>
-    /// Registers all persistence and repository services for Aegis.
-    /// </summary>
-    public static class ServiceCollectionExtensions
+    public static IServiceCollection AddAegisInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
-        /// <summary>
-        /// Adds the Aegis infrastructure layer:
-        /// - Automatically configures the database (based on provider)
-        /// - Registers generic + entity repositories
-        /// - Enables per-request transaction filters
-        /// </summary>
-        public static IServiceCollection AddAegisInfrastructure(
-            this IServiceCollection services,
-            IHostEnvironment env,
-            IConfiguration config)
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var provider = configuration["Database:Provider"];
+        if (!string.Equals(provider, "Postgres", StringComparison.OrdinalIgnoreCase))
         {
-            // 🧱 Core persistence (auto-detects provider)
-            
-            services.AddRelationalDatabase<AegisDbContext>(env, config)
-                    .AddEntityRepositories<AegisDbContext>();
-
-            // 🧩 Explicit repositories (if any custom ones exist)
-            services.AddScoped<IReportRepository, ReportRepository>();
-
-            // 🔍 Automatically register all dependencies decorated with [Injectable]
-            services.AddDependencies();
-
-            return services;
+            throw new InvalidOperationException(
+                $"Aegis requires Database:Provider 'Postgres'. Configured provider: '{provider ?? "<missing>"}'.");
         }
 
-   
+        services.Configure<MultiTenancyOptions>(
+            configuration.GetSection("MultiTenancy"));
+
+        services.AddPostgresDatabase<AegisDbContext>(configuration)
+            .AddEntityRepositories<AegisDbContext>()
+            .AddBehaviors();
+
+        services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddDependencies();
+
+        return services;
     }
 }

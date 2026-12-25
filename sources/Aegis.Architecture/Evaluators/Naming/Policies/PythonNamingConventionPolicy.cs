@@ -4,11 +4,11 @@ namespace Aegis.Architecture.Evaluators.Naming.Policies;
 public sealed class PythonNamingConventionPolicy : INamingConventionPolicy
 {
     public bool IsValidTypeName(string name)
-        => Regex.IsMatch(name, @"^[A-Z][a-zA-Z0-9]+$");
+        => Regex.IsMatch(name, @"^[A-Z][a-zA-Z0-9]*$");
 
 
     public bool IsValidInterfaceName(string name)
-        => true;
+        => IsValidTypeName(name);
 
 
     public bool IsValidMethodName(string name)

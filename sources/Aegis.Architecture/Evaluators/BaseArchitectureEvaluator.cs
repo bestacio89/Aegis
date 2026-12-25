@@ -51,6 +51,8 @@ public abstract class BaseArchitectureEvaluator : IEvaluator, IScopedDependency
 
     public virtual string[] SupportedFrameworks { get; } = ["*"];
 
+    public virtual IReadOnlyCollection<string> RequiredSemanticCapabilities { get; } = Array.Empty<string>();
+
     public bool IsEnabled { get; set; } = true;
 
     public double WeightFactor { get; set; } = 1.0;
@@ -263,7 +265,8 @@ public abstract class BaseArchitectureEvaluator : IEvaluator, IScopedDependency
 
         var extension = Path.GetExtension(filePath);
         if (extension.Equals(".razor", StringComparison.OrdinalIgnoreCase)
-            || filePath.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase))
+            || filePath.EndsWith(".razor.cs", StringComparison.OrdinalIgnoreCase)
+            || filePath.EndsWith(".razor.js", StringComparison.OrdinalIgnoreCase))
         {
             return "Blazor";
         }

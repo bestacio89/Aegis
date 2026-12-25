@@ -34,17 +34,30 @@ public sealed class RuleEngineCore
     public RuleEngineCore(
         ILogger<RuleEngineCore> logger,
         AegisArchitecturePolicy policy)
+        : this(logger, policy, ArchitectureRuleRegistry.All)
+    {
+    }
+
+    private RuleEngineCore(
+        ILogger<RuleEngineCore> logger,
+        AegisArchitecturePolicy policy,
+        IEnumerable<ArchitectureRuleDefinition> rules)
     {
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(rules);
 
         _logger = logger;
         _policy = policy;
-
-        _rules = ArchitectureRuleRegistry.All
-            .Where(rule => rule.Enabled)
-            .ToList();
+        _rules = rules.Where(rule => rule.Enabled).ToList();
     }
+
+    /// <summary>Creates an engine over an explicit rule set without changing the global registry.</summary>
+    public static RuleEngineCore Create(
+        ILogger<RuleEngineCore> logger,
+        AegisArchitecturePolicy policy,
+        IEnumerable<ArchitectureRuleDefinition> rules) =>
+        new(logger, policy, rules);
 
     public void ApplyPolicy(AegisArchitecturePolicy newPolicy)
     {
@@ -171,6 +184,10 @@ public sealed class RuleEngineCore
         var factsWithoutMatchingScopedMetrics = 0;
         var factsWithMetricsAtWrongScope = 0;
         var factsWithKnownMetricsWithoutEligibleRule = 0;
+        var wrongScopeMetricDetails =
+            new Dictionary<
+                (string Producer, string RuleId, string MetricKey, string ActualScope, string RequiredScope),
+                (int Count, List<string> SampleTargets)>();
 
         foreach (var fact in factList)
         {
@@ -233,6 +250,25 @@ public sealed class RuleEngineCore
 
                 if (!metricExists)
                 {
+                    if (ArchitectureRuleMetricContracts.TryGetExplicitIncompleteMetricEvidence(
+                            rule,
+                            fact,
+                            out var incompleteMetricReason))
+                    {
+                        var incompleteThreshold = ResolveThreshold(rule);
+                        insufficientEvidenceReasons[rule.Id] = incompleteMetricReason;
+                        evaluations.Add(CreateInsufficientEvidenceEvaluation(
+                            rule,
+                            fact,
+                            domain,
+                            rule.MetricKey,
+                            observedValue: null,
+                            threshold: double.IsFinite(incompleteThreshold)
+                                ? incompleteThreshold
+                                : null,
+                            reason: incompleteMetricReason));
+                    }
+
                     continue;
                 }
 
@@ -242,6 +278,29 @@ public sealed class RuleEngineCore
                 // an incompatible scope for diagnostics, but never evaluate it.
                 if ((rule.Scope == RuleEvaluationScope.Project) != isProjectFact)
                 {
+                    var actualScope = isProjectFact ? "Project" : "File";
+                    var requiredScope = rule.Scope.ToString();
+                    var key = (
+                        fact.Source,
+                        rule.Id,
+                        metricKey,
+                        actualScope,
+                        requiredScope);
+
+                    var aggregate = wrongScopeMetricDetails.GetValueOrDefault(
+                        key,
+                        (0, []));
+
+                    aggregate.Count++;
+                    if (aggregate.SampleTargets.Count < 3
+                        && !aggregate.SampleTargets.Contains(
+                            fact.Target,
+                            StringComparer.OrdinalIgnoreCase))
+                    {
+                        aggregate.SampleTargets.Add(fact.Target);
+                    }
+
+                    wrongScopeMetricDetails[key] = aggregate;
                     continue;
                 }
 
@@ -342,15 +401,22 @@ public sealed class RuleEngineCore
 
                 var evaluatedAt = DateTimeOffset.UtcNow;
 
-                // Record both outcomes. Results below remain violations only.
+                var isRecommendation = rule.OutcomeKind == RuleOutcomeKind.Recommendation;
+                var evaluationStatus = isRecommendation
+                    ? isViolation
+                        ? RuleEvaluationStatus.Recommended
+                        : RuleEvaluationStatus.NoRecommendation
+                    : isViolation
+                        ? RuleEvaluationStatus.Violated
+                        : RuleEvaluationStatus.Passed;
+
+                // Recommendation outcomes are recorded separately from compliance checks.
                 evaluations.Add(new RuleEvaluationResult
                 {
                     RuleId = rule.Id,
                     RuleName = rule.Name,
                     MetricKey = metricKey,
-                    Status = isViolation
-                        ? RuleEvaluationStatus.Violated
-                        : RuleEvaluationStatus.Passed,
+                    Status = evaluationStatus,
                     Scope = rule.Scope.ToString(),
                     Target = isProjectFact
                         ? fact.ProjectName ?? fact.Target
@@ -359,17 +425,37 @@ public sealed class RuleEngineCore
                     ObservedValue = metricValue,
                     Threshold = threshold,
                     ComparisonOperator = rule.Operator.ToString(),
-                    ReasonCode = isViolation
-                        ? "RuleViolated"
-                        : "RulePassed",
-                    Reason = isViolation
-                        ? $"Metric '{metricKey}' violated the configured threshold."
-                        : $"Metric '{metricKey}' satisfied the configured threshold.",
+                    ReasonCode = evaluationStatus switch
+                    {
+                        RuleEvaluationStatus.Recommended => "RecommendationAvailable",
+                        RuleEvaluationStatus.NoRecommendation => "NoRecommendationRequired",
+                        RuleEvaluationStatus.Violated => "RuleViolated",
+                        _ => "RulePassed"
+                    },
+                    Reason = evaluationStatus switch
+                    {
+                        RuleEvaluationStatus.Recommended => "The measured condition supports an advisory recommendation; it is not a compliance violation.",
+                        RuleEvaluationStatus.NoRecommendation => "The measured condition does not require an advisory recommendation.",
+                        RuleEvaluationStatus.Violated => $"Metric '{metricKey}' violated the configured threshold.",
+                        _ => $"Metric '{metricKey}' satisfied the configured threshold."
+                    },
                     Evaluator = fact.Source,
                     EvaluatedAt = evaluatedAt
                 });
 
                 evaluatedRuleIds.Add(rule.Id);
+
+                if (isRecommendation)
+                {
+                    if (!rulesByDomain.TryGetValue(domain, out var recommendationRules))
+                    {
+                        recommendationRules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        rulesByDomain[domain] = recommendationRules;
+                    }
+
+                    recommendationRules.Add(rule.Id);
+                    continue;
+                }
 
                 if (isViolation)
                 {
@@ -426,6 +512,24 @@ public sealed class RuleEngineCore
         }
 
         var totalChecks = checksPassed + checksViolated;
+
+        foreach (var mismatch in wrongScopeMetricDetails.OrderBy(
+                     entry => entry.Key.Producer,
+                     StringComparer.OrdinalIgnoreCase)
+                 .ThenBy(entry => entry.Key.RuleId, StringComparer.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(
+                "Metric scope mismatch: Producer={Evaluator}; Rule={RuleId}; " +
+                "Metric={MetricKey}; ActualScope={ActualScope}; RequiredScope={RequiredScope}; " +
+                "Observations={ObservationCount}; SampleTargets={SampleTargets}",
+                mismatch.Key.Producer,
+                mismatch.Key.RuleId,
+                mismatch.Key.MetricKey,
+                mismatch.Key.ActualScope,
+                mismatch.Key.RequiredScope,
+                mismatch.Value.Count,
+                string.Join(", ", mismatch.Value.SampleTargets));
+        }
 
         var rulesNotEvaluated = applicableRules
             .Where(rule => !evaluatedRuleIds.Contains(rule.Id))
@@ -554,6 +658,12 @@ public sealed class RuleEngineCore
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
 
+        var distinctRecommendedRules = evaluations
+            .Where(evaluation => evaluation.Status == RuleEvaluationStatus.Recommended)
+            .Select(evaluation => evaluation.RuleId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
         var stats = new RuleEvaluationStats
         {
             RulesRegistered = _rules.Count,
@@ -575,6 +685,11 @@ public sealed class RuleEngineCore
                 evaluation => evaluation.Status == RuleEvaluationStatus.Passed),
             EvaluationsViolated = evaluations.Count(
                 evaluation => evaluation.Status == RuleEvaluationStatus.Violated),
+            EvaluationsRecommended = evaluations.Count(
+                evaluation => evaluation.Status == RuleEvaluationStatus.Recommended),
+            EvaluationsWithoutRecommendation = evaluations.Count(
+                evaluation => evaluation.Status == RuleEvaluationStatus.NoRecommendation),
+            RulesRecommended = distinctRecommendedRules,
             EvaluationsNotEvaluated = evaluations.Count(
                 evaluation => evaluation.Status == RuleEvaluationStatus.NotEvaluated),
             EvaluationsInsufficientEvidence = evaluations.Count(
@@ -639,17 +754,31 @@ public sealed class RuleEngineCore
             }
         }
 
-        var supportedCoverage = stats.RulesApplicable > 0
-            ? (double)stats.RulesEvaluated / stats.RulesApplicable * 100.0
-            : 0.0;
+        if (stats.RuleAccountingDifference != 0)
+        {
+            _logger.LogWarning(
+                "Rule accounting is inconsistent: Registered={Registered}; " +
+                "Applicable={Applicable}; Unsupported={Unsupported}; " +
+                "DisabledByPolicy={Disabled}; NotApplicable={NotApplicable}; " +
+                "Difference={Difference}.",
+                stats.RulesRegistered,
+                stats.RulesApplicable,
+                stats.RulesUnsupported,
+                stats.RulesDisabledByPolicy,
+                stats.RulesNotApplicable.Count,
+                stats.RuleAccountingDifference);
+        }
 
         _logger.LogInformation(
             "RuleEngineCore processed {Facts} facts: {Violations} violations; " +
             "{Checks} checks ({Passed} passed, {Violated} violated); " +
-            "{Evaluated}/{Registered} registered rules evaluated; " +
-            "{SupportedEvaluated}/{SupportedApplicable} supported applicable rules evaluated " +
-            "({SupportedCoverage:0.0}% of supported rules; {Coverage:0.0}% overall applicable coverage); " +
-            "{NotApplicable} not applicable; {NotEvaluated} not evaluated; " +
+            "{Evaluated}/{Applicable} supported applicable rules evaluated " +
+            "({ApplicableCoverage:0.0}% applicable coverage); " +
+            "{Evaluated}/{Registered} registered rules evaluated " +
+            "({RegisteredCoverage:0.0}% registry-wide coverage); " +
+            "{Unsupported} unsupported; {Disabled} disabled by policy; " +
+            "{NotApplicable} not applicable; {NotEvaluated} supported applicable rules not evaluated; " +
+            "RuleAccountingDifference={RuleAccountingDifference}; " +
             "{ProjectSummaries} project summaries processed; " +
             "{NonFiniteSkipped} non-finite metrics skipped; " +
             "{InvalidThresholds} invalid thresholds skipped; " +
@@ -663,13 +792,16 @@ public sealed class RuleEngineCore
             checksPassed,
             checksViolated,
             stats.RulesEvaluated,
-            stats.RulesRegistered,
-            stats.RulesEvaluated,
             stats.RulesApplicable,
-            supportedCoverage,
             stats.EvaluationCoverage,
+            stats.RulesEvaluated,
+            stats.RulesRegistered,
+            stats.RegisteredRuleEvaluationCoverage,
+            stats.RulesUnsupported,
+            stats.RulesDisabledByPolicy,
             stats.RulesNotApplicable.Count,
             stats.RulesNotEvaluated.Count,
+            stats.RuleAccountingDifference,
             projectSummaryFacts,
             skippedNonFiniteMetrics,
             skippedInvalidThresholds,
@@ -790,10 +922,31 @@ public sealed class RuleEngineCore
         };
     }
 
+    private static bool IsCoverageAcceptedMediatorFact(ArchitectureEvaluatorResult fact)
+    {
+        var metadata = fact.Metadata;
+        return string.Equals(
+                fact.Source,
+                "MediatorApplicabilityEvidenceEvaluator",
+                StringComparison.Ordinal)
+            && string.Equals(
+                fact.Category,
+                "MediatorApplicabilityEvidence",
+                StringComparison.OrdinalIgnoreCase)
+            && string.Equals(
+                metadata?.GetValueOrDefault("AnalysisStatus"),
+                "CoverageAccepted",
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsIncompleteFact(ArchitectureEvaluatorResult fact)
     {
         var metadata = fact.Metadata;
         if (metadata is null)
+            return false;
+
+        var status = metadata.GetValueOrDefault("AnalysisStatus");
+        if (IsCoverageAcceptedMediatorFact(fact))
             return false;
 
         if (string.Equals(
@@ -802,7 +955,6 @@ public sealed class RuleEngineCore
                 StringComparison.OrdinalIgnoreCase))
             return true;
 
-        var status = metadata.GetValueOrDefault("AnalysisStatus");
         return status is not null
             && (status.Equals("Incomplete", StringComparison.OrdinalIgnoreCase)
                 || status.Equals("Partial", StringComparison.OrdinalIgnoreCase)
@@ -832,7 +984,10 @@ public sealed class RuleEngineCore
 
         if (scope == RuleEvaluationScope.Project)
         {
-            if (string.Equals(
+            var coverageAccepted = IsCoverageAcceptedMediatorFact(fact);
+
+            if (!coverageAccepted
+                && string.Equals(
                     metadata?.GetValueOrDefault("AnalysisComplete"),
                     bool.FalseString,
                     StringComparison.OrdinalIgnoreCase))
@@ -876,8 +1031,8 @@ public sealed class RuleEngineCore
         ArchitectureEvaluatorResult fact,
         string domain,
         string metricKey,
-        double observedValue,
-        double threshold,
+        double? observedValue,
+        double? threshold,
         string reason) =>
         new()
         {

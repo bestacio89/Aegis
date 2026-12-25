@@ -1,0 +1,60 @@
+name: Python semantic worker
+on:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: python-semantic-worker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  python-tests:
+    name: CPython worker tests (${{ matrix.os }} / ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run isolated worker tests
+        run: python -I -S -m unittest discover -s tools/python-worker-prototype/tests -v
+      - name: Run production Python semantic integration
+        env:
+          AEGIS_PYTHON_WORKER_INTEGRATION: '1'
+        run: dotnet test tests/Aegis.Architecture.Tests/Aegis.Architecture.Tests.csproj --configuration Release --filter "FullyQualifiedName~PythonWorkerClientTests"
+  lifecycle-probe:
+    name: CPython process lifecycle (${{ matrix.os }} / ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run .NET-hosted CPython lifecycle proof
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          dotnet run --project tools/python-worker-harness/Aegis.PythonWorker.Harness.csproj --configuration Release -- --python $python --worker (Resolve-Path tools/python-worker-prototype/worker.py).Path --artifacts artifacts/python-worker-probe
+      - name: Upload lifecycle measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-worker-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: artifacts/python-worker-probe/
+          if-no-files-found: warn

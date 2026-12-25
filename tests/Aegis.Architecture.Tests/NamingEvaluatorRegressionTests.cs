@@ -16,6 +16,9 @@ public sealed class NamingEvaluatorRegressionTests
         var componentPath = project.Write(
             "Components/CreateSkill.razor.cs",
             "namespace Fixture; public partial class CreateSkill { private int _count; public string DisplayName { get; set; } = string.Empty; public void Save() { } }");
+        var componentScriptPath = project.Write(
+            "Components/ReconnectModal.razor.js",
+            "export function reconnectModal() { return true; }");
         project.Write(
             "Components/Generated.Designer.cs",
             "public sealed class Generated { public void Bad_name() { } }");
@@ -63,10 +66,21 @@ public sealed class NamingEvaluatorRegressionTests
                 StringComparison.OrdinalIgnoreCase));
 
         Assert.Equal(100, component.Metrics["FileNamingCompliance"]);
-        Assert.Equal(100, component.Metrics["FieldNamingCompliance"]);
-        Assert.Equal(100, component.Metrics["PropertyNamingCompliance"]);
+        Assert.Equal("PartiallyEvaluated", component.Metadata["EvaluationStatus"]);
+        Assert.Equal(0, component.Metrics["NamingEvidenceAvailable"]);
+        Assert.False(component.Metrics.ContainsKey("FieldNamingCompliance"));
+        Assert.False(component.Metrics.ContainsKey("PropertyNamingCompliance"));
         Assert.Equal("Blazor", component.Metadata["Framework"]);
         Assert.Equal("FirstParty", component.Metadata["SourceOwnership"]);
+
+        var componentScript = Assert.Single(
+            results,
+            result => string.Equals(
+                result.Metadata.GetValueOrDefault("FilePath"),
+                componentScriptPath,
+                StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(100, componentScript.Metrics["FileNamingCompliance"]);
+        Assert.Equal("Blazor", componentScript.Metadata["Framework"]);
 
         var invalid = Assert.Single(
             results,
@@ -74,8 +88,10 @@ public sealed class NamingEvaluatorRegressionTests
                 result.Metadata.GetValueOrDefault("FilePath"),
                 invalidPath,
                 StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(0, invalid.Metrics["FieldNamingCompliance"]);
-        Assert.Equal(0, invalid.Metrics["PropertyNamingCompliance"]);
+        Assert.Equal("PartiallyEvaluated", invalid.Metadata["EvaluationStatus"]);
+        Assert.Equal(0, invalid.Metrics["NamingEvidenceAvailable"]);
+        Assert.False(invalid.Metrics.ContainsKey("FieldNamingCompliance"));
+        Assert.False(invalid.Metrics.ContainsKey("PropertyNamingCompliance"));
 
         var unity = Assert.Single(
             results,
@@ -84,7 +100,9 @@ public sealed class NamingEvaluatorRegressionTests
                 unityPath,
                 StringComparison.OrdinalIgnoreCase));
         Assert.Equal("Unity", unity.Metadata["Framework"]);
-        Assert.Equal(100, unity.Metrics["FieldNamingCompliance"]);
+        Assert.Equal("PartiallyEvaluated", unity.Metadata["EvaluationStatus"]);
+        Assert.Equal(0, unity.Metrics["NamingEvidenceAvailable"]);
+        Assert.False(unity.Metrics.ContainsKey("FieldNamingCompliance"));
         Assert.Equal("FirstParty", unity.Metadata["SourceOwnership"]);
 
         var testFact = Assert.Single(

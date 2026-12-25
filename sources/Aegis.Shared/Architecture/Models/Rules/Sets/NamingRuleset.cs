@@ -68,7 +68,7 @@ public static class NamingRuleset
             Operator = ComparisonOperator.LessThan,
             Threshold = 90,
             Severity = ArchitectureRuleSeverity.Medium,
-            Recommendation = "Use the language-specific local-variable, parameter, and field naming convention consistently."
+            Recommendation = "Use the language-specific local-variable and parameter naming convention consistently."
         },
 
         // ===============================================================

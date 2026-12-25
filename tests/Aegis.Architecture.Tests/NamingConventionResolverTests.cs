@@ -11,6 +11,10 @@ public sealed class NamingConventionResolverTests
     [Theory]
     [InlineData("TypeScript", "Angular", typeof(AngularNamingConventionPolicy))]
     [InlineData("TypeScript", "React", typeof(ReactNamingConventionPolicy))]
+    [InlineData("JavaScript", "React", typeof(ReactNamingConventionPolicy))]
+    [InlineData("JavaScript", null, typeof(JavaScriptNamingConventionPolicy))]
+    [InlineData("TypeScript", null, typeof(TypeScriptNamingConventionPolicy))]
+    [InlineData("Kotlin", null, typeof(KotlinNamingConventionPolicy))]
     [InlineData("C#", "Blazor", typeof(BlazorNamingConventionPolicy))]
     [InlineData("C#", "Unity", typeof(UnityNamingConventionPolicy))]
     [InlineData("C#", "Razor", typeof(RazorNamingConventionPolicy))]
@@ -81,11 +85,26 @@ public sealed class NamingConventionResolverTests
     }
 
     [Fact]
+    public void JavaScript_policy_accepts_module_names_without_requiring_component_casing()
+    {
+        var policy = new JavaScriptNamingConventionPolicy();
+
+        Assert.True(policy.IsValidTypeName("OrderService"));
+        Assert.True(policy.IsValidMethodName("loadData"));
+        Assert.True(policy.IsValidFileName("orderService"));
+        Assert.True(policy.IsValidFileName("order-service"));
+        Assert.False(policy.IsValidFileName("OrderService"));
+    }
+
+    [Fact]
     public void Python_policy_accepts_snake_case_functions_variables_and_files()
     {
         var policy = new PythonNamingConventionPolicy();
 
         Assert.True(policy.IsValidTypeName("OrderService"));
+        Assert.True(policy.IsValidTypeName("X"));
+        Assert.True(policy.IsValidInterfaceName("OrderProtocol"));
+        Assert.False(policy.IsValidInterfaceName("order_protocol"));
         Assert.True(policy.IsValidMethodName("calculate_total"));
         Assert.True(policy.IsValidVariableName("_order_total"));
         Assert.True(policy.IsValidConstantName("MAX_RETRIES"));

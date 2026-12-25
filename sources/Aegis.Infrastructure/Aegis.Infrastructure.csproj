@@ -23,15 +23,15 @@
     <Folder Include="Integration\" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Franz.Common" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.Business" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.DependencyInjection" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.EntityFramework" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.Errors" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.Http.EntityFramework" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.Mediator" Version="2.2.17" />
-    <PackageReference Include="Franz.Common.Reflection" Version="2.2.17" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.9">
+    <PackageReference Include="Franz.Common" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.Business" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.DependencyInjection" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.EntityFramework" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.EntityFramework.PostGres" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.Errors" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.Mediator" Version="3.0.2" />
+    <PackageReference Include="Franz.Common.Reflection" Version="3.0.2" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.14">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -54,7 +54,7 @@
   
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' Or '$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <PackageReference Include="RazorLight" Version="2.3.1" />
-    <PackageReference Include="Franz.Common.Logging" Version="2.2.17" />
+    <PackageReference Include="Franz.Common.Logging" Version="3.0.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 

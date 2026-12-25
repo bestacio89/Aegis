@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -16,6 +18,7 @@ using Aegis.Shared.Architecture.Models.Policies.Naming;
 using Aegis.Shared.Architecture.Models.Policies.Performance;
 using Aegis.Shared.Architecture.Models.Policies.Persistence;
 using Aegis.Security.Bootstrap;
+using Aegis.SDK.Services;
 
 namespace Aegis.Wpf.Services.Configuration;
 
@@ -25,6 +28,8 @@ public sealed class ConfigurationDocumentService
     {
         WriteIndented = true,
         IgnoreReadOnlyProperties = true,
+        PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -36,7 +41,7 @@ public sealed class ConfigurationDocumentService
         new("security.policy.json", "Static architecture security", "Static architecture checks for secrets, cryptography, and weak TLS usage.", "Security", () => new SecurityPolicy()),
         new("security.runtime.json", "Live security probes", "Runtime probe-group switches and report metadata. This is separate from static architecture security rules.", "AegisSecurity", () => new AegisSecurityOptions()),
         new("maintainability.policy.json", "Maintainability", "Maintainability score thresholds, documentation density, file size, and scoring weights.", "Maintainability", () => new MaintainabilityPolicy()),
-        new("dependency.policy.json", "Dependencies", "Package version governance, dependency freshness, pinning, and reference checks.", "Dependency", () => new DependencyPolicy()),
+        new("dependency.policy.json", "Dependencies", "Manifest declaration inventory for package versions and declared references; this does not establish package freshness or source-code usage.", "Dependency", () => new DependencyPolicy()),
         new("naming.policy.json", "Naming conventions", "Naming rules and allowed names for code constructs.", "Naming", () => new NamingPolicy()),
         new("complexity.policy.json", "Complexity", "Cyclomatic complexity and method-size thresholds.", "Complexity", () => new ComplexityPolicy()),
         new("cohesion.policy.json", "Cohesion", "Class size and member-to-field ratio thresholds.", "Cohesion", () => new CohesionPolicy()),
@@ -53,21 +58,11 @@ public sealed class ConfigurationDocumentService
         new("performance.policy.json", "Performance", "Loop, asynchronous I/O, blocking-call, allocation, and performance-weighting rules.", "Performance", () => new PerformancePolicy()),
     ];
 
-    private static readonly HashSet<string> DictionaryObjectNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "AllowedDependencies",
-        "LayerHints",
-        "EnforcementByLanguage",
-        "FrameworkHints",
-        "LayerScaling",
-        "MediatorFrameworkHints",
-        "MediatorApplicableLanguages",
-        "RequiredFileOverrides"
-    };
-
     private static readonly Dictionary<string, string> PropertyDescriptions = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Enabled"] = "Enables or disables this policy group. The related evaluator must respect this switch for it to change enforcement.",
+        ["CheckOutdatedPackages"] = "Collects package version declarations from supported manifests. It does not query registries or determine whether packages are outdated.",
+        ["CheckUnusedReferences"] = "Collects declared dependency references from supported manifests. It does not determine whether source code uses those references.",
         ["EnforceSafeRequireUsage"] = "Checks Node.js module loading against the configured safe require/import convention.",
         ["EnforceLayerBoundaries"] = "Enables checks that dependencies follow the configured layer direction rules.",
         ["AllowedDependencies"] = "Maps each source layer to the layers it is allowed to depend on. An empty array means no outgoing layer dependencies are allowed.",
@@ -111,10 +106,26 @@ public sealed class ConfigurationDocumentService
     };
 
     private readonly string _configurationDirectory;
+    private readonly PolicyConfigurationGate _policyConfigurationGate;
 
-    public ConfigurationDocumentService()
+    public ConfigurationDocumentService(PolicyConfigurationGate policyConfigurationGate)
+        : this(ResolveConfigurationDirectory(), policyConfigurationGate)
     {
-        _configurationDirectory = ResolveConfigurationDirectory();
+    }
+
+    internal ConfigurationDocumentService(string configurationDirectory)
+        : this(configurationDirectory, new PolicyConfigurationGate())
+    {
+    }
+
+    internal ConfigurationDocumentService(
+        string configurationDirectory,
+        PolicyConfigurationGate policyConfigurationGate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configurationDirectory);
+        ArgumentNullException.ThrowIfNull(policyConfigurationGate);
+        _configurationDirectory = Path.GetFullPath(configurationDirectory);
+        _policyConfigurationGate = policyConfigurationGate;
     }
 
     public string ConfigurationDirectory => _configurationDirectory;
@@ -141,7 +152,15 @@ public sealed class ConfigurationDocumentService
 
             try
             {
-                var rootNode = JsonNode.Parse(File.ReadAllText(path));
+                var sourceBytes = File.ReadAllBytes(path);
+                var sourceFingerprint = Convert.ToHexString(SHA256.HashData(sourceBytes));
+                var sourceText = new UTF8Encoding(
+                    encoderShouldEmitUTF8Identifier: false,
+                    throwOnInvalidBytes: true).GetString(sourceBytes);
+                if (sourceText.Length > 0 && sourceText[0] == '\uFEFF')
+                    sourceText = sourceText[1..];
+
+                var rootNode = JsonNode.Parse(sourceText);
                 if (rootNode is not JsonObject actualRoot)
                 {
                     documents.Add(new ConfigurationDocument(
@@ -192,14 +211,15 @@ public sealed class ConfigurationDocumentService
                     descriptor.Title,
                     descriptor.Description,
                     path,
-                    mergedRoot);
+                    mergedRoot,
+                    originalFingerprint: sourceFingerprint);
 
                 var settings = new List<ConfigurationSetting>();
                 Flatten(mergedRoot, defaultsRoot, policyType, [], settings);
                 document.SetSettings(settings);
                 documents.Add(document);
             }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or DecoderFallbackException)
             {
                 documents.Add(new ConfigurationDocument(
                     descriptor.FileName,
@@ -216,68 +236,306 @@ public sealed class ConfigurationDocumentService
 
     public bool ValidateAll(IEnumerable<ConfigurationDocument> documents, out string validationMessage)
     {
-        var documentList = documents.ToArray();
-        var errors = documentList
-            .SelectMany(document =>
-                (document.IsLoaded ? Enumerable.Empty<string>() :
-                    new[] { $"{document.Title}: {document.LoadError ?? "The policy document is not loaded."}" })
-                .Concat(document.Settings
-                    .Where(setting => setting.HasError)
-                    .Select(setting => $"{document.Title} — {string.Join(" / ", setting.PathSegments)}: {setting.Error}")))
-            .ToArray();
+        ArgumentNullException.ThrowIfNull(documents);
 
-        validationMessage = errors.Length == 0
-            ? string.Empty
-            : string.Join(Environment.NewLine, errors);
+        var errors = new List<string>();
+        foreach (var document in documents)
+        {
+            if (!document.IsLoaded || document.Root is null)
+            {
+                errors.Add($"{document.Title}: {document.LoadError ?? "The policy document is not loaded."}");
+                continue;
+            }
 
-        return errors.Length == 0;
+            foreach (var setting in document.Settings.Where(setting => setting.HasError))
+            {
+                errors.Add(
+                    $"{document.Title} — {string.Join(" / ", setting.PathSegments)}: {setting.Error}");
+            }
+
+            if (document.Settings.Any(setting => setting.HasError))
+                continue;
+
+            if (TryBuildCandidate(document, out _, out var candidateError))
+                continue;
+
+            errors.Add($"{document.Title}: {candidateError}");
+        }
+
+        validationMessage = string.Join(Environment.NewLine, errors);
+        return errors.Count == 0;
     }
 
     public void SaveDocument(ConfigurationDocument document)
     {
-        if (!document.IsLoaded || document.Root is null)
-        {
-            throw new InvalidOperationException(
-                $"{document.Title} cannot be saved because its source document could not be loaded.");
-        }
+        ArgumentNullException.ThrowIfNull(document);
+        SaveDocuments([document]);
+    }
 
-        var invalidSetting = document.Settings.FirstOrDefault(setting => setting.HasError);
-        if (invalidSetting is not null)
-        {
-            throw new InvalidOperationException(
-                $"{string.Join(" / ", invalidSetting.PathSegments)}: {invalidSetting.Error}");
-        }
+    public void SaveDocuments(IEnumerable<ConfigurationDocument> documents)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
 
-        var updatedRoot = JsonNode.Parse(document.Root.ToJsonString())!.AsObject();
+        // Hold the same gate used by SDK snapshot creation for the entire batch.
+        // A new analysis can only reload after publication or rollback has completed.
+        using var policyConfigurationLease = _policyConfigurationGate.Enter();
 
-        foreach (var setting in document.Settings)
+        var dirtyDocuments = documents
+            .Where(document => document.IsDirty)
+            .Distinct()
+            .ToArray();
+
+        if (dirtyDocuments.Length == 0)
+            return;
+
+        var prepared = new List<PreparedDocument>(dirtyDocuments.Length);
+        foreach (var document in dirtyDocuments)
         {
-            if (!setting.TryCreateNode(out var value, out var error))
+            if (!TryBuildCandidate(document, out var candidate, out var error))
+                throw new InvalidOperationException($"{document.Title}: {error}");
+
+            if (!File.Exists(document.FilePath))
+                throw new IOException($"Policy file '{document.FilePath}' no longer exists.");
+
+            var currentFingerprint = ComputeFingerprint(document.FilePath);
+            if (!string.Equals(
+                    document.OriginalFingerprint,
+                    currentFingerprint,
+                    StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
-                    $"{string.Join(" / ", setting.PathSegments)}: {error}");
+                    $"External modification detected for '{document.FileName}'. Reload this document before saving to avoid overwriting newer changes.");
             }
 
-            SetNodeAtPath(updatedRoot, setting.PathSegments, value);
+            prepared.Add(new PreparedDocument(
+                document,
+                candidate!,
+                candidate!.ToJsonString(JsonOptions) + Environment.NewLine));
         }
 
-        var json = updatedRoot.ToJsonString(JsonOptions) + Environment.NewLine;
-        var temporaryPath = document.FilePath + ".tmp";
+        var staged = new List<StagedDocument>(prepared.Count);
+        var replaced = new List<StagedDocument>(prepared.Count);
+        var rollbackFailures = new List<string>();
+        var rollbackExceptions = new List<Exception>();
 
         try
         {
-            File.WriteAllText(temporaryPath, json);
-            File.Move(temporaryPath, document.FilePath, overwrite: true);
-            document.MarkSaved(updatedRoot);
+            foreach (var item in prepared)
+            {
+                var directory = Path.GetDirectoryName(item.Document.FilePath)
+                    ?? throw new IOException($"Cannot resolve the directory for '{item.Document.FilePath}'.");
+                var token = Guid.NewGuid().ToString("N");
+                var temporaryPath = Path.Combine(directory, $".{item.Document.FileName}.{token}.tmp");
+                var backupPath = Path.Combine(directory, $".{item.Document.FileName}.{token}.bak");
+                var stagedItem = new StagedDocument(item, temporaryPath, backupPath);
+                staged.Add(stagedItem);
+
+                File.WriteAllText(temporaryPath, item.Json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                File.Copy(item.Document.FilePath, backupPath, overwrite: false);
+            }
+
+            foreach (var item in staged)
+            {
+                var currentFingerprint = ComputeFingerprint(item.Prepared.Document.FilePath);
+                if (!string.Equals(
+                        item.Prepared.Document.OriginalFingerprint,
+                        currentFingerprint,
+                        StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"External modification detected for '{item.Prepared.Document.FileName}' during save. No stale content will be written.");
+                }
+
+                File.Replace(
+                    item.TemporaryPath,
+                    item.Prepared.Document.FilePath,
+                    destinationBackupFileName: null,
+                    ignoreMetadataErrors: true);
+                replaced.Add(item);
+            }
+
+            var savedFingerprints = staged.ToDictionary(
+                item => item,
+                item => ComputeFingerprint(item.Prepared.Document.FilePath));
+
+            foreach (var item in staged)
+            {
+                item.Prepared.Document.MarkSaved(
+                    item.Prepared.Root,
+                    savedFingerprints[item]);
+            }
+        }
+        catch (Exception saveException)
+        {
+            for (var index = replaced.Count - 1; index >= 0; index--)
+            {
+                var item = replaced[index];
+                try
+                {
+                    File.Replace(
+                        item.BackupPath,
+                        item.Prepared.Document.FilePath,
+                        destinationBackupFileName: null,
+                        ignoreMetadataErrors: true);
+                }
+                catch (Exception rollbackException)
+                {
+                    rollbackFailures.Add(
+                        $"{item.Prepared.Document.FileName}: {rollbackException.Message}");
+                    rollbackExceptions.Add(rollbackException);
+                }
+            }
+
+            if (rollbackFailures.Count > 0)
+            {
+                throw new AggregateException(
+                    $"Configuration save failed: {saveException.Message}. Rollback was incomplete; recovery backups were retained for: {string.Join("; ", rollbackFailures)}",
+                    new[] { saveException }.Concat(rollbackExceptions));
+            }
+
+            throw new IOException(
+                $"Configuration save failed. Replaced files were rolled back: {saveException.Message}",
+                saveException);
         }
         finally
         {
-            if (File.Exists(temporaryPath))
+            foreach (var item in staged)
             {
-                File.Delete(temporaryPath);
+                TryDelete(item.TemporaryPath);
+
+                if (!rollbackFailures.Any(failure =>
+                        failure.StartsWith(item.Prepared.Document.FileName + ":", StringComparison.Ordinal)))
+                {
+                    TryDelete(item.BackupPath);
+                }
             }
         }
     }
+
+    private static bool TryBuildCandidate(
+        ConfigurationDocument document,
+        out JsonObject? candidate,
+        out string error)
+    {
+        candidate = null;
+        error = string.Empty;
+
+        if (!document.IsLoaded || document.Root is null)
+        {
+            error = document.LoadError ?? "The policy document is not loaded.";
+            return false;
+        }
+
+        var descriptor = PolicyDescriptors.FirstOrDefault(candidate =>
+            string.Equals(candidate.FileName, document.FileName, StringComparison.OrdinalIgnoreCase));
+        if (descriptor is null)
+        {
+            error = $"No typed policy descriptor is registered for '{document.FileName}'.";
+            return false;
+        }
+
+        var updatedRoot = JsonNode.Parse(document.Root.ToJsonString()) as JsonObject;
+        if (updatedRoot is null)
+        {
+            error = "The policy document root must be a JSON object.";
+            return false;
+        }
+
+        foreach (var setting in document.Settings)
+        {
+            if (setting.HasError)
+            {
+                error = $"{string.Join(" / ", setting.PathSegments)}: {setting.Error}";
+                return false;
+            }
+
+            if (!setting.TryCreateNode(out var value, out error))
+            {
+                error = $"{string.Join(" / ", setting.PathSegments)}: {error}";
+                return false;
+            }
+
+            try
+            {
+                SetNodeAtPath(updatedRoot, setting.PathSegments, value);
+            }
+            catch (InvalidOperationException exception)
+            {
+                error = exception.Message;
+                return false;
+            }
+        }
+
+        var unknownRootSections = updatedRoot
+            .Select(property => property.Key)
+            .Where(name => !string.Equals(name, descriptor.RootSection, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (unknownRootSections.Length > 0)
+        {
+            error = $"Unknown root section(s): {string.Join(", ", unknownRootSections)}.";
+            return false;
+        }
+
+        if (updatedRoot[descriptor.RootSection] is not JsonObject policyNode)
+        {
+            error = $"The '{descriptor.RootSection}' policy section must be a JSON object.";
+            return false;
+        }
+
+        try
+        {
+            var policyType = descriptor.CreateDefaults().GetType();
+            var policy = JsonSerializer.Deserialize(
+                policyNode.ToJsonString(),
+                policyType,
+                JsonOptions);
+
+            if (policy is null)
+            {
+                error = $"The '{descriptor.RootSection}' section cannot deserialize to {policyType.Name}.";
+                return false;
+            }
+        }
+        catch (Exception exception) when (
+            exception is JsonException or NotSupportedException or FormatException or OverflowException)
+        {
+            error = $"Policy model validation failed at '{descriptor.RootSection}': {exception.Message}";
+            return false;
+        }
+
+        candidate = updatedRoot;
+        return true;
+    }
+
+    private static string ComputeFingerprint(string path) =>
+        Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // Preserve the primary save/rollback result; orphaned staging files are recoverable.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Preserve the primary save/rollback result; orphaned staging files are recoverable.
+        }
+    }
+
+    private sealed record PreparedDocument(
+        ConfigurationDocument Document,
+        JsonObject Root,
+        string Json);
+
+    private sealed record StagedDocument(
+        PreparedDocument Prepared,
+        string TemporaryPath,
+        string BackupPath);
 
     private static void Flatten(
         JsonNode? node,
@@ -286,9 +544,10 @@ public sealed class ConfigurationDocumentService
         string[] path,
         ICollection<ConfigurationSetting> settings)
     {
+        var expectedType = GetExpectedType(policyType, path);
         if (node is JsonObject jsonObject &&
             path.Length > 0 &&
-            !DictionaryObjectNames.Contains(path[^1]))
+            ShouldFlattenObject(expectedType))
         {
             foreach (var property in jsonObject)
             {
@@ -325,7 +584,26 @@ public sealed class ConfigurationDocumentService
             text,
             Describe(name, path, kind),
             defaultText,
-            GetExpectedType(policyType, path)));
+            expectedType,
+            path.Length > 1 && expectedType is null
+                ? "'" + string.Join(" / ", path) + "' is not a writable property path in " + policyType.Name + "."
+                : null));
+    }
+
+    private static bool ShouldFlattenObject(Type? expectedType)
+    {
+        if (expectedType is null || expectedType == typeof(string))
+            return false;
+
+        var effectiveType = Nullable.GetUnderlyingType(expectedType) ?? expectedType;
+        if (effectiveType.IsArray || effectiveType.IsEnum ||
+            typeof(System.Collections.IDictionary).IsAssignableFrom(effectiveType) ||
+            (typeof(System.Collections.IEnumerable).IsAssignableFrom(effectiveType) && effectiveType != typeof(string)))
+        {
+            return false;
+        }
+
+        return effectiveType.IsClass || effectiveType.IsValueType;
     }
 
     private static ConfigurationValueKind GetValueKind(JsonNode? node)
@@ -410,16 +688,21 @@ public sealed class ConfigurationDocumentService
 
         // The first path segment is the JSON root section name; the model type
         // represents the object inside that section.
-        foreach (var segment in path.Skip(1))
+        var segments = path.Skip(1).ToArray();
+        for (var index = 0; index < segments.Length; index++)
         {
             if (currentType is null)
                 return null;
 
             var property = currentType.GetProperty(
-                segment,
+                segments[index],
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
 
-            if (property is null || property.SetMethod is null)
+            if (property?.GetMethod is null)
+                return null;
+
+            var isLeaf = index == segments.Length - 1;
+            if (isLeaf && property.SetMethod is null)
                 return null;
 
             currentType = property.PropertyType;

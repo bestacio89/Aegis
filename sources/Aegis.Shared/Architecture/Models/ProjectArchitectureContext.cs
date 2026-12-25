@@ -64,9 +64,20 @@ public sealed class ProjectArchitectureContext
     // ===============================================================
 
     /// <summary>
-    /// Detected modules/projects/packages.
+    /// Build-system units discovered in the repository (for example .csproj,
+    /// Maven modules, Gradle projects, npm workspaces, or Python distributions).
+    /// These are build/deployment boundaries and are not assumed to be the
+    /// primary architectural organisation unit for every language.
     /// </summary>
     public List<ProjectModuleContext> Modules { get; set; } = new();
+
+    /// <summary>
+    /// Canonical immutable .NET project configuration discovered for this
+    /// architecture snapshot. Language-specific consumers must use this registry
+    /// instead of independently interpreting project files.
+    /// </summary>
+    public DotNetProjectConfigurationRegistry DotNetProjectConfigurations { get; set; }
+        = DotNetProjectConfigurationRegistry.Empty;
 
     /// <summary>Modules that belong to the production architecture.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -153,6 +164,187 @@ public sealed class ProjectArchitectureContext
     /// Evaluators consume this graph instead of discovering dependencies.
     /// </summary>
     public List<ArchitectureDependencyContext> Dependencies { get; set; } = new();
+
+    /// <summary>
+    /// Language-level architectural components projected from semantic declarations.
+    /// These are intentionally distinct from independently buildable project modules.
+    /// </summary>
+    public List<ArchitectureComponentContext> ArchitectureComponents { get; set; } = [];
+
+    /// <summary>Components with production declarations; includes isolated packages.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitectureComponentContext> ProductionComponents =>
+        ArchitectureComponents.Where(component => component.ProductionSymbolCount > 0).ToArray();
+
+    /// <summary>Components containing test declarations.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitectureComponentContext> TestComponents =>
+        ArchitectureComponents.Where(component => component.TestSymbolCount > 0).ToArray();
+
+    /// <summary>
+    /// Semantic dependencies between language-level architectural components.
+    /// Build-module dependency edges remain in <see cref="Dependencies"/>.
+    /// </summary>
+    public List<ArchitectureComponentDependencyContext> ArchitectureComponentDependencies { get; set; } = [];
+
+    /// <summary>
+    /// Semantic relationships whose source and target are within the same
+    /// language-level code container. Kept separate from the inter-container
+    /// graph so existing graph consumers do not gain self-loop edges.
+    /// </summary>
+    public List<ArchitectureComponentDependencyContext> ArchitectureComponentInternalDependencies { get; set; } = [];
+
+    /// <summary>
+    /// Logical architectural components classified from language-level code containers.
+    /// This projection is additive and does not replace the existing code-container model.
+    /// </summary>
+    public List<ArchitecturalComponentContext> ArchitecturalComponents { get; set; } = [];
+
+    /// <summary>
+    /// Classification decisions linking code containers to logical architecture.
+    /// </summary>
+    public List<ArchitecturalComponentMembership> ArchitecturalComponentMemberships { get; set; } = [];
+
+    /// <summary>
+    /// Semantic dependencies projected from language-level code containers onto
+    /// logical architectural components. These are not build-module dependencies.
+    /// </summary>
+    public List<ArchitecturalComponentDependencyContext> ArchitecturalComponentDependencies { get; set; } = [];
+
+    /// <summary>
+    /// Diagnostics for semantic dependencies that could not be assigned to both
+    /// ends of the logical architecture graph.
+    /// </summary>
+    public List<ArchitecturalDependencyProjectionDiagnostic> ArchitecturalDependencyProjectionDiagnostics { get; set; } = [];
+
+    /// <summary>Strongly connected clusters in the language-level code-container graph.</summary>
+    public List<ArchitectureDependencyCycleContext> ArchitectureComponentCycles { get; set; } = [];
+
+    /// <summary>Strongly connected clusters in the logical architectural component graph.</summary>
+    public List<ArchitectureDependencyCycleContext> ArchitecturalComponentCycles { get; set; } = [];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitecturalComponentDependencyContext> ProductionArchitecturalComponentDependencies =>
+        ArchitecturalComponentDependencies
+            .Where(dependency => dependency.Scope.Equals("Production", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitecturalComponentDependencyContext> TestArchitecturalComponentDependencies =>
+        ArchitecturalComponentDependencies
+            .Where(dependency => dependency.Scope.Equals("Test", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitecturalComponentDependencyContext> InternalArchitecturalComponentDependencies =>
+        ArchitecturalComponentDependencies.Where(dependency => dependency.IsInternal).ToArray();
+
+
+    /// <summary>
+    /// Diagnostics describing missing, ambiguous, stale, or uncertain classifications.
+    /// </summary>
+    public List<ArchitectureClassificationDiagnostic> ArchitectureClassificationDiagnostics { get; set; } = [];
+
+    /// <summary>Production-only semantic component dependencies.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitectureComponentDependencyContext> ProductionComponentDependencies =>
+        ArchitectureComponentDependencies
+            .Where(dependency => dependency.Scope.Equals("Production", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+    /// <summary>Test-only semantic component dependencies retained as separate evidence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ArchitectureComponentDependencyContext> TestComponentDependencies =>
+        ArchitectureComponentDependencies
+            .Where(dependency => dependency.Scope.Equals("Test", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+    /// <summary>Runtime integrations, distinct from compile-time/build dependency edges.</summary>
+    public List<ArchitectureIntegrationContext> ApplicationIntegrations { get; set; } = [];
+
+    /// <summary>
+    /// Declared, resolved, or observed package/build dependencies. This inventory
+    /// is separate from internal project-to-project architecture graph edges.
+    /// </summary>
+    public List<ArchitectureDependencyEvidence> DependencyEvidence { get; set; } = [];
+
+    /// <summary>
+    /// Framework and technology observations with project attribution and provenance.
+    /// Existing string framework projections remain for compatibility.
+    /// </summary>
+    public List<FrameworkEvidence> FrameworkEvidence { get; set; } = [];
+
+    /// <summary>
+    /// Semantic-analysis attempts performed for this repository or its modules.
+    /// An empty collection means no semantic run has been recorded; it does not
+    /// imply that semantic analysis completed successfully.
+    /// </summary>
+    public List<SemanticAnalysisRun> SemanticAnalysisRuns { get; set; } = [];
+
+    /// <summary>
+    /// Snapshot-scoped, lossless index of relationship observations from the
+    /// current semantic runs. Rebuilt by semantic relationship projection and
+    /// excluded from serialization because the source records remain in
+    /// <see cref="SemanticAnalysisRuns"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SemanticRelationshipEvidenceRegistry? RelationshipEvidenceRegistry { get; set; }
+
+    /// <summary>
+    /// Snapshot-scoped index of every semantic declaration occurrence. Rebuilt
+    /// from <see cref="SemanticAnalysisRuns"/> and excluded from serialization;
+    /// it preserves ambiguity and does not apply resolution eligibility policy.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SemanticSymbolIndex? SemanticSymbolIndex { get; set; }
+
+    /// <summary>Lossless classification evidence index derived from the current semantic declaration snapshot.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ArchitecturalClassificationEvidenceRegistry? ClassificationEvidenceRegistry { get; set; }
+
+    /// <summary>
+    /// Snapshot-scoped normalized view of native semantic relationship evidence.
+    /// Derived from the relationship registry and symbol index; excluded from
+    /// serialization because provider-native runs remain the source of truth.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SemanticRelationshipNormalizationRegistry? SemanticRelationshipNormalizationRegistry { get; set; }
+
+    /// <summary>Lossless server endpoint observations discovered for this project.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ServerApiEndpointDiscoveryRegistry? ServerApiEndpointDiscoveryRegistry { get; set; }
+
+    /// <summary>Lossless outbound HTTP request observations; separate from server endpoint declarations.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ApiClientRequestDiscoveryRegistry? ApiClientRequestDiscoveryRegistry { get; set; }
+
+    /// <summary>
+    /// Derived static correlations between outbound requests and server endpoint candidates.
+    /// These are not proof of runtime invocation or delivery.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ApiClientRequestEndpointMatchRegistry? ApiClientRequestEndpointMatchRegistry { get; set; }
+
+    /// <summary>Source-level message publish/consume observations; not proof of delivery.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IntegrationEvidenceRegistry<MessageIntegrationEvidence>? MessageIntegrationEvidenceRegistry { get; set; }
+
+    /// <summary>Source-level RPC call/endpoint observations; not proof of invocation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IntegrationEvidenceRegistry<RpcIntegrationEvidence>? RpcIntegrationEvidenceRegistry { get; set; }
+
+    /// <summary>Source-level data access and mapping observations; not proof of runtime I/O.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IntegrationEvidenceRegistry<DataAccessEvidence>? DataAccessEvidenceRegistry { get; set; }
+
+    /// <summary>Cross-domain occurrence index over native integration evidence; source registries remain authoritative.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IntegrationEvidenceCatalog? IntegrationEvidenceCatalog { get; set; }
+
+    /// <summary>Derived unified graph over existing architecture and integration evidence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ArchitectureGraphProjection? ArchitectureGraphProjection { get; set; }
+
 
     /// <summary>
     /// Production-to-production relationships used to describe the deployed
@@ -361,8 +553,31 @@ public sealed class ProjectArchitectureContext
 
             BoundaryCount = Boundaries.Count,
             DependencyCount = Dependencies.Count,
+            ApplicationIntegrationCount = ApplicationIntegrations.Count,
             ProductionDependencyCount = ProductionDependencies.Count,
             TestDependencyCount = TestDependencies.Count,
+            ArchitectureComponentCount = ArchitectureComponents.Count,
+            ProductionArchitectureComponentCount = ProductionComponents.Count,
+            TestArchitectureComponentCount = TestComponents.Count,
+            ArchitectureComponentDependencyCount = ArchitectureComponentDependencies.Count,
+            ArchitectureComponentInternalDependencyCount = ArchitectureComponentInternalDependencies.Count,
+            ProductionComponentDependencyCount = ProductionComponentDependencies.Count,
+            TestComponentDependencyCount = TestComponentDependencies.Count,
+            ArchitecturalComponentCount = ArchitecturalComponents.Count,
+            ArchitecturalComponentMembershipCount = ArchitecturalComponentMemberships.Count,
+            ArchitectureClassificationDiagnosticCount = ArchitectureClassificationDiagnostics.Count,
+            ArchitecturalComponentDependencyCount = ArchitecturalComponentDependencies.Count,
+            ArchitectureComponentCycleCount = ArchitectureComponentCycles.Count,
+            ArchitecturalComponentCycleCount = ArchitecturalComponentCycles.Count,
+            ProductionArchitecturalComponentDependencyCount = ProductionArchitecturalComponentDependencies.Count,
+            TestArchitecturalComponentDependencyCount = TestArchitecturalComponentDependencies.Count,
+            InternalArchitecturalComponentDependencyCount = InternalArchitecturalComponentDependencies.Count,
+            ArchitecturalDependencyProjectionDiagnosticCount = ArchitecturalDependencyProjectionDiagnostics.Count,
+            DependencyEvidenceCount = DependencyEvidence.Count,
+            FrameworkEvidenceCount = FrameworkEvidence.Count,
+            SemanticAnalysisRunCount = SemanticAnalysisRuns.Count,
+            CompletedSemanticAnalysisRunCount = SemanticAnalysisRuns.Count(
+                run => run.IsComplete),
 
             Confidence,
             DetectionStrategy,

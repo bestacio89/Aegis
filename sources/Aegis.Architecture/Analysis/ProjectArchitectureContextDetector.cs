@@ -1,6 +1,11 @@
 ﻿using System.Text.Json;
 
+using Aegis.Architecture.Analysis.Api;
+using Aegis.Architecture.Analysis.Configuration;
 using Aegis.Architecture.Analysis.Detectors;
+using Aegis.Architecture.Analysis.Integrations.Messaging;
+using Aegis.Architecture.Analysis.Integrations.Rpc;
+using Aegis.Architecture.Analysis.Integrations.Data;
 using Aegis.Shared.Architecture.Models;
 using Aegis.Shared.Architecture.Models.Policies.Architecture;
 
@@ -40,6 +45,13 @@ public static class ProjectArchitectureContextDetector
 
         ctx.FileCount = files.Count;
 
+        // Establish one canonical, project-file-keyed .NET configuration snapshot
+        // before any downstream detector can interpret C# project declarations.
+        ctx.DotNetProjectConfigurations = new DotNetProjectConfigurationDiscoverer().Discover(
+            rootPath,
+            files,
+            ctx.DiscoveryDiagnostics);
+
 
 
         // ===============================================================
@@ -57,17 +69,36 @@ public static class ProjectArchitectureContextDetector
             ctx,
             files);
 
+        LoadApplicationIntegrations(ctx);
 
-        FrameworkDetector.Analyze(
-            ctx,
-            files);
-
-
+        // Build manifests and structured dependency evidence must be available
+        // before framework classification. Java framework identity is derived
+        // from module-owned coordinates, never from source or directory names.
         DependencyDetector.Analyze(
             ctx,
             files,
             includeProjectReferences: false);
 
+
+        FrameworkDetector.Analyze(
+            ctx,
+            files);
+
+        DiscoverServerApiEndpoints(ctx, files);
+        DiscoverApiClientRequests(ctx, files);
+        DiscoverMessageIntegrations(ctx, files);
+        DiscoverRpcIntegrations(ctx, files);
+        DiscoverDataAccessIntegrations(ctx, files);
+        ctx.IntegrationEvidenceCatalog = new IntegrationEvidenceCatalog(
+            ctx.MessageIntegrationEvidenceRegistry,
+            ctx.RpcIntegrationEvidenceRegistry,
+            ctx.DataAccessEvidenceRegistry);
+
+        // Framework discovery enriches module-owned evidence (notably Java
+        // Maven/Gradle frameworks). Recompute roles only after that evidence
+        // is available; the initial pass in ModuleDetector handles manifest-
+        // local roles, but cannot classify frameworks discovered here.
+        ModuleRoleDetector.Analyze(ctx.Modules);
 
         LayerDetector.Analyze(
             ctx,
@@ -264,6 +295,275 @@ public static class ProjectArchitectureContextDetector
         }
 
         return files;
+    }
+
+    private static void DiscoverServerApiEndpoints(
+        ProjectArchitectureContext context,
+        IReadOnlyCollection<string> files)
+    {
+        var evidence = new List<ApiEndpointEvidence>();
+        var csharpProvider = new Aegis.Architecture.Analysis.Api.CSharpAspNetEndpointProvider();
+        var typeScriptProvider = new Aegis.Architecture.Analysis.Api.TypeScriptServerApiEndpointProvider();
+
+        foreach (var module in context.Modules.Where(module =>
+                     !string.IsNullOrWhiteSpace(module.Path)))
+        {
+            var modulePath = Path.GetFullPath(module.Path);
+            var moduleFiles = files.Where(file =>
+            {
+                var relative = Path.GetRelativePath(modulePath, Path.GetFullPath(file));
+                return !Path.IsPathRooted(relative)
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+            }).ToArray();
+
+            if (module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase))
+            {
+                var csharpFiles = moduleFiles.Where(file =>
+                    string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase));
+                evidence.AddRange(csharpProvider.Discover(csharpFiles, modulePath));
+            }
+
+            if (module.Languages.Any(language =>
+                    language.Equals("TypeScript", StringComparison.OrdinalIgnoreCase)
+                    || language.Equals("JavaScript", StringComparison.OrdinalIgnoreCase)))
+            {
+                var scriptFiles = moduleFiles.Where(file =>
+                    Path.GetExtension(file).ToLowerInvariant() is
+                        ".ts" or ".tsx" or ".mts" or ".cts" or ".js" or ".jsx" or ".mjs" or ".cjs");
+                evidence.AddRange(typeScriptProvider.Discover(
+                    modulePath,
+                    scriptFiles,
+                    context.DiscoveryDiagnostics));
+            }
+        }
+
+        context.ServerApiEndpointDiscoveryRegistry =
+            new ServerApiEndpointDiscoveryRegistry(evidence);
+    }
+
+
+    private static void DiscoverApiClientRequests(
+        ProjectArchitectureContext context,
+        IReadOnlyCollection<string> files)
+    {
+        var evidence = new List<ApiClientRequestEvidence>();
+        var csharpProvider = new CSharpHttpClientRequestProvider();
+        var typeScriptProvider = new Aegis.Architecture.Analysis.Api.TypeScriptApiClientRequestProvider();
+
+        foreach (var module in context.Modules.Where(module =>
+                     !string.IsNullOrWhiteSpace(module.Path)
+                     && module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase)))
+        {
+            var modulePath = Path.GetFullPath(module.Path);
+            var moduleFiles = files.Where(file =>
+            {
+                var relative = Path.GetRelativePath(modulePath, Path.GetFullPath(file));
+                return !Path.IsPathRooted(relative)
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+            });
+
+            var csharpFiles = moduleFiles.Where(file =>
+                string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase));
+            evidence.AddRange(csharpProvider.Discover(csharpFiles, modulePath));
+        }
+
+        foreach (var module in context.Modules.Where(module =>
+                     !string.IsNullOrWhiteSpace(module.Path)
+                     && module.Languages.Any(language =>
+                         language.Equals("TypeScript", StringComparison.OrdinalIgnoreCase)
+                         || language.Equals("JavaScript", StringComparison.OrdinalIgnoreCase))))
+        {
+            var modulePath = Path.GetFullPath(module.Path);
+            var scriptFiles = files.Where(file =>
+            {
+                var relative = Path.GetRelativePath(modulePath, Path.GetFullPath(file));
+                return !Path.IsPathRooted(relative)
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
+                    && Path.GetExtension(file).ToLowerInvariant() is
+                        ".ts" or ".tsx" or ".mts" or ".cts" or ".js" or ".jsx" or ".mjs" or ".cjs";
+            });
+            evidence.AddRange(typeScriptProvider.Discover(
+                modulePath,
+                scriptFiles,
+                context.DiscoveryDiagnostics));
+        }
+
+        context.ApiClientRequestDiscoveryRegistry =
+            new ApiClientRequestDiscoveryRegistry(evidence);
+    }
+
+    private static void DiscoverMessageIntegrations(
+        ProjectArchitectureContext context,
+        IReadOnlyCollection<string> files)
+    {
+        var evidence = new List<MessageIntegrationEvidence>();
+        var provider = new CSharpMassTransitMessageProvider();
+
+        foreach (var module in context.Modules.Where(module =>
+                     !string.IsNullOrWhiteSpace(module.Path)
+                     && module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase)))
+        {
+            var modulePath = Path.GetFullPath(module.Path);
+            var moduleFiles = files.Where(file =>
+            {
+                var relative = Path.GetRelativePath(modulePath, Path.GetFullPath(file));
+                return !Path.IsPathRooted(relative)
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+            });
+            var csharpFiles = moduleFiles.Where(file =>
+                string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase));
+            evidence.AddRange(provider.Discover(csharpFiles, modulePath));
+        }
+
+        context.MessageIntegrationEvidenceRegistry =
+            new IntegrationEvidenceRegistry<MessageIntegrationEvidence>(evidence);
+    }
+
+    private static void DiscoverRpcIntegrations(
+        ProjectArchitectureContext context,
+        IReadOnlyCollection<string> files)
+    {
+        var evidence = new List<RpcIntegrationEvidence>();
+        var provider = new ProtobufRpcContractProvider();
+
+        foreach (var module in context.Modules.Where(module =>
+                     !string.IsNullOrWhiteSpace(module.Path)))
+        {
+            var modulePath = Path.GetFullPath(module.Path);
+            var moduleFiles = files.Where(file =>
+            {
+                var relative = Path.GetRelativePath(modulePath, Path.GetFullPath(file));
+                return !Path.IsPathRooted(relative)
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+            });
+
+            var ownedFiles = moduleFiles.ToArray();
+            var moduleContracts = provider.Discover(
+                ownedFiles.Where(file =>
+                    string.Equals(Path.GetExtension(file), ".proto", StringComparison.OrdinalIgnoreCase)),
+                modulePath);
+            evidence.AddRange(moduleContracts);
+
+            if (module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase))
+            {
+                var grpcClientProvider = new CSharpGrpcClientCallProvider();
+                evidence.AddRange(grpcClientProvider.Discover(
+                    ownedFiles.Where(file =>
+                        string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase)),
+                    modulePath,
+                    moduleContracts));
+            }
+        }
+
+        context.RpcIntegrationEvidenceRegistry =
+            new IntegrationEvidenceRegistry<RpcIntegrationEvidence>(evidence);
+    }
+
+    private static void DiscoverDataAccessIntegrations(
+        ProjectArchitectureContext context,
+        IReadOnlyCollection<string> files)
+    {
+        var evidence = new List<DataAccessEvidence>();
+        var csharpProvider = new CSharpEntityFrameworkDataAccessProvider();
+
+        foreach (var module in context.Modules.Where(module =>
+                     !string.IsNullOrWhiteSpace(module.Path)
+                     && module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase)))
+        {
+            var modulePath = Path.GetFullPath(module.Path);
+            var moduleFiles = files.Where(file =>
+            {
+                var relative = Path.GetRelativePath(modulePath, Path.GetFullPath(file));
+                return !Path.IsPathRooted(relative)
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+            });
+            var csharpFiles = moduleFiles.Where(file =>
+                string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase));
+            evidence.AddRange(csharpProvider.Discover(csharpFiles, modulePath));
+        }
+
+        context.DataAccessEvidenceRegistry =
+            new IntegrationEvidenceRegistry<DataAccessEvidence>(evidence);
+    }
+
+    private static void LoadApplicationIntegrations(ProjectArchitectureContext context)
+    {
+        try
+        {
+            context.ApplicationIntegrations =
+                ApplicationIntegrationConfigurationStore.Load(context.RootPath);
+
+            foreach (var integration in context.ApplicationIntegrations)
+            {
+                var source = context.Modules.FirstOrDefault(module =>
+                    PathsEqual(module.Path, integration.SourceModulePath));
+                var target = context.Modules.FirstOrDefault(module =>
+                    PathsEqual(module.Path, integration.TargetModulePath));
+
+                integration.EndpointResolutionStatus =
+                    source is not null && target is not null
+                        ? "Resolved"
+                        : "Unresolved";
+
+                if (source is not null)
+                    integration.SourceModuleName = source.Name;
+                if (target is not null)
+                    integration.TargetModuleName = target.Name;
+
+                if (integration.EndpointResolutionStatus == "Unresolved")
+                {
+                    context.DiscoveryDiagnostics.Add(new AnalysisDiagnostic
+                    {
+                        Code = "ApplicationIntegrationEndpointUnresolved",
+                        Component = nameof(ApplicationIntegrationConfigurationStore),
+                        Message = "A user-defined application integration references a module that was not discovered in this assessment.",
+                        Target = $"{integration.SourceModulePath} -> {integration.TargetModulePath}",
+                        AffectsCoverage = false
+                    });
+                }
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or JsonException
+                or ArgumentException
+                or NotSupportedException)
+        {
+            context.DiscoveryDiagnostics.Add(new AnalysisDiagnostic
+            {
+                Code = "ApplicationIntegrationConfigurationReadFailed",
+                Component = nameof(ApplicationIntegrationConfigurationStore),
+                Message = $"User-defined application integrations could not be loaded: {exception.Message}",
+                Target = ApplicationIntegrationConfigurationStore.GetConfigurationPath(context.RootPath),
+                ExceptionType = exception.GetType().Name,
+                AffectsCoverage = false
+            });
+        }
+    }
+
+    private static bool PathsEqual(string left, string right)
+    {
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        return string.Equals(
+            Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            comparison);
     }
 
     private static void RecordExcludedEntry(

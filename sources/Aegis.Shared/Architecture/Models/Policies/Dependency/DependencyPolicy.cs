@@ -1,27 +1,19 @@
-﻿namespace Aegis.Shared.Architecture.Models.Policies.Dependency;
+namespace Aegis.Shared.Architecture.Models.Policies.Dependency;
 
 public sealed class DependencyPolicy
 {
-    /// <summary>Whether dependency hygiene evaluation is enabled.</summary>
+    /// <summary>Enables dependency manifest declaration discovery.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Warn if outdated or vulnerable package versions exceed threshold.</summary>
+    /// <summary>
+    /// Controls collection of package version declarations for dependency-version analysis.
+    /// This does not query registries or determine whether a package is outdated.
+    /// </summary>
     public bool CheckOutdatedPackages { get; set; } = true;
 
-    /// <summary>Warn if unused references exceed threshold.</summary>
+    /// <summary>
+    /// Controls collection of declared dependency references.
+    /// This does not determine whether a reference is used by source code.
+    /// </summary>
     public bool CheckUnusedReferences { get; set; } = true;
-
-    /// <summary>Maximum allowed ratio of outdated packages (0–1 scale).</summary>
-    public double MaxOutdatedPackageRatio { get; set; } = 0.15;
-
-    /// <summary>Maximum number of unused references before triggering a warning.</summary>
-    public int MaxUnusedReferences { get; set; } = 3;
-
-    /// <summary>Minimum dependency freshness score (0–100).</summary>
-    public double MinDependencyFreshness { get; set; } = 80;
-
-    /// <summary>Maximum allowed version drift (major version difference tolerance).</summary>
-    public int MaxMajorVersionDrift { get; set; } = 1;
-
-    public int MaxDependencyDepth { get; set; } = 5;
 }

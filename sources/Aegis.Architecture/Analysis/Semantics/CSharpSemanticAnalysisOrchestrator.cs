@@ -1,5 +1,6 @@
 using System.Security;
 using Aegis.Architecture.Analysis.Detectors;
+using Aegis.Architecture.Analysis.Configuration;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Microsoft.Extensions.Logging;
@@ -178,7 +179,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
             {
                 inputDiagnostics.Add(CreateDiagnostic(
                     "CSharpCompilerOptionsNotFullyEvaluated",
-                    "Target-specific compiler options, conditional properties, preprocessor symbols, nullable settings, implicit/global usings and generated compiler inputs are not evaluated. Resolved references do not imply a complete project compilation.",
+                    "Conditional or conflicting compiler properties, effective MSBuild property precedence, SDK implicit global usings, global-using imports and generated compiler inputs are not evaluated. Supported unconditional declarations are projected as declared inputs only; resolved references do not imply a complete project compilation.",
                     modulePath));
             }
 
@@ -197,6 +198,28 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                     modulePath));
             }
 
+            var providerOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["csharp.configurationMode"] = target.TargetFramework == "static-inferred"
+                    ? "static-inferred"
+                    : "restored-target-assets",
+                ["csharp.sourceScope"] = sourceSet,
+                ["csharp.targetFramework"] = target.TargetFramework
+            };
+
+            if (projectFiles.Length == 1
+                && context.DotNetProjectConfigurations.TryGetProject(projectFiles[0], out var projectSnapshot)
+                && projectSnapshot is not null)
+            {
+                foreach (var (optionName, optionValue) in
+                         DotNetProjectConfigurationProjector.CreateCompilerOptions(
+                             projectSnapshot,
+                             target.TargetFramework))
+                {
+                    providerOptions[optionName] = optionValue;
+                }
+            }
+
             var request = new SemanticAnalysisRequest
             {
                 Language = Language,
@@ -213,14 +236,7 @@ public sealed class CSharpSemanticAnalysisOrchestrator : ISemanticAnalysisProjec
                 SourceSetNames = [sourceSet],
                 InputDiagnostics = inputDiagnostics,
                 RequestedCapabilities = [],
-                ProviderOptions = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["csharp.configurationMode"] = target.TargetFramework == "static-inferred"
-                        ? "static-inferred"
-                        : "restored-target-assets",
-                    ["csharp.sourceScope"] = sourceSet,
-                    ["csharp.targetFramework"] = target.TargetFramework
-                },
+                ProviderOptions = providerOptions,
                 ClasspathEntries = target.ReferencePaths,
                 UnresolvedClasspathDependencies = target.UnresolvedDependencies,
                 ClasspathResolutionComplete = target.IsComplete,

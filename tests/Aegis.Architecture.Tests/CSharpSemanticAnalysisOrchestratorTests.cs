@@ -197,6 +197,201 @@ public sealed class CSharpSemanticAnalysisOrchestratorTests
         request.SourceFiles.Should().ContainSingle().Which.Should().Be(sourceFile);
     }
 
+    [Fact]
+    public async Task AnalyzeAsync_projects_target_specific_compiler_options_from_the_canonical_registry()
+    {
+        using var project = new TemporaryProject();
+        var projectFile = project.Write("App.csproj", "<Project />");
+        project.Write("App.cs", "public sealed class App { }");
+
+        static DotNetProjectPropertyDeclaration Property(
+            string name,
+            string value,
+            string? condition,
+            string sourceFile) =>
+            new(name, value, condition, sourceFile);
+
+        var snapshot = new DotNetProjectConfigurationSnapshot(
+            projectFile,
+            sdk: "Microsoft.NET.Sdk",
+            DotNetConfigurationEvidenceStatus.Declared,
+            properties:
+            [
+                Property("TargetFramework", "net10.0", null, projectFile),
+                Property("LangVersion", "10.0", null, projectFile),
+                Property("DefineConstants", "TARGET_FLAG", null, projectFile),
+                Property("Nullable", "enable", null, projectFile),
+                Property("OutputType", "Library", null, projectFile),
+                Property("ImplicitUsings", "enable", null, projectFile)
+            ],
+            targets:
+            [
+                new DotNetTargetConfigurationSnapshot(
+                    "net10.0",
+                    DotNetConfigurationEvidenceStatus.Declared,
+                    properties:
+                    [
+                        Property("LangVersion", "10.0", null, projectFile),
+                        Property("DefineConstants", "TARGET_FLAG", null, projectFile),
+                        Property("Nullable", "enable", null, projectFile),
+                        Property("OutputType", "Library", null, projectFile),
+                        Property("ImplicitUsings", "enable", null, projectFile)
+                    ])
+            ]);
+        var adapter = new RecordingSemanticAdapter();
+        var orchestrator = new CSharpSemanticAnalysisOrchestrator(
+            [adapter],
+            NullLogger<CSharpSemanticAnalysisOrchestrator>.Instance);
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "App",
+            RootPath = project.Root,
+            Language = "C#",
+            DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                System.Collections.Immutable.ImmutableArray.Create(snapshot)),
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "App",
+                    Path = project.Root,
+                    ProjectFile = projectFile,
+                    ProjectFiles = [projectFile],
+                    Languages = ["C#"]
+                }
+            ]
+        };
+
+        await orchestrator.AnalyzeAsync(context);
+
+        var request = adapter.Requests.Should().ContainSingle().Which;
+        request.ProviderOptions["csharp.languageVersion"].Should().Be("10.0");
+        request.ProviderOptions["csharp.defineConstants"].Should().Be("TARGET_FLAG");
+        request.ProviderOptions["csharp.nullable"].Should().Be("enable");
+        request.ProviderOptions["csharp.outputType"].Should().Be("Library");
+        request.ProviderOptions["csharp.implicitUsings"].Should().Be("enable");
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_keeps_compiler_options_isolated_between_target_frameworks()
+    {
+        using var project = new TemporaryProject();
+        var projectFile = project.Write("App.csproj", "<Project />");
+        project.Write("App.cs", "public sealed class App { }");
+
+        static DotNetProjectPropertyDeclaration Property(string name, string value, string sourceFile) =>
+            new(name, value, condition: null, sourceFile);
+
+        var snapshot = new DotNetProjectConfigurationSnapshot(
+            projectFile,
+            sdk: "Microsoft.NET.Sdk",
+            DotNetConfigurationEvidenceStatus.Declared,
+            properties:
+            [
+                Property("TargetFrameworks", "net8.0;net10.0", projectFile),
+                Property("LangVersion", "9.0", projectFile)
+            ],
+            targets:
+            [
+                new DotNetTargetConfigurationSnapshot(
+                    "net8.0",
+                    DotNetConfigurationEvidenceStatus.Declared,
+                    properties:
+                    [
+                        Property("TargetFrameworks", "net8.0;net10.0", projectFile),
+                        Property("LangVersion", "9.0", projectFile)
+                    ]),
+                new DotNetTargetConfigurationSnapshot(
+                    "net10.0",
+                    DotNetConfigurationEvidenceStatus.Declared,
+                    properties:
+                    [
+                        Property("TargetFrameworks", "net8.0;net10.0", projectFile),
+                        Property("LangVersion", "10.0", projectFile)
+                    ])
+            ]);
+        var adapter = new RecordingSemanticAdapter();
+        var orchestrator = new CSharpSemanticAnalysisOrchestrator(
+            [adapter],
+            NullLogger<CSharpSemanticAnalysisOrchestrator>.Instance);
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "App",
+            RootPath = project.Root,
+            Language = "C#",
+            DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                System.Collections.Immutable.ImmutableArray.Create(snapshot)),
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "App",
+                    Path = project.Root,
+                    ProjectFile = projectFile,
+                    ProjectFiles = [projectFile],
+                    Languages = ["C#"]
+                }
+            ]
+        };
+
+        await orchestrator.AnalyzeAsync(context);
+
+        adapter.Requests.Should().HaveCount(2);
+        adapter.Requests.Single(request => request.TargetName == "net8.0")
+            .ProviderOptions["csharp.languageVersion"].Should().Be("9.0");
+        adapter.Requests.Single(request => request.TargetName == "net10.0")
+            .ProviderOptions.Should().NotContainKey("csharp.languageVersion");
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_does_not_project_conflicting_or_conditional_compiler_properties()
+    {
+        using var project = new TemporaryProject();
+        var projectFile = project.Write("App.csproj", "<Project />");
+        project.Write("App.cs", "public sealed class App { }");
+
+        var snapshot = new DotNetProjectConfigurationSnapshot(
+            projectFile,
+            sdk: "Microsoft.NET.Sdk",
+            DotNetConfigurationEvidenceStatus.Declared,
+            properties:
+            [
+                new DotNetProjectPropertyDeclaration("TargetFramework", "net10.0", null, projectFile),
+                new DotNetProjectPropertyDeclaration("LangVersion", "9.0", null, projectFile),
+                new DotNetProjectPropertyDeclaration("LangVersion", "10.0", null, projectFile),
+                new DotNetProjectPropertyDeclaration("DefineConstants", "RELEASE_ONLY", " '$(Configuration)' == 'Release' ", projectFile)
+            ]);
+        var adapter = new RecordingSemanticAdapter();
+        var orchestrator = new CSharpSemanticAnalysisOrchestrator(
+            [adapter],
+            NullLogger<CSharpSemanticAnalysisOrchestrator>.Instance);
+        var context = new ProjectArchitectureContext
+        {
+            ProjectName = "App",
+            RootPath = project.Root,
+            Language = "C#",
+            DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                System.Collections.Immutable.ImmutableArray.Create(snapshot)),
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "App",
+                    Path = project.Root,
+                    ProjectFile = projectFile,
+                    ProjectFiles = [projectFile],
+                    Languages = ["C#"]
+                }
+            ]
+        };
+
+        await orchestrator.AnalyzeAsync(context);
+
+        var request = adapter.Requests.Should().ContainSingle().Which;
+        request.ProviderOptions.Should().NotContainKey("csharp.languageVersion");
+        request.ProviderOptions.Should().NotContainKey("csharp.defineConstants");
+    }
+
     private static DotNetProjectConfigurationRegistry CreateRegistry(
         string projectFile,
         string targetFramework)

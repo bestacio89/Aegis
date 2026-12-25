@@ -53,6 +53,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
 
         var startedAt = DateTimeOffset.UtcNow;
         var diagnostics = request.InputDiagnostics.ToList();
+        var parseOptions = CreateParseOptions(request, diagnostics);
         var trees = new List<SyntaxTree>();
         var skippedFiles = 0;
 
@@ -79,7 +80,7 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
                 var text = File.ReadAllText(sourceFile);
                 trees.Add(CSharpSyntaxTree.ParseText(
                     text,
-                    CSharpParseOptions.Default,
+                    parseOptions,
                     Path.GetFullPath(sourceFile),
                     cancellationToken: cancellationToken));
             }
@@ -120,9 +121,9 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
             trees,
             references,
             new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
+                GetOutputKind(request, diagnostics),
                 deterministic: true,
-                nullableContextOptions: NullableContextOptions.Enable));
+                nullableContextOptions: GetNullableContextOptions(request, diagnostics)));
         var compilationContext = new CSharpCompilationContext(compilation, request.TargetName);
 
         var sourceTreeSet = trees.ToHashSet();
@@ -291,6 +292,109 @@ public sealed class CSharpSemanticAnalysisAdapter : ISemanticAnalysisAdapter
         }
 
         return new ValueTask<SemanticAnalysisRun>(run);
+    }
+
+    private static CSharpParseOptions CreateParseOptions(
+        SemanticAnalysisRequest request,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        var languageVersion = LanguageVersion.Default;
+        if (request.ProviderOptions.TryGetValue("csharp.languageVersion", out var configuredLanguageVersion))
+        {
+            if (!LanguageVersionFacts.TryParse(configuredLanguageVersion, out languageVersion))
+            {
+                languageVersion = LanguageVersion.Default;
+                diagnostics.Add(CreateDiagnostic(
+                    "CSharpCompilerOptionInvalid",
+                    $"The declared C# language version '{configuredLanguageVersion}' is not recognized. The Roslyn default is used as a conservative fallback.",
+                    request.ProjectPath,
+                    affectsCoverage: true));
+            }
+        }
+
+        var preprocessorSymbols = new List<string>();
+        if (request.ProviderOptions.TryGetValue("csharp.defineConstants", out var configuredConstants))
+        {
+            foreach (var symbol in configuredConstants.Split(
+                         ';',
+                         StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (SyntaxFacts.IsValidIdentifier(symbol))
+                    preprocessorSymbols.Add(symbol);
+                else
+                    diagnostics.Add(CreateDiagnostic(
+                        "CSharpCompilerOptionInvalid",
+                        $"The declared preprocessor symbol '{symbol}' is not a valid C# identifier and was excluded.",
+                        request.ProjectPath,
+                        affectsCoverage: true));
+            }
+        }
+
+        return CSharpParseOptions.Default
+            .WithLanguageVersion(languageVersion)
+            .WithPreprocessorSymbols(preprocessorSymbols);
+    }
+
+    private static NullableContextOptions GetNullableContextOptions(
+        SemanticAnalysisRequest request,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        if (!request.ProviderOptions.TryGetValue("csharp.nullable", out var configuredNullable))
+            return NullableContextOptions.Disable;
+
+        return configuredNullable.Trim().ToLowerInvariant() switch
+        {
+            "enable" => NullableContextOptions.Enable,
+            "disable" => NullableContextOptions.Disable,
+            "warnings" => NullableContextOptions.Warnings,
+            "annotations" => NullableContextOptions.Annotations,
+            _ => InvalidNullableContext(configuredNullable, request, diagnostics)
+        };
+    }
+
+    private static NullableContextOptions InvalidNullableContext(
+        string configuredNullable,
+        SemanticAnalysisRequest request,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        diagnostics.Add(CreateDiagnostic(
+            "CSharpCompilerOptionInvalid",
+            $"The declared Nullable value '{configuredNullable}' is not supported. Nullable analysis remains disabled as a conservative fallback.",
+            request.ProjectPath,
+            affectsCoverage: true));
+        return NullableContextOptions.Disable;
+    }
+
+    private static OutputKind GetOutputKind(
+        SemanticAnalysisRequest request,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        if (!request.ProviderOptions.TryGetValue("csharp.outputType", out var configuredOutputType))
+            return OutputKind.DynamicallyLinkedLibrary;
+
+        return configuredOutputType.Trim().ToLowerInvariant() switch
+        {
+            "library" => OutputKind.DynamicallyLinkedLibrary,
+            "exe" => OutputKind.ConsoleApplication,
+            "winexe" => OutputKind.WindowsApplication,
+            "module" => OutputKind.NetModule,
+            "appcontainerexe" => OutputKind.WindowsRuntimeApplication,
+            "winmdobj" => OutputKind.WindowsRuntimeMetadata,
+            _ => InvalidOutputKind(configuredOutputType, request, diagnostics)
+        };
+    }
+
+    private static OutputKind InvalidOutputKind(
+        string configuredOutputType,
+        SemanticAnalysisRequest request,
+        ICollection<AnalysisDiagnostic> diagnostics)
+    {
+        diagnostics.Add(CreateDiagnostic(
+            "CSharpCompilerOptionInvalid",
+            $"The declared OutputType value '{configuredOutputType}' is not supported. A library compilation is used as a conservative fallback.",
+            request.ProjectPath,
+            affectsCoverage: true));
+        return OutputKind.DynamicallyLinkedLibrary;
     }
 
     private static IReadOnlyList<MetadataReference> ResolveMetadataReferences(

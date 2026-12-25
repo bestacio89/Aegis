@@ -96,8 +96,8 @@ internal static class DeterministicArchitectureGraphLayout
         const double clusterBottomPadding = 18;
         const double nodeGapX = 20;
         const double nodeGapY = 18;
-        const double clusterGapY = 44;
-        const double rankGapX = 176;
+        const double clusterGapY = 76;
+        const double rankGapX = 208;
         const double originX = 32;
         const double originY = 88;
 

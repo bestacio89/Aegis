@@ -58,3 +58,26 @@ flowchart LR
 D1-C2 creates the canonical registry and attaches it before module detection. D1-C3A/C3B migrate module, framework, dependency and unused-reference consumers to the shared project projection. D1-C4 migrates C# semantic target-framework resolution to the exact project snapshot in this registry; the semantic resolver no longer reparses `.csproj` XML. Multiple project identities in one module directory remain explicitly ambiguous when source ownership and the shared restore graph cannot be attributed safely.
 
 The registry remains a declaration-evidence model, not an evaluated MSBuild project. Effective conditional compiler settings, SDK implicit imports, compiler command-line options, source generators and configuration-specific build outputs are not claimed. C# responsibility refinement is tracked separately in D1-D.
+
+
+## C# compiler configuration projection (D1-C4A)
+
+The Roslyn request consumes compiler properties from the canonical project snapshot selected by normalized `.csproj` identity. When a matching target snapshot exists, its raw declarations are compared with the canonical project declarations for each compiler property. The target view is not treated as an evaluated overlay: if its declaration set differs from the project-level set, that property remains unavailable. The orchestrator does not select a project by directory name or display name.
+
+The supported declaration projection is:
+
+| Canonical property | Provider option | Roslyn behavior |
+| --- | --- | --- |
+| `LangVersion` | `csharp.languageVersion` | Parse language version |
+| `DefineConstants` | `csharp.defineConstants` | Apply valid preprocessor symbols |
+| `Nullable` | `csharp.nullable` | Map enable/disable/warnings/annotations |
+| `OutputType` | `csharp.outputType` | Map executable/library output kind |
+| `ImplicitUsings` | `csharp.implicitUsings` | Retained as declared evidence only |
+
+A property is projected only when the target and project declaration sets agree, and every declaration is unconditional, literal, and agrees on one value. Conditional declarations, expressions, conflicting values, and target-only differences remain unavailable; no declaration is promoted to an effective build setting.
+
+The adapter uses conservative Roslyn defaults when a setting is unavailable: default language version, no preprocessor symbols, nullable disabled, and library output. These defaults are analysis fallbacks, not claims about the effective project configuration. Invalid supported values produce coverage-affecting diagnostics.
+
+SDK implicit global usings are not synthesized from the `ImplicitUsings` flag. Their exact contents depend on SDK behavior and generated compiler inputs, which remain outside static discovery. Global usings and source-generator outputs are not executed or fabricated. The orchestrator retains one compiler-configuration coverage diagnostic to make these omissions explicit.
+
+No MSBuild evaluation, restore, build, SDK import execution, source-generator execution, or project-controlled code execution is introduced.

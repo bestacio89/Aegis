@@ -28,6 +28,85 @@ internal static class DotNetProjectConfigurationProjector
                 && !snapshot.Diagnostics.Any(diagnostic => diagnostic.AffectsCoverage));
     }
 
+    public static ImmutableDictionary<string, string> CreateCompilerOptions(
+        DotNetProjectConfigurationSnapshot snapshot,
+        string? targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var target = string.IsNullOrWhiteSpace(targetFramework)
+            ? null
+            : snapshot.Targets.FirstOrDefault(candidate =>
+                candidate.TargetFrameworkStatus != DotNetConfigurationEvidenceStatus.Unavailable
+                && candidate.TargetFramework.Equals(targetFramework, StringComparison.OrdinalIgnoreCase));
+        var optionNames = new (string PropertyName, string OptionName)[]
+        {
+            ("LangVersion", "csharp.languageVersion"),
+            ("DefineConstants", "csharp.defineConstants"),
+            ("Nullable", "csharp.nullable"),
+            ("OutputType", "csharp.outputType"),
+            ("ImplicitUsings", "csharp.implicitUsings")
+        };
+        var options = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+
+        foreach (var (propertyName, optionName) in optionNames)
+        {
+            var projectDeclarations = snapshot.Properties
+                .Where(declaration => declaration.Name.Equals(propertyName, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            var propertyDeclarations = target is null
+                ? projectDeclarations
+                : target.Properties
+                    .Where(declaration => declaration.Name.Equals(propertyName, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+
+            if (target is not null && !DeclarationsMatch(projectDeclarations, propertyDeclarations))
+                continue;
+
+            if (propertyDeclarations.Length == 0
+                || propertyDeclarations.Any(declaration =>
+                    !string.IsNullOrWhiteSpace(declaration.Condition)
+                    || !IsLiteral(declaration.Value)))
+            {
+                continue;
+            }
+
+            var values = propertyDeclarations
+                .Select(declaration => declaration.Value.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            if (values.Length == 1)
+                options[optionName] = values[0];
+        }
+
+        return options.ToImmutable();
+    }
+
+    private static bool DeclarationsMatch(
+        IReadOnlyCollection<DotNetProjectPropertyDeclaration> projectDeclarations,
+        IReadOnlyCollection<DotNetProjectPropertyDeclaration> targetDeclarations)
+    {
+        if (projectDeclarations.Count != targetDeclarations.Count)
+            return false;
+
+        var projectOrdered = projectDeclarations
+            .OrderBy(declaration => declaration.SourceFile, PathComparer)
+            .ThenBy(declaration => declaration.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(declaration => declaration.Value, StringComparer.Ordinal)
+            .ThenBy(declaration => declaration.Condition, StringComparer.Ordinal);
+        var targetOrdered = targetDeclarations
+            .OrderBy(declaration => declaration.SourceFile, PathComparer)
+            .ThenBy(declaration => declaration.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(declaration => declaration.Value, StringComparer.Ordinal)
+            .ThenBy(declaration => declaration.Condition, StringComparer.Ordinal);
+
+        return projectOrdered.SequenceEqual(targetOrdered);
+    }
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private static ImmutableHashSet<string> ProjectLiteralIncludes(DotNetProjectConfigurationSnapshot snapshot, string itemType)
     {
         var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.OrdinalIgnoreCase);

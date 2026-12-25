@@ -939,9 +939,9 @@ public sealed class DependencyGraphViewModelTests
                 Assert.Contains(node.Name, new[] { "sample.application", "sample.domain" }));
             Assert.All(viewModel.GraphEdges, edge => Assert.Equal("NativeSemantic", edge.Domain));
             var codeNodes = viewModel.GraphNodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-            Assert.True(codeNodes["code-a"].Left < codeNodes["code-b"].Left);
-            Assert.NotEqual((codeNodes["code-a"].Left, codeNodes["code-a"].Top),
-                (codeNodes["code-b"].Left, codeNodes["code-b"].Top));
+            Assert.True(codeNodes["leaf|code-a"].Left < codeNodes["leaf|code-b"].Left);
+            Assert.NotEqual((codeNodes["leaf|code-a"].Left, codeNodes["leaf|code-a"].Top),
+                (codeNodes["leaf|code-b"].Left, codeNodes["leaf|code-b"].Top));
             Assert.Equal(1, viewModel.TotalDependencies);
 
             var codeNodeIds = viewModel.GraphNodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);

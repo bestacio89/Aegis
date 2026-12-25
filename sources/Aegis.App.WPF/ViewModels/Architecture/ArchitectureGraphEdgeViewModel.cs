@@ -45,7 +45,7 @@ public sealed partial class ArchitectureGraphEdgeViewModel : ObservableObject
         ArrowGeometry = arrowGeometry;
         RouteGeometry = CreateRouteGeometry(lineGeometry, arrowGeometry);
         var routeBounds = RouteGeometry.Bounds;
-        SourcePoint = new Point(left, top);
+        SourcePoint = new Point(left + routeBounds.Left, top + routeBounds.Top);
         TargetPoint = new Point(left + routeBounds.Right, top + routeBounds.Bottom);
     }
 

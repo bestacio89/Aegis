@@ -953,9 +953,9 @@ public sealed class DependencyGraphViewModelTests
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "Application.csproj", "Domain.csproj" }));
             var buildNodes = viewModel.GraphNodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-            Assert.True(buildNodes["module-a"].Left < buildNodes["module-b"].Left);
-            Assert.NotEqual((buildNodes["module-a"].Left, buildNodes["module-a"].Top),
-                (buildNodes["module-b"].Left, buildNodes["module-b"].Top));
+            Assert.True(buildNodes["leaf|build-module-a"].Left < buildNodes["leaf|build-module-b"].Left);
+            Assert.NotEqual((buildNodes["leaf|build-module-a"].Left, buildNodes["leaf|build-module-a"].Top),
+                (buildNodes["leaf|build-module-b"].Left, buildNodes["leaf|build-module-b"].Top));
             Assert.DoesNotContain(viewModel.GraphNodes, node => codeNodeIds.Contains(node.Id));
             Assert.All(viewModel.GraphEdges, edge => Assert.Equal("Build", edge.Domain));
             Assert.Equal(1, viewModel.TotalDependencies);

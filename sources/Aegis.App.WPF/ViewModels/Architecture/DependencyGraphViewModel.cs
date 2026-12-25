@@ -499,12 +499,18 @@ public sealed partial class DependencyGraphViewModel : ObservableObject
         var componentLayers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var componentNames = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var node in _activeNodes.Where(MatchesNodeFilter))
+        var usesEntityGraphLayout = GraphProjection is "Build modules" or "Code containers";
+        var relationshipEndpointIds = usesEntityGraphLayout
+            ? dependencies.SelectMany(dependency => new[] { dependency.SourceId, dependency.TargetId })
+                .ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in _activeNodes.Where(node =>
+                     MatchesNodeFilter(node)
+                     || (usesEntityGraphLayout && relationshipEndpointIds.Contains(node.Id))))
         {
             AddLayer(node.Id, node.Name, node.Group, componentLayers, componentNames);
         }
-
-        var usesEntityGraphLayout = GraphProjection is "Build modules" or "Code containers";
         if (!usesEntityGraphLayout)
             AddComponentLayers(dependencies, componentLayers, componentNames);
 

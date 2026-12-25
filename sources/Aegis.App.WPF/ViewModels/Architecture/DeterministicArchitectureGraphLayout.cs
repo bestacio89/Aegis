@@ -103,10 +103,8 @@ internal static class DeterministicArchitectureGraphLayout
 
         var groups = clusterOrder
             .Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, StringComparer.Ordinal)
             .ToArray();
-        var groupOrder = groups
-            .Select((group, index) => (group, index))
-            .ToDictionary(item => item.group, item => item.index, StringComparer.Ordinal);
         var groupByNode = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var group in groups)
         {
@@ -278,7 +276,7 @@ internal static class DeterministicArchitectureGraphLayout
         foreach (var rank in clustersByRank)
         {
             var cursorTop = originY + (maximumRankHeight - rankHeights[rank.Key]) / 2;
-            foreach (var group in rank.OrderBy(value => groupOrder[value]))
+            foreach (var group in rank.OrderBy(value => value, StringComparer.Ordinal))
             {
                 var dimensions = clusterDimensions[group];
                 var left = rankLefts[rank.Key]

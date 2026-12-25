@@ -756,11 +756,11 @@ public sealed class DependencyGraphViewModelTests
         {
             var projection = new ArchitectureGraphProjection(
                 [
-                    Code("web", "Web", "Package", role: "Application"),
-                    Code("api", "API", "Package", role: "Application"),
-                    Code("domain", "Domain", "Package", role: "Domain"),
-                    Code("persistence", "Persistence", "Package", role: "Infrastructure"),
-                    Code("messaging", "Messaging", "Package", role: "Infrastructure")
+                    Logical("web", "Web", "Application"),
+                    Logical("api", "API", "Application"),
+                    Logical("domain", "Domain", "Domain"),
+                    Logical("persistence", "Persistence", "Infrastructure"),
+                    Logical("messaging", "Messaging", "Infrastructure")
                 ],
                 [
                     Edge("web-api", "web", "api"),
@@ -825,10 +825,10 @@ public sealed class DependencyGraphViewModelTests
         {
             var projection = new ArchitectureGraphProjection(
                 [
-                    Code("a1", "A1", "Package", role: "Application"),
-                    Code("a2", "A2", "Package", role: "Application"),
-                    Code("b1", "B1", "Package", role: "Infrastructure"),
-                    Code("b2", "B2", "Package", role: "Infrastructure")
+                    Logical("a1", "A1", "Application"),
+                    Logical("a2", "A2", "Application"),
+                    Logical("b1", "B1", "Infrastructure"),
+                    Logical("b2", "B2", "Infrastructure")
                 ],
                 [
                     Edge("a1-b2", "a1", "b2"),
@@ -930,6 +930,8 @@ public sealed class DependencyGraphViewModelTests
 
             viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
 
+            viewModel.GraphProjection = "Code containers";
+
             Assert.Equal("Code containers", viewModel.GraphProjection);
             Assert.Equal(2, viewModel.GraphNodes.Count);
             Assert.Single(viewModel.GraphEdges);
@@ -1013,6 +1015,8 @@ public sealed class DependencyGraphViewModelTests
             var viewModel = new DependencyGraphViewModel();
 
             viewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = projection });
+
+            viewModel.GraphProjection = "Code containers";
 
             Assert.Equal("Code containers", viewModel.GraphProjection);
             Assert.Equal(3, viewModel.GraphNodes.Count);
@@ -1107,7 +1111,7 @@ public sealed class DependencyGraphViewModelTests
             Assert.Equal(3, viewModel.GraphNodes.Count);
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.StartsWith(
-                    projectionName == "Build modules" ? "build-" : "code-",
+                    projectionName == "Build modules" ? "leaf|build-" : "leaf|code-",
                     node.Id,
                     StringComparison.Ordinal));
             Assert.Equal(

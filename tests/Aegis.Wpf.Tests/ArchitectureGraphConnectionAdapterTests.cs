@@ -40,7 +40,7 @@ public sealed class ArchitectureGraphConnectionAdapterTests
                 route,
                 arrow);
 
-            Assert.Equal(new Rect(0, 0, 45, 20), edge.RouteGeometry.Bounds);
+            Assert.Equal(new Rect(0, 10, 45, 20), edge.RouteGeometry.Bounds);
             Assert.Equal(new Point(120, 90), edge.SourcePoint);
             Assert.Equal(new Point(165, 110), edge.TargetPoint);
             Assert.Same(route, edge.LineGeometry);

@@ -447,8 +447,7 @@ public sealed class DependencyGraphViewModelTests
         Assert.Single(viewModel.GraphEdges);
         Assert.Contains(viewModel.GraphNodes, node => node.Name == "Worker");
         Assert.Contains(viewModel.GraphNodes, node => node.Name == "Api");
-        Assert.Contains(viewModel.GraphNodes, node => node.Name == "Domain");
-    }
+        Assert.Contains(viewModel.GraphNodes, node => node.Name == "Domain");    }
 
     [Fact]
     public void Update_retains_polyglot_leaf_nodes_and_collapses_same_package_relationships_to_internal_counts()
@@ -897,8 +896,7 @@ public sealed class DependencyGraphViewModelTests
             denseViewModel.Update(new ProjectArchitectureContext { ArchitectureGraphProjection = dense });
 
             Assert.Equal(
-                sparseViewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
-                    .Select(node => (node.Id, node.Left, node.Top)),
+                sparseViewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)                    .Select(node => (node.Id, node.Left, node.Top)),
                 denseViewModel.GraphNodes.OrderBy(node => node.Id, StringComparer.Ordinal)
                     .Select(node => (node.Id, node.Left, node.Top)));
         });
@@ -953,9 +951,9 @@ public sealed class DependencyGraphViewModelTests
             Assert.All(viewModel.GraphNodes, node =>
                 Assert.Contains(node.Name, new[] { "Application.csproj", "Domain.csproj" }));
             var buildNodes = viewModel.GraphNodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-            Assert.True(buildNodes["leaf|build-module-a"].Left < buildNodes["leaf|build-module-b"].Left);
-            Assert.NotEqual((buildNodes["leaf|build-module-a"].Left, buildNodes["leaf|build-module-a"].Top),
-                (buildNodes["leaf|build-module-b"].Left, buildNodes["leaf|build-module-b"].Top));
+            Assert.True(buildNodes["leaf|module-a"].Left < buildNodes["leaf|module-b"].Left);
+            Assert.NotEqual((buildNodes["leaf|module-a"].Left, buildNodes["leaf|module-a"].Top),
+                (buildNodes["leaf|module-b"].Left, buildNodes["leaf|module-b"].Top));
             Assert.DoesNotContain(viewModel.GraphNodes, node => codeNodeIds.Contains(node.Id));
             Assert.All(viewModel.GraphEdges, edge => Assert.Equal("Build", edge.Domain));
             Assert.Equal(1, viewModel.TotalDependencies);

@@ -13,5 +13,6 @@ public enum ArchitecturalClassificationEvidenceKind
     ApiEndpoint = 3,
     ApiClientRequest = 4,
     Registration = 5,
-    MessageIntegration = 6
+    MessageIntegration = 6,
+    DataAccess = 7
 }

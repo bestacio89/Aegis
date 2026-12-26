@@ -154,7 +154,7 @@ public sealed class ArchitecturalComponentClassificationTests
         Assert.Null(context.ArchitecturalComponentMemberships.Single(item => item.CodeComponentId == "conflict")
             .ArchitecturalComponentId);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
     }
 
     [Fact]
@@ -583,7 +583,7 @@ public sealed class ArchitecturalComponentClassificationTests
 
         Assert.Null(GetMembership(context, "conflicting-component").ArchitecturalComponentId);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]

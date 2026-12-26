@@ -410,11 +410,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var runner = scope.ServiceProvider
                 .GetRequiredService<AegisArchitectureAnalysisRunner>();
 
-            var result = await runner.RunSessionAsync(
-                RepositoryPath,
-                policyPath: null,
-                token: cancellationSource.Token,
-                progress: progress);
+            // Context discovery contains synchronous filesystem work. Start the runner
+            // away from the WPF dispatcher so the Cancel command remains responsive.
+            // Progress<T> retains the dispatcher captured above for safe UI updates.
+            var result = await Task.Run(
+                () => runner.RunSessionAsync(
+                    RepositoryPath,
+                    policyPath: null,
+                    token: cancellationSource.Token,
+                    progress: progress),
+                CancellationToken.None);
 
             if (result.Status == Aegis.Shared.Architecture.Enums.AegisAnalysisStatus.Cancelled)
             {

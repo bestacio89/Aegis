@@ -165,7 +165,8 @@ public sealed class AegisArchitectureAnalysisRunner
 
             var context = ProjectArchitectureContextDetector.Detect(
                 projectPath,
-                policy.Architecture);
+                policy.Architecture,
+                token);
 
             _logger.LogInformation(
                 "Context detected: {Language}/{Framework} -> {Domain}/{Layer}",
@@ -243,7 +244,8 @@ public sealed class AegisArchitectureAnalysisRunner
                 Report = report,
                 Context = context,
                 DetailLevel = policy.ReportDetailLevel,
-                Success = true
+                Success = true,
+                Status = AegisAnalysisStatus.Completed
             };
         }
         catch (OperationCanceledException)
@@ -253,11 +255,7 @@ public sealed class AegisArchitectureAnalysisRunner
                 "Analysis session cancelled for {Path}",
                 projectPath);
 
-            return new AegisAnalysisSessionResult
-            {
-                Success = false,
-                ErrorMessage = "Analysis was cancelled."
-            };
+            return AegisAnalysisSessionResult.Cancelled();
         }
         catch (Exception exception)
         {
@@ -266,11 +264,7 @@ public sealed class AegisArchitectureAnalysisRunner
                 "Aegis session failed for {Path}",
                 projectPath);
 
-            return new AegisAnalysisSessionResult
-            {
-                Success = false,
-                ErrorMessage = exception.Message
-            };
+            return AegisAnalysisSessionResult.Failed(exception.Message);
         }
     }
 

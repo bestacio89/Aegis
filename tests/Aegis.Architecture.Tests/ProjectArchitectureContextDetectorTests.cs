@@ -25,6 +25,20 @@ public sealed class ProjectArchitectureContextDetectorTests
     }
 
     [Fact]
+    public void Detect_throws_when_cancellation_is_requested_before_discovery()
+    {
+        using var directory = new TemporaryDirectory();
+        using var cancellationSource = new CancellationTokenSource();
+        cancellationSource.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            ProjectArchitectureContextDetector.Detect(
+                directory.Path,
+                new Aegis.Shared.Architecture.Models.Policies.Architecture.ArchitecturePolicy(),
+                cancellationSource.Token));
+    }
+
+    [Fact]
     public void Detect_reports_an_unavailable_root_as_incomplete_discovery()
     {
         var missingRoot = Path.Combine(

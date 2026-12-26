@@ -7,6 +7,8 @@ public sealed class AegisAnalysisSessionResult
 {
     public bool Success { get; init; }
 
+    public AegisAnalysisStatus Status { get; init; }
+
 
     public int ReportId { get; init; }
 
@@ -48,6 +50,7 @@ public sealed class AegisAnalysisSessionResult
         return new AegisAnalysisSessionResult
         {
             Success = true,
+            Status = AegisAnalysisStatus.Completed,
 
             ReportId = reportId,
 
@@ -56,6 +59,18 @@ public sealed class AegisAnalysisSessionResult
             Context = context,
 
             DetailLevel = detailLevel
+        };
+    }
+
+
+
+    public static AegisAnalysisSessionResult Cancelled()
+    {
+        return new AegisAnalysisSessionResult
+        {
+            Success = false,
+            Status = AegisAnalysisStatus.Cancelled,
+            ErrorMessage = "Analysis was cancelled."
         };
     }
 
@@ -71,7 +86,7 @@ public sealed class AegisAnalysisSessionResult
         return new AegisAnalysisSessionResult
         {
             Success = false,
-
+            Status = AegisAnalysisStatus.Failed,
             ErrorMessage = errorMessage
         };
     }

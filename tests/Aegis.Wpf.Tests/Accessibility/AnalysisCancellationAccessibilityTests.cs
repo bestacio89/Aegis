@@ -25,9 +25,9 @@ public sealed class AnalysisCancellationAccessibilityTests
                 && (string?)element.Attribute("Command") == "{Binding CancelAnalysisCommand}");
 
         cancelButton.Should().NotBeNull();
-        (string?)cancelButton!.Attribute("IsEnabled").Should().Be("{Binding IsAnalysisRunning}");
-        (string?)cancelButton.Attribute("AutomationProperties.Name").Should().Be("Cancel analysis");
-        (string?)cancelButton.Attribute("AutomationProperties.HelpText")
+        ((string?)cancelButton!.Attribute("IsEnabled")).Should().Be("{Binding IsAnalysisRunning}");
+        ((string?)cancelButton.Attribute("AutomationProperties.Name")).Should().Be("Cancel analysis");
+        ((string?)cancelButton.Attribute("AutomationProperties.HelpText"))
             .Should().Be("Request cancellation of the active architecture analysis.");
 
         var style = cancelButton.Elements()

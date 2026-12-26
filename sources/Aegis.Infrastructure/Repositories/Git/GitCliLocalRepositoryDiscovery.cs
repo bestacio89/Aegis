@@ -9,23 +9,6 @@ namespace Aegis.Infrastructure.Repositories.Git;
 /// <summary>Discovers local repositories by invoking bounded, read-only Git CLI commands.</summary>
 public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
 {
-    private static readonly HashSet<string> GitEnvironmentVariableNames =
-    [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_CEILING_DIRECTORIES",
-        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-        "GIT_CONFIG",
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_CONFIG_GLOBAL",
-        "GIT_CONFIG_SYSTEM"
-    ];
-
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -117,6 +100,13 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                     "No Git repository was found beneath the configured root.",
                     normalizedRoot));
             }
+        }
+
+        if (diagnostics.Count > 0)
+        {
+            _logger.LogWarning(
+                "Local Git discovery completed with {DiagnosticCount} diagnostic(s).",
+                diagnostics.Count);
         }
 
         var orderedRepositories = repositories.Values
@@ -344,9 +334,6 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
             startInfo.Environment.Remove(variable);
         }
 
-        foreach (var variable in GitEnvironmentVariableNames)
-            startInfo.Environment.Remove(variable);
-
         startInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
         startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
         startInfo.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
@@ -386,11 +373,14 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                 if (cancellationToken.IsCancellationRequested)
                     throw new OperationCanceledException(cancellationToken);
 
+                var timedOutOutput = await standardOutputTask.ConfigureAwait(false);
+                var timedOutError = await standardErrorTask.ConfigureAwait(false);
+
                 return new GitCommandResult(
                     -1,
-                    standardOutputTask.Result.Content,
-                    standardErrorTask.Result.Content,
-                    standardOutputTask.Result.Truncated || standardErrorTask.Result.Truncated,
+                    timedOutOutput.Content,
+                    timedOutError.Content,
+                    timedOutOutput.Truncated || timedOutError.Truncated,
                     true,
                     null);
             }

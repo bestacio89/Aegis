@@ -16,12 +16,13 @@ Cancellation is not a failure. The SDK represents it through `AegisAnalysisStatu
 The WPF `MainViewModel` owns the `CancellationTokenSource` for the active analysis operation. It:
 
 1. Creates one source after acquiring the existing single-analysis semaphore.
-2. Exposes `CancelAnalysisCommand` only while an analysis is active.
-3. Passes the token to `AegisArchitectureAnalysisRunner.RunSessionAsync`.
-4. Marks the UI as cancelling while cooperative cancellation and worker cleanup complete.
-5. Disposes the source and releases the semaphore in the operation's `finally` block.
+2. Exposes `CancelAnalysisCommand` only while an analysis is active; the toolbar displays `Cancelling...` while cancellation propagates.
+3. Starts the runner away from the WPF dispatcher so synchronous discovery cannot block the Cancel command, while preserving dispatcher-marshalled progress updates.
+4. Passes the token to `AegisArchitectureAnalysisRunner.RunSessionAsync`.
+5. Marks the UI as cancelling while cooperative cancellation and worker cleanup complete.
+6. Disposes the source and releases the semaphore in the operation's `finally` block.
 
-The runner propagates the token through policy loading, semantic analysis, rule execution, persistence, and report comparison. Cancellation is translated to the explicit `Cancelled` session result only when the supplied token was actually requested; unrelated exceptions remain `Failed`.
+The runner propagates the token through policy loading, project-context discovery, semantic analysis, rule execution, persistence, and report comparison. Project-context discovery checks cancellation before traversal, at governed-file enumeration boundaries, and between major synchronous detector stages. Cancellation is translated to the explicit `Cancelled` session result only when the supplied token was actually requested; unrelated exceptions remain `Failed`.
 
 ## Worker lifecycle
 

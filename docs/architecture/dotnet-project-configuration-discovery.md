@@ -110,3 +110,24 @@ flowchart TD
 - **Provider isolation:** Java, Kotlin, Python and TypeScript classification paths retain their existing module-name and layer-hint behavior.
 
 The semantic projection uses a neutral directory identity when canonical project ownership cannot be established. It does not select the first project/module record. No MSBuild evaluation, restore, build, source-generator execution or project-controlled script execution is introduced.
+
+
+## Primary responsibility and secondary capability claim contract (D1-D1)
+
+A classification membership can carry one primary responsibility and multiple secondary capability claims. These are separate claims rather than multiple competing values in the legacy aggregate `Role` field.
+
+Each `ArchitecturalClassificationClaim` contains:
+
+| Field | Meaning |
+| --- | --- |
+| `Value` | Stable responsibility or capability taxonomy value |
+| `RuleId` | Stable classifier rule identity |
+| `Confidence` | Independent evidence-derived confidence in this claim |
+| `Explanation` | Human-readable rationale |
+| `EvidenceIds` | References to semantic declaration occurrences in the snapshot-scoped evidence registry |
+
+Evidence remains owned by `ArchitecturalClassificationEvidenceRegistry`; claims store references and do not duplicate semantic symbols or provider payloads. Confidence belongs to each claim and must not be inferred from the number of declarations alone.
+
+The existing membership-level `Confidence`, `ClassificationRuleId`, `Explanation`, and `EvidenceIds` remain available for compatibility with existing classification consumers. The new claim properties are additive. An absent primary responsibility means that no primary responsibility has been established; an empty secondary-capability collection means that no secondary capability has been established. Neither state asserts that the project has no architectural responsibility or capability.
+
+D1-D1 establishes the shared persistence contract only. The C# classifier does not populate these claims in this checkpoint. Deterministic evidence precedence, confidence derivation, responsibility selection and capability detection are implemented in subsequent D1-D checkpoints. Existing non-C# classification and WPF projections remain unchanged until those consumers are deliberately migrated.

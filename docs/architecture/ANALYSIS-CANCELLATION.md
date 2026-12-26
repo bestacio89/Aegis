@@ -35,3 +35,25 @@ The semantic pipeline owns its execution context with `await using`, ensuring ex
 The Cancel analysis action is enabled only during an active run and becomes non-executable once cancellation has been requested. The UI displays the cancellation state separately from failure. The main view model replaces the current report and refreshes dashboards only after a successful result, so a cancelled run does not overwrite the last successful in-memory report.
 
 Cancellation remains cooperative: synchronous discovery or evaluator work that does not observe a token can only stop at the next cancellation check. New long-running stages and worker adapters must accept and propagate the caller's token rather than creating detached work.
+
+
+## Durable persistence lifecycle
+
+Persisted analysis sessions use a separate `AnalysisSessionStatus` contract:
+
+- `Running`: the audit session exists and analysis is executing.
+- `Completed`: the report snapshot and all rule-result rows were committed in one database save operation.
+- `Failed`: execution failed after the session was created.
+- `Cancelled`: cancellation was observed before the completion commit.
+- `Interrupted`: reserved for recovery after the owning execution has been proven abandoned.
+- `LegacyUnknown`: a historical row whose outcome cannot be established from its stored data.
+
+The migration classifies a historical report as `Completed` only when its report snapshot contains valid JSON. Empty or malformed snapshots become `LegacyUnknown`; migration does not infer that an old session was interrupted. Historical completion timestamps are not fabricated.
+
+A new session is created as `Running`. Completion writes the snapshot, rule results, status, and completion timestamp through one EF Core `SaveChangesAsync` operation. The PostgreSQL provider commits this relational save atomically. Previous-report selection only considers `Completed` sessions; history queries continue to expose lifecycle status so incomplete audit attempts remain visible.
+
+Failure and cancellation transitions are conditional on the row still being `Running`. Terminal states cannot be overwritten. Cancellation/failure persistence uses an independent token so the requested outcome can be recorded after the analysis token is cancelled. The completion commit itself is non-cancellable once started: cancellation is checked immediately before it, then the short atomic persistence operation is allowed to finish, giving the caller an unambiguous terminal result.
+
+Automatic interruption recovery is deliberately not enabled yet. A session must not be marked `Interrupted` merely because it is old or because the application restarted; a future recovery mechanism must first prove that its execution owner is no longer active.
+
+The durable completion commit is the point of no return. Cancellation or an optional comparison failure after that commit does not change the persisted status or the SDK result from `Completed`.

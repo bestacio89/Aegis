@@ -1,4 +1,5 @@
 ﻿using Franz.Common.Business.Domain;
+using Aegis.Shared.Architecture.Enums;
 
 namespace Aegis.Infrastructure.Data;
 
@@ -9,6 +10,12 @@ public sealed class ReportEntity : Entity<int>
     // ===============================================================
 
     public Guid ScanId { get; set; }
+
+    public AnalysisSessionStatus Status { get; set; } = AnalysisSessionStatus.Running;
+
+    public DateTime? CompletedAt { get; set; }
+
+    public string? FailureMessage { get; set; }
 
 
 

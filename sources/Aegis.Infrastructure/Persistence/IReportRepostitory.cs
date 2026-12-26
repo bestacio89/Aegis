@@ -2,6 +2,7 @@
 using Franz.Common.DependencyInjection;
 using Franz.Common.Business.Domain;
 using Aegis.Shared.Architecture.Models;
+using Aegis.Shared.Architecture.Enums;
 
 namespace Aegis.Infrastructure.Persistence;
 
@@ -14,6 +15,8 @@ public interface IReportRepository : IScopedDependency
 
     // Session lifecycle
     Task<ReportEntity> CreateSessionAsync(string projectPath, ProjectArchitectureContext context, CancellationToken token = default);
-    Task FinalizeReportAsync(int reportId, AegisArchitectureReport report, CancellationToken token = default);
+    Task CompleteSessionAsync(int reportId, AegisArchitectureReport report, IReadOnlyCollection<RuleResultEntity> results, CancellationToken token = default);
+    Task MarkCancelledAsync(int reportId, CancellationToken token = default);
+    Task MarkFailedAsync(int reportId, string failureMessage, CancellationToken token = default);
 
 }

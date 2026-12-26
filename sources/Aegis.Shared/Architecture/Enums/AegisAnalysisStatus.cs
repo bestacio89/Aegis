@@ -8,6 +8,7 @@ namespace Aegis.Shared.Architecture.Enums
     {
         Completed,
         CompletedWithWarnings,
-        Failed
+        Failed,
+        Cancelled
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
 using Xunit;
 
@@ -19,7 +20,12 @@ public sealed class ArchitecturalClassificationClaimTests
                 RuleId = "csharp.semantic.application-service",
                 Confidence = 0.94,
                 Explanation = "Resolved application handlers and orchestration relationships support this responsibility.",
-                EvidenceIds = ["0:2", "0:5"]
+                EvidenceIds = ["0:2", "0:5"],
+                EvidenceReferences =
+                [
+                    new(ArchitecturalClassificationEvidenceKind.Declaration, "0:2"),
+                    new(ArchitecturalClassificationEvidenceKind.Relationship, "0:0")
+                ]
             },
             SecondaryCapabilities =
             [
@@ -29,7 +35,11 @@ public sealed class ArchitecturalClassificationClaimTests
                     RuleId = "csharp.semantic.message-consumer",
                     Confidence = 0.91,
                     Explanation = "Resolved message-consumer declarations support this capability.",
-                    EvidenceIds = ["0:8"]
+                    EvidenceIds = ["0:8"],
+                    EvidenceReferences =
+                    [
+                        new(ArchitecturalClassificationEvidenceKind.MessageIntegration, "0:1")
+                    ]
                 },
                 new ArchitecturalClassificationClaim
                 {
@@ -37,7 +47,12 @@ public sealed class ArchitecturalClassificationClaimTests
                     RuleId = "csharp.semantic.repository-implementation",
                     Confidence = 0.87,
                     Explanation = "Resolved repository implementations support this capability.",
-                    EvidenceIds = ["0:11", "0:12"]
+                    EvidenceIds = ["0:11", "0:12"],
+                    EvidenceReferences =
+                    [
+                        new(ArchitecturalClassificationEvidenceKind.Declaration, "0:11"),
+                        new(ArchitecturalClassificationEvidenceKind.Relationship, "0:4")
+                    ]
                 }
             ]
         };
@@ -51,6 +66,18 @@ public sealed class ArchitecturalClassificationClaimTests
         Assert.Equal(0.94, restored.PrimaryResponsibility.Confidence);
         Assert.Equal(["0:2", "0:5"], restored.PrimaryResponsibility.EvidenceIds);
         Assert.Collection(
+            restored.PrimaryResponsibility.EvidenceReferences,
+            reference =>
+            {
+                Assert.Equal(ArchitecturalClassificationEvidenceKind.Declaration, reference.Kind);
+                Assert.Equal("0:2", reference.EvidenceId);
+            },
+            reference =>
+            {
+                Assert.Equal(ArchitecturalClassificationEvidenceKind.Relationship, reference.Kind);
+                Assert.Equal("0:0", reference.EvidenceId);
+            });
+        Assert.Collection(
             restored.SecondaryCapabilities,
             messaging =>
             {
@@ -58,6 +85,9 @@ public sealed class ArchitecturalClassificationClaimTests
                 Assert.Equal("csharp.semantic.message-consumer", messaging.RuleId);
                 Assert.Equal(0.91, messaging.Confidence);
                 Assert.Equal(["0:8"], messaging.EvidenceIds);
+                var reference = Assert.Single(messaging.EvidenceReferences);
+                Assert.Equal(ArchitecturalClassificationEvidenceKind.MessageIntegration, reference.Kind);
+                Assert.Equal("0:1", reference.EvidenceId);
             },
             persistence =>
             {
@@ -65,6 +95,18 @@ public sealed class ArchitecturalClassificationClaimTests
                 Assert.Equal("csharp.semantic.repository-implementation", persistence.RuleId);
                 Assert.Equal(0.87, persistence.Confidence);
                 Assert.Equal(["0:11", "0:12"], persistence.EvidenceIds);
+                Assert.Collection(
+                    persistence.EvidenceReferences,
+                    declaration =>
+                    {
+                        Assert.Equal(ArchitecturalClassificationEvidenceKind.Declaration, declaration.Kind);
+                        Assert.Equal("0:11", declaration.EvidenceId);
+                    },
+                    relationship =>
+                    {
+                        Assert.Equal(ArchitecturalClassificationEvidenceKind.Relationship, relationship.Kind);
+                        Assert.Equal("0:4", relationship.EvidenceId);
+                    });
             });
     }
 

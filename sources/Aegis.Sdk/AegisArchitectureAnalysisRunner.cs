@@ -110,6 +110,9 @@ public sealed class AegisArchitectureAnalysisRunner
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
 
+        ReportEntity? reportEntity = null;
+        AegisAnalysisSessionResult? committedResult = null;
+
         try
         {
             token.ThrowIfCancellationRequested();
@@ -192,11 +195,14 @@ public sealed class AegisArchitectureAnalysisRunner
             token.ThrowIfCancellationRequested();
 
             Report(progress, 9, "Opening audit session", null);
+            token.ThrowIfCancellationRequested();
 
-            var reportEntity = await _customReportRepo.CreateSessionAsync(
+            // Session creation is a short durable boundary: once started, let it
+            // finish so a committed row is always returned and can be terminalized.
+            reportEntity = await _customReportRepo.CreateSessionAsync(
                 projectPath,
                 context,
-                token).ConfigureAwait(false);
+                CancellationToken.None).ConfigureAwait(false);
 
             var report = await _engine.RunAsync(
                 projectPath,
@@ -213,32 +219,17 @@ public sealed class AegisArchitectureAnalysisRunner
                 "Saving results",
                 $"{report.Results.Count:N0} rule results");
 
-            await PersistRuleResultsAsync(
-                reportEntity.Id,
-                report,
-                token).ConfigureAwait(false);
+            var ruleResults = CreateRuleResultEntities(reportEntity.Id, reportEntity.ScanId, report);
 
-            Report(progress, 96, "Saving snapshot", "Serializing the full report");
+            Report(progress, 96, "Saving report and results", "Committing the completed session atomically");
+            token.ThrowIfCancellationRequested();
 
-            await _customReportRepo.FinalizeReportAsync(
-                reportEntity.Id,
-                report,
-                token).ConfigureAwait(false);
+            // Once the commit starts it is deliberately non-cancellable: the caller
+            // receives one unambiguous terminal outcome rather than an uncertain commit.
+            await _customReportRepo.CompleteSessionAsync(
+                reportEntity.Id, report, ruleResults, CancellationToken.None).ConfigureAwait(false);
 
-            Report(progress, 99, "Comparing", "Previous report");
-
-            await CompareWithPreviousAsync(
-                reportEntity,
-                token).ConfigureAwait(false);
-
-            Report(progress, 100, "Complete", null);
-
-            _logger.LogInformation(
-                "Audit session {Id} complete for {Project}",
-                reportEntity.Id,
-                report.ProjectName);
-
-            return new AegisAnalysisSessionResult
+            committedResult = new AegisAnalysisSessionResult
             {
                 ReportId = reportEntity.Id,
                 Report = report,
@@ -247,23 +238,75 @@ public sealed class AegisArchitectureAnalysisRunner
                 Success = true,
                 Status = AegisAnalysisStatus.Completed
             };
-        }
-        catch (OperationCanceledException)
-            when (token.IsCancellationRequested)
-        {
-            _logger.LogInformation(
-                "Analysis session cancelled for {Path}",
-                projectPath);
 
+            // The durable completion commit is authoritative. Optional comparison
+            // cannot retroactively cancel or fail a completed analysis session.
+            try
+            {
+                if (!token.IsCancellationRequested)
+                {
+                    Report(progress, 99, "Comparing", "Previous report");
+                    await CompareWithPreviousAsync(reportEntity, token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                _logger.LogInformation(
+                    "Post-completion comparison was cancelled for session {ReportId}; the completed report remains authoritative.",
+                    reportEntity.Id);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "Post-completion processing failed for session {ReportId}; the completed report remains authoritative.",
+                    reportEntity.Id);
+            }
+
+            Report(progress, 100, "Complete", null);
+            _logger.LogInformation("Audit session {Id} complete for {Project}", reportEntity.Id, report.ProjectName);
+            return committedResult;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (committedResult is not null)
+                return committedResult;
+
+            if (reportEntity is not null)
+            {
+                try
+                {
+                    await _customReportRepo.MarkCancelledAsync(reportEntity.Id, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception persistenceException)
+                {
+                    _logger.LogError(persistenceException, "Failed to persist cancellation for analysis session {ReportId}.", reportEntity.Id);
+                }
+            }
+
+            _logger.LogInformation("Analysis session cancelled for {Path}", projectPath);
             return AegisAnalysisSessionResult.Cancelled();
         }
         catch (Exception exception)
         {
-            _logger.LogError(
-                exception,
-                "Aegis session failed for {Path}",
-                projectPath);
+            if (committedResult is not null)
+            {
+                _logger.LogWarning(exception, "Post-completion operation failed for {Path}; returning the committed report.", projectPath);
+                return committedResult;
+            }
 
+            if (reportEntity is not null)
+            {
+                try
+                {
+                    await _customReportRepo.MarkFailedAsync(reportEntity.Id, exception.Message, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception persistenceException)
+                {
+                    _logger.LogError(persistenceException, "Failed to persist failure for analysis session {ReportId}.", reportEntity.Id);
+                }
+            }
+
+            _logger.LogError(exception, "Aegis session failed for {Path}", projectPath);
             return AegisAnalysisSessionResult.Failed(exception.Message);
         }
     }
@@ -537,44 +580,28 @@ public sealed class AegisArchitectureAnalysisRunner
     public IReadOnlyCollection<string> AvailableExportFormats =>
         _exporters.Keys.ToArray();
 
-    private async Task PersistRuleResultsAsync(
+    private static IReadOnlyCollection<RuleResultEntity> CreateRuleResultEntities(
         int reportId,
-        AegisArchitectureReport report,
-        CancellationToken token)
-    {
-        var entities = report.Results
-            .Select(result => new RuleResultEntity
-            {
-                ReportId = reportId,
-                RuleId = result.RuleId,
-                RuleName = result.RuleName,
-                Severity = result.Severity,
-                Category = result.Category.ToString(),
-                Target = Path.GetFileName(result.FilePath),
-                SourceFile = result.FilePath,
-                Message = result.Message,
-                ImpactScore = result.ImpactScore,
-                WeightedImpact = result.WeightedImpact,
-                Domain = result.Domain,
-                AnalyzerVersion = result.AnalyzerVersion,
-                Project = report.ProjectName,
-                DateDetected = DateTime.UtcNow
-            })
-            .ToList();
-
-        if (entities.Count == 0)
+        Guid scanId,
+        AegisArchitectureReport report) =>
+        report.Results.Select(result => new RuleResultEntity
         {
-            _logger.LogInformation(
-                "No rule results to persist for report {ReportId}.",
-                reportId);
-
-            return;
-        }
-
-        await _customRuleResultRepo.AddBatchAsync(
-            entities,
-            token).ConfigureAwait(false);
-    }
+            ReportId = reportId,
+            ScanId = scanId,
+            RuleId = result.RuleId,
+            RuleName = result.RuleName,
+            Severity = result.Severity,
+            Category = result.Category.ToString(),
+            Target = Path.GetFileName(result.FilePath),
+            SourceFile = result.FilePath,
+            Message = result.Message,
+            ImpactScore = result.ImpactScore,
+            WeightedImpact = result.WeightedImpact,
+            Domain = result.Domain,
+            AnalyzerVersion = result.AnalyzerVersion,
+            Project = report.ProjectName,
+            DateDetected = DateTime.UtcNow
+        }).ToArray();
 
     private async Task CompareWithPreviousAsync(
         ReportEntity currentReport,

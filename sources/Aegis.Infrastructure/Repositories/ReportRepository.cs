@@ -1,6 +1,7 @@
 ﻿using Aegis.Infrastructure.Data;
 using Aegis.Infrastructure.Persistence;
 using Aegis.Shared.Architecture.Models;
+using Aegis.Shared.Architecture.Enums;
 using Franz.Common.EntityFramework.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -41,6 +42,7 @@ public sealed class ReportRepository : IReportRepository
             .Include(report => report.RuleResults)
             .Where(report =>
                 report.ProjectPath == projectPathIdentity
+                && report.Status == AnalysisSessionStatus.Completed
                 && (report.ScanDate < currentScanDate
                     || (report.ScanDate == currentScanDate && report.Id < currentReportId)))
             .OrderByDescending(report => report.ScanDate)
@@ -63,6 +65,8 @@ public sealed class ReportRepository : IReportRepository
         var projectPathIdentity = NormalizeProjectPath(fullProjectPath);
         var entity = new ReportEntity
         {
+            ScanId = Guid.NewGuid(),
+            Status = AnalysisSessionStatus.Running,
             ProjectName = Path.GetFileName(fullProjectPath),
             ProjectPath = projectPathIdentity,
             Language = context.Language,
@@ -86,24 +90,101 @@ public sealed class ReportRepository : IReportRepository
         return OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath;
     }
 
-    public async Task FinalizeReportAsync(int reportId, AegisArchitectureReport report, CancellationToken token = default)
+    public async Task CompleteSessionAsync(
+        int reportId,
+        AegisArchitectureReport report,
+        IReadOnlyCollection<RuleResultEntity> results,
+        CancellationToken token = default)
     {
-        var entity = await _db.Reports.FindAsync(new object[] { reportId }, token);
-        if (entity is null) return;
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(results);
+
+        var entity = await _db.Reports.FindAsync(new object[] { reportId }, token)
+            ?? throw new KeyNotFoundException($"Analysis session {reportId} was not found.");
+
+        if (!AnalysisSessionStatusRules.CanTransition(entity.Status, AnalysisSessionStatus.Completed))
+        {
+            throw new InvalidOperationException(
+                $"Analysis session {reportId} cannot transition from {entity.Status} to {AnalysisSessionStatus.Completed}.");
+        }
 
         entity.TotalViolations = report.TotalViolations;
         entity.HealthIndex = report.Metrics.ProjectHealthIndex;
         entity.WeightedCompliance = report.Metrics.WeightedCompliance;
         entity.FileCount = report.TotalFilesScanned;
         entity.DomainCount = report.Domains.Count;
-
         entity.ReportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
         });
+        entity.Status = AnalysisSessionStatus.Completed;
+        entity.CompletedAt = DateTime.UtcNow;
+        entity.FailureMessage = null;
 
+        foreach (var result in results)
+        {
+            result.ReportId = entity.Id;
+            result.ScanId = entity.ScanId;
+        }
+
+        _db.RuleResults.AddRange(results);
         await _db.SaveChangesAsync(token);
-        _logger.LogInformation("✅ Finalized report ID {Id} for {Project} (JSON snapshot persisted, {Bytes} bytes)",
-            entity.Id, entity.ProjectName, entity.ReportJson.Length);
+
+        _logger.LogInformation(
+            "Finalized analysis session {Id} for {Project}; {ResultCount} rule results and {Bytes} report bytes committed.",
+            entity.Id, entity.ProjectName, results.Count, entity.ReportJson.Length);
+    }
+
+    public Task MarkCancelledAsync(int reportId, CancellationToken token = default) =>
+        TransitionToTerminalAsync(reportId, AnalysisSessionStatus.Cancelled, null, token);
+
+    public Task MarkFailedAsync(int reportId, string failureMessage, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(failureMessage);
+        return TransitionToTerminalAsync(
+            reportId,
+            AnalysisSessionStatus.Failed,
+            failureMessage.Length <= 4000 ? failureMessage : failureMessage[..4000],
+            token);
+    }
+
+    private async Task TransitionToTerminalAsync(
+        int reportId,
+        AnalysisSessionStatus targetStatus,
+        string? failureMessage,
+        CancellationToken token)
+    {
+        if (!AnalysisSessionStatusRules.CanTransition(AnalysisSessionStatus.Running, targetStatus))
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetStatus), targetStatus, "The target status is not a valid terminal state.");
+        }
+
+        var updated = await _db.Reports
+            .Where(report => report.Id == reportId && report.Status == AnalysisSessionStatus.Running)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(report => report.Status, targetStatus)
+                    .SetProperty(report => report.FailureMessage, failureMessage),
+                token);
+
+        if (updated == 1)
+        {
+            _logger.LogInformation("Analysis session {Id} transitioned to {Status}.", reportId, targetStatus);
+            return;
+        }
+
+        var currentStatus = await _db.Reports
+            .AsNoTracking()
+            .Where(report => report.Id == reportId)
+            .Select(report => (AnalysisSessionStatus?)report.Status)
+            .SingleOrDefaultAsync(token);
+
+        if (currentStatus == targetStatus)
+            return;
+        if (currentStatus is null)
+            throw new KeyNotFoundException($"Analysis session {reportId} was not found.");
+
+        throw new InvalidOperationException(
+            $"Analysis session {reportId} cannot transition from {currentStatus} to {targetStatus}.");
     }
 }

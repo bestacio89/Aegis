@@ -147,3 +147,20 @@ The evidence aggregator retains declaration and relationship observations indepe
 Classification claims now support typed evidence references. A reference identifies its owning source (declaration, relationship, project configuration, API endpoint/client request, registration, or message integration) and the source-scoped occurrence identifier. Legacy `EvidenceIds` remain available for declaration compatibility; relationship identifiers must not be inserted into that untyped collection.
 
 D1-D2A establishes evidence ownership and aggregation only. It does not infer primary responsibilities, capabilities, or calibrated probabilities. Non-C# providers and WPF projections remain unchanged. No MSBuild evaluation, restore, build, source-generator execution, or project-controlled script execution is introduced.
+
+
+## D1-D2B — Deterministic C# primary responsibility
+
+C# primary responsibility is inferred only after the code container is joined to exactly one canonical .NET project snapshot. The classifier consumes typed, project-owned evidence references from the C# evidence aggregator. It does not interpret names, package presence, output type, or unresolved observations as proof of responsibility.
+
+The initial evidence rules are deliberately narrow:
+
+- Resolved server endpoint declarations establish `Api`.
+- Resolved outbound HTTP request declarations establish `Client`.
+- Resolved source-level data-access observations establish `Infrastructure`.
+- Message publish/consume observations remain capability evidence and do not establish the primary responsibility.
+- Declaration-only evidence does not establish `Application` or `Domain`; those roles require stronger, separately specified semantic rules.
+
+Evidence for more than one supported primary role is a conflict and remains unclassified. Missing or ambiguous canonical project ownership also prevents a claim. Evidence references are deduplicated and sorted deterministically while retaining their owning registry kind. Endpoint, request, and data-access evidence is eligible only when its resolution state is `Resolved`, its language is C#, its module path matches the canonical project directory, and its source file is within that directory.
+
+Confidence values are deterministic rule weights, not calibrated probabilities. Semantic declaration/relationship coverage and project-configuration completeness remain separately represented; incomplete semantic runs are not promoted to complete semantic evidence. Non-C# classification and WPF projections remain unchanged.

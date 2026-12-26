@@ -153,6 +153,71 @@ public static class ArchitecturalComponentClassifier
                 continue;
             }
 
+            if (IsCSharpProject(codeComponent))
+            {
+                var csharpEvidence = CSharpArchitecturalEvidenceAggregator.Aggregate(context, codeComponent);
+                var primaryResponsibility = CSharpPrimaryResponsibilityClassifier.Infer(csharpEvidence);
+
+                if (primaryResponsibility is not null)
+                {
+                    var responsibility = primaryResponsibility.Value;
+                    var componentId = CreateConventionComponentId(
+                        codeComponent,
+                        context.RootPath,
+                        responsibility.ToLowerInvariant());
+
+                    AddMembership(
+                        context,
+                        componentMembers,
+                        componentMetadata,
+                        codeComponent,
+                        componentId,
+                        responsibility,
+                        responsibility,
+                        null,
+                        ArchitectureClassificationSource.Semantic,
+                        primaryResponsibility.Confidence,
+                        primaryResponsibility.RuleId,
+                        csharpEvidence.ProjectPath,
+                        primaryResponsibility.Explanation,
+                        primaryResponsibility);
+                    continue;
+                }
+
+                if (CSharpPrimaryResponsibilityClassifier.HasConflictingPrimaryEvidence(csharpEvidence))
+                {
+                    diagnostics.Add(new ArchitectureClassificationDiagnostic
+                    {
+                        Code = "ArchitectureClassificationConflictingPrimaryResponsibilities",
+                        Severity = "Warning",
+                        Message = $"C# project '{codeComponent.QualifiedName}' has resolved evidence for conflicting primary responsibilities.",
+                        CodeComponentId = codeComponent.Id,
+                        Language = codeComponent.Language,
+                        ModulePath = codeComponent.BuildModulePath,
+                        AffectsCoverage = true
+                    });
+                }
+                else if (csharpEvidence.ProjectOwnershipStatus != CSharpProjectOwnershipStatus.Resolved)
+                {
+                    diagnostics.Add(new ArchitectureClassificationDiagnostic
+                    {
+                        Code = "ArchitectureClassificationProjectOwnershipUnavailable",
+                        Severity = "Warning",
+                        Message = $"C# project '{codeComponent.QualifiedName}' cannot be joined to exactly one canonical .NET project configuration.",
+                        CodeComponentId = codeComponent.Id,
+                        Language = codeComponent.Language,
+                        ModulePath = codeComponent.BuildModulePath,
+                        AffectsCoverage = true
+                    });
+                }
+
+                context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
+                    codeComponent,
+                    "No authoritative C# primary-responsibility evidence was established."));
+                continue;
+            }
+
             var isCSharp = codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase);
             var taxonomyIdentities = isCSharp
                 ? new[] { codeComponent.QualifiedName, codeComponent.Name }
@@ -829,6 +894,11 @@ public static class ArchitecturalComponentClassifier
             : (null, layer.Confidence);
     }
 
+    private static bool IsCSharpProject(ArchitectureComponentContext component) =>
+        (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+            || component.Language.Equals("CSharp", StringComparison.OrdinalIgnoreCase))
+        && component.ComponentKind.Equals("Project", StringComparison.OrdinalIgnoreCase);
+
     private static void AddMembership(
         ProjectArchitectureContext context,
         IDictionary<string, List<ArchitectureComponentContext>> componentMembers,
@@ -842,7 +912,8 @@ public static class ArchitecturalComponentClassifier
         double confidence,
         string? ruleId,
         string? matchedIdentity,
-        string explanation)
+        string explanation,
+        ArchitecturalClassificationClaim? primaryResponsibility = null)
     {
         if (!componentMembers.TryGetValue(componentId, out var members))
         {
@@ -861,7 +932,8 @@ public static class ArchitecturalComponentClassifier
             ClassificationRuleId = ruleId,
             MatchedIdentity = matchedIdentity,
             EvidenceIds = GetEvidenceIds(context, codeComponent.Id),
-            Explanation = explanation
+            Explanation = explanation,
+            PrimaryResponsibility = primaryResponsibility
         });
     }
 

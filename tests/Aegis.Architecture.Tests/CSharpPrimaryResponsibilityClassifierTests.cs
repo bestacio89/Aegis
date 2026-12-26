@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Aegis.Architecture.Analysis.Classification;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -112,6 +113,104 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
 
         Assert.NotNull(claim);
         Assert.Single(claim.EvidenceReferences);
+    }
+
+
+    [Fact]
+    public void Classifier_projects_resolved_endpoint_evidence_into_membership_primary_claim()
+    {
+        var projectPath = "/workspace/src/Api/Api.csproj";
+        var projectDirectory = "/workspace/src/Api";
+        var component = new ArchitectureComponentContext
+        {
+            Id = "api-project",
+            Name = "Api",
+            QualifiedName = "Api",
+            Language = "C#",
+            ComponentKind = "Project",
+            BuildModuleName = "Api",
+            BuildModulePath = projectDirectory
+        };
+        var context = new ProjectArchitectureContext
+        {
+            RootPath = "/workspace",
+            ArchitectureComponents = [component],
+            DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                ImmutableArray.Create(new DotNetProjectConfigurationSnapshot(
+                    projectPath,
+                    "Microsoft.NET.Sdk.Web",
+                    DotNetConfigurationEvidenceStatus.Resolved))),
+            ServerApiEndpointDiscoveryRegistry = new ServerApiEndpointDiscoveryRegistry(
+            [
+                new ApiEndpointEvidence
+                {
+                    EvidenceId = "endpoint:api",
+                    Language = "C#",
+                    ModulePath = projectDirectory,
+                    SourceFile = Path.Combine(projectDirectory, "Endpoints.cs"),
+                    ResolutionStatus = ApiEndpointResolutionStatus.Resolved
+                }
+            ])
+        };
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        var membership = Assert.Single(context.ArchitecturalComponentMemberships);
+        Assert.Equal("Api", membership.PrimaryResponsibility?.Value);
+        Assert.Equal("csharp.primary.api-endpoint", membership.PrimaryResponsibility?.RuleId);
+        Assert.Equal(ArchitectureClassificationSource.Evidence, membership.ClassificationSource);
+        Assert.Equal("Api", Assert.Single(context.ArchitecturalComponents).Role);
+    }
+
+    [Fact]
+    public void Aggregator_rejects_unresolved_and_out_of_project_endpoint_observations()
+    {
+        var projectPath = "/workspace/src/Api/Api.csproj";
+        var projectDirectory = "/workspace/src/Api";
+        var component = new ArchitectureComponentContext
+        {
+            Id = "api-project",
+            Name = "Api",
+            QualifiedName = "Api",
+            Language = "C#",
+            ComponentKind = "Project",
+            BuildModuleName = "Api",
+            BuildModulePath = projectDirectory
+        };
+        var context = new ProjectArchitectureContext
+        {
+            RootPath = "/workspace",
+            ArchitectureComponents = [component],
+            DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                ImmutableArray.Create(new DotNetProjectConfigurationSnapshot(
+                    projectPath,
+                    "Microsoft.NET.Sdk.Web",
+                    DotNetConfigurationEvidenceStatus.Resolved))),
+            ServerApiEndpointDiscoveryRegistry = new ServerApiEndpointDiscoveryRegistry(
+            [
+                new ApiEndpointEvidence
+                {
+                    EvidenceId = "endpoint:unresolved",
+                    Language = "C#",
+                    ModulePath = projectDirectory,
+                    SourceFile = Path.Combine(projectDirectory, "Dynamic.cs"),
+                    ResolutionStatus = ApiEndpointResolutionStatus.Dynamic
+                },
+                new ApiEndpointEvidence
+                {
+                    EvidenceId = "endpoint:external",
+                    Language = "C#",
+                    ModulePath = projectDirectory,
+                    SourceFile = "/workspace/other/External.cs",
+                    ResolutionStatus = ApiEndpointResolutionStatus.Resolved
+                }
+            ])
+        };
+
+        var evidence = CSharpArchitecturalEvidenceAggregator.Aggregate(context, component);
+
+        Assert.Empty(evidence.EvidenceReferences);
+        Assert.Null(CSharpPrimaryResponsibilityClassifier.Infer(evidence));
     }
 
     private static CSharpArchitecturalEvidenceSet Evidence(

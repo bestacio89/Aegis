@@ -131,3 +131,19 @@ Evidence remains owned by `ArchitecturalClassificationEvidenceRegistry`; claims 
 The existing membership-level `Confidence`, `ClassificationRuleId`, `Explanation`, and `EvidenceIds` remain available for compatibility with existing classification consumers. The new claim properties are additive. An absent primary responsibility means that no primary responsibility has been established; an empty secondary-capability collection means that no secondary capability has been established. Neither state asserts that the project has no architectural responsibility or capability.
 
 D1-D1 establishes the shared persistence contract only. The C# classifier does not populate these claims in this checkpoint. Deterministic evidence precedence, confidence derivation, responsibility selection and capability detection are implemented in subsequent D1-D checkpoints. Existing non-C# classification and WPF projections remain unchanged until those consumers are deliberately migrated.
+
+## D1-D2A — C# semantic evidence ownership and aggregation
+
+C# classification consumes semantic evidence only after the code container is joined to one canonical project-file identity. The semantic run's project path and the code container's build-module path are directory-scoped; the canonical registry remains keyed by the individual `.csproj` path. The join is therefore accepted only when exactly one canonical project snapshot has the same normalized project directory. A missing project match is unavailable; multiple project files in the directory are ambiguous. Neither case is resolved by project name, file ordering, or an arbitrary primary project.
+
+The evidence aggregator retains declaration and relationship observations independently from the subset eligible to support positive classification claims:
+
+- Declaration evidence is eligible only when its run completed, its declaration resolution is `Resolved`, its origin is project source or generated source, and its indexed owner path agrees with the canonical project directory.
+- Relationship evidence is eligible only when its run completed, the relationship resolution is `Resolved`, its source declaration is uniquely resolved within the code container, and its target declaration identity is unique within that run and resolved.
+- Duplicate provider IDs do not become unique merely because one occurrence is selected. Ambiguous endpoints remain observations, not authoritative relationships.
+- Partial, failed, unsupported, or skipped-file runs remain visible in raw evidence but cannot produce authoritative references.
+- Semantic coverage is complete only when at least one matching C# run exists and every matching run completed without skipped files. Project-configuration coverage is reported separately.
+
+Classification claims now support typed evidence references. A reference identifies its owning source (declaration, relationship, project configuration, API endpoint/client request, registration, or message integration) and the source-scoped occurrence identifier. Legacy `EvidenceIds` remain available for declaration compatibility; relationship identifiers must not be inserted into that untyped collection.
+
+D1-D2A establishes evidence ownership and aggregation only. It does not infer primary responsibilities, capabilities, or calibrated probabilities. Non-C# providers and WPF projections remain unchanged. No MSBuild evaluation, restore, build, source-generator execution, or project-controlled script execution is introduced.

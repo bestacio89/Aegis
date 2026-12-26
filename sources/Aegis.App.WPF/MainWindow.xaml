@@ -481,6 +481,14 @@
                                 Command="{Binding RunAnalysisCommand}"
                                 Style="{StaticResource ToolbarButtonStyle}" />
 
+                            <Button
+                                Content="Cancel analysis"
+                                Command="{Binding CancelAnalysisCommand}"
+                                IsEnabled="{Binding IsAnalysisRunning}"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                AutomationProperties.Name="Cancel analysis"
+                                AutomationProperties.HelpText="Request cancellation of the active architecture analysis." />
+
                             <ComboBox
                                 Width="90"
                                 Height="34"

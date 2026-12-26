@@ -125,6 +125,24 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         result.Repositories.Should().BeEmpty();
         result.Diagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == "repository.git-unavailable");
+        result.Diagnostics.Should().NotContain(diagnostic =>
+            diagnostic.Code == "repository.not-found");
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_reports_malformed_git_metadata_instead_of_guessing_a_repository()
+    {
+        using var directory = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(directory.Path, ".git"), "not a valid gitdir marker");
+        var sut = CreateDiscovery();
+
+        var result = await sut.DiscoverAsync([directory.Path], CancellationToken.None);
+
+        result.Repositories.Should().BeEmpty();
+        result.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "repository.metadata-invalid");
+        result.Diagnostics.Should().NotContain(diagnostic =>
+            diagnostic.Code == "repository.not-found");
     }
 
     [Fact]

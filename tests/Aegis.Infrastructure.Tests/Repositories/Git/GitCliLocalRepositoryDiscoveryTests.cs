@@ -46,7 +46,9 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
     public async Task DiscoverAsync_includes_linked_worktrees_and_preserves_common_repository_identity()
     {
         using var repository = await GitTestRepository.CreateAsync();
-        var linkedPath = Path.Combine(Path.GetDirectoryName(repository.Path)!, "linked-worktree");
+        var linkedPath = Path.Combine(
+            Path.GetDirectoryName(repository.Path)!,
+            $"linked-worktree-{Guid.NewGuid():N}");
         await GitTestRepository.RunGitAsync(repository.Path, "worktree", "add", linkedPath, "-b", "linked");
         var sut = CreateDiscovery();
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Aegis.Architecture.Analysis.Classification;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -350,11 +351,20 @@ public sealed class ArchitecturalComponentClassificationTests
     [InlineData("Python")]
     public void Declared_test_module_role_classifies_code_container_across_languages(string language)
     {
+        var projectPath = "/workspace/ProjectUnderTest.csproj";
         var context = CreateContext(CodeComponent("test-project", "sample.project", language));
+        if (language == "C#")
+        {
+            context.DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                ImmutableArray.Create(new DotNetProjectConfigurationSnapshot(
+                    projectPath, "Microsoft.NET.Sdk", DotNetConfigurationEvidenceStatus.Resolved)));
+        }
         context.Modules.Add(new ProjectModuleContext
         {
             Name = "ProjectUnderTest",
             Path = "/workspace",
+            ProjectFile = language == "C#" ? projectPath : null,
+            ProjectFiles = language == "C#" ? [projectPath] : [],
             ProjectKind = "Test",
             IsTestProject = true,
             Languages = [language],
@@ -389,13 +399,26 @@ public sealed class ArchitecturalComponentClassificationTests
             "sample.integration.tests",
             language,
             "/workspace/tests/integration");
+        var unitProjectPath = "/workspace/tests/unit/UnitTests.csproj";
+        var integrationProjectPath = "/workspace/tests/integration/IntegrationTests.csproj";
         var context = CreateContext(first, second);
+        if (language == "C#")
+        {
+            context.DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                ImmutableArray.Create(
+                    new DotNetProjectConfigurationSnapshot(
+                        unitProjectPath, "Microsoft.NET.Sdk", DotNetConfigurationEvidenceStatus.Resolved),
+                    new DotNetProjectConfigurationSnapshot(
+                        integrationProjectPath, "Microsoft.NET.Sdk", DotNetConfigurationEvidenceStatus.Resolved)));
+        }
         context.Modules.AddRange(
         [
             new ProjectModuleContext
             {
                 Name = "UnitTests",
                 Path = "/workspace/tests/unit",
+                ProjectFile = language == "C#" ? unitProjectPath : null,
+                ProjectFiles = language == "C#" ? [unitProjectPath] : [],
                 ProjectKind = "Test",
                 IsTestProject = true,
                 Roles = [ProjectModuleRole.Test]
@@ -404,6 +427,8 @@ public sealed class ArchitecturalComponentClassificationTests
             {
                 Name = "IntegrationTests",
                 Path = "/workspace/tests/integration",
+                ProjectFile = language == "C#" ? integrationProjectPath : null,
+                ProjectFiles = language == "C#" ? [integrationProjectPath] : [],
                 ProjectKind = "Test",
                 IsTestProject = true,
                 Roles = [ProjectModuleRole.Test]
@@ -425,11 +450,17 @@ public sealed class ArchitecturalComponentClassificationTests
     [Fact]
     public void Declared_test_support_module_is_not_collapsed_into_shared_or_production_library()
     {
+        const string projectPath = "/workspace/TestingUtilities.csproj";
         var context = CreateContext(CodeComponent("test-support", "sample.utilities", "C#"));
+        context.DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+            ImmutableArray.Create(new DotNetProjectConfigurationSnapshot(
+                projectPath, "Microsoft.NET.Sdk", DotNetConfigurationEvidenceStatus.Resolved)));
         context.Modules.Add(new ProjectModuleContext
         {
             Name = "TestingUtilities",
             Path = "/workspace",
+            ProjectFile = projectPath,
+            ProjectFiles = [projectPath],
             ProjectKind = "TestSupport",
             IsTestSupport = true,
             Languages = ["C#"],
@@ -482,11 +513,17 @@ public sealed class ArchitecturalComponentClassificationTests
     [Fact]
     public void Conflicting_test_and_test_support_module_metadata_remains_unclassified()
     {
+        const string projectPath = "/workspace/ProjectTests.csproj";
         var context = CreateContext(CodeComponent("conflicting-test-module", "sample.project", "C#"));
+        context.DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+            ImmutableArray.Create(new DotNetProjectConfigurationSnapshot(
+                projectPath, "Microsoft.NET.Sdk", DotNetConfigurationEvidenceStatus.Resolved)));
         context.Modules.Add(new ProjectModuleContext
         {
             Name = "ProjectTests",
             Path = "/workspace",
+            ProjectFile = projectPath,
+            ProjectFiles = [projectPath],
             Roles = [ProjectModuleRole.Test, ProjectModuleRole.TestSupport]
         });
 

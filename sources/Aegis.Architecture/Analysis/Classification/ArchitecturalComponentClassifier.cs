@@ -828,17 +828,39 @@ public static class ArchitecturalComponentClassifier
             .OrderBy(module => module.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase))
+        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+            || component.Language.Equals("CSharp", StringComparison.OrdinalIgnoreCase))
         {
-            // BuildModulePath is directory-scoped. It cannot identify one owner
-            // when multiple project/module records share that directory.
+            // Directory ownership is insufficient for C#: project metadata must
+            // identify the exact canonical project-file identity.
             if (matchingModules.Length != 1)
                 return ModuleResponsibilityInference.None;
 
-            var dotNetProjectCount = matchingModules[0].ProjectFiles
-                .Count(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
-            if (dotNetProjectCount > 1)
+            var canonicalProjects = context.DotNetProjectConfigurations.Projects
+                .Where(project => PathsEqual(
+                    project.ProjectDirectory,
+                    component.BuildModulePath,
+                    context.RootPath))
+                .Take(2)
+                .ToArray();
+
+            if (canonicalProjects.Length != 1)
                 return ModuleResponsibilityInference.None;
+
+            var canonicalProjectPath = canonicalProjects[0].ProjectPath;
+            var moduleProjectPaths = matchingModules[0].ProjectFiles
+                .Concat(string.IsNullOrWhiteSpace(matchingModules[0].ProjectFile)
+                    ? Array.Empty<string>()
+                    : [matchingModules[0].ProjectFile])
+                .Where(path => !string.IsNullOrWhiteSpace(path));
+
+            if (!moduleProjectPaths.Any(path => PathsEqual(
+                    path,
+                    canonicalProjectPath,
+                    context.RootPath)))
+            {
+                return ModuleResponsibilityInference.None;
+            }
         }
 
         var responsibilities = new HashSet<string>(StringComparer.Ordinal);

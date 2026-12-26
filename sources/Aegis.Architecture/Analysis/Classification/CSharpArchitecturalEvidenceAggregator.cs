@@ -180,7 +180,7 @@ public static class CSharpArchitecturalEvidenceAggregator
         {
             foreach (var access in context.DataAccessEvidenceRegistry.Evidence.Where(evidence =>
                          evidence.ResolutionStatus == IntegrationEvidenceResolutionStatus.Resolved
-                         && IsOwnedEvidence(access.ModulePath, access.SourceFile, access.Language, project)))
+                         && IsOwnedEvidence(evidence.ModulePath, evidence.SourceFile, evidence.Language, project)))
             {
                 yield return new ArchitecturalClassificationEvidenceReference(
                     ArchitecturalClassificationEvidenceKind.DataAccess,

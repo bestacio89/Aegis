@@ -1,6 +1,8 @@
 using Aegis.Infrastructure.Data;
 using Aegis.Infrastructure.Persistence;
 using Aegis.Infrastructure.Repositories;
+using Aegis.Infrastructure.Repositories.Git;
+using Aegis.Shared.Repositories;
 using Franz.Common.DependencyInjection.Extensions;
 using Franz.Common.EntityFramework.Extensions;
 using Franz.Common.EntityFramework.Postgres.Extensions;
@@ -27,12 +29,15 @@ public static class ServiceCollectionExtensions
 
         services.Configure<MultiTenancyOptions>(
             configuration.GetSection("MultiTenancy"));
+        services.Configure<LocalRepositoryDiscoveryOptions>(
+            configuration.GetSection("RepositoryDiscovery"));
 
         services.AddPostgresDatabase<AegisDbContext>(configuration)
             .AddEntityRepositories<AegisDbContext>()
             .AddBehaviors();
 
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddSingleton<ILocalRepositoryDiscovery, GitCliLocalRepositoryDiscovery>();
         services.AddDependencies();
 
         return services;

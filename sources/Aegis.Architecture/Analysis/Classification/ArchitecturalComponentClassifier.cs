@@ -153,80 +153,23 @@ public static class ArchitecturalComponentClassifier
                 continue;
             }
 
+            var isCSharp = codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase);
+            var taxonomyIdentities = isCSharp
+                ? new[] { codeComponent.QualifiedName, codeComponent.Name }
+                : new[] { codeComponent.QualifiedName, codeComponent.Name, codeComponent.BuildModuleName };
             var taxonomyInference = ArchitecturalRoleTaxonomy.Infer(
                 codeComponent.Language,
-                [codeComponent.QualifiedName, codeComponent.Name, codeComponent.BuildModuleName]);
-
-            var hasAmbiguousCSharpLayerEvidence =
-                codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
-                && diagnostics.Any(diagnostic =>
-                    diagnostic.Code == "ModuleLayerHintsAmbiguous"
-                    && !string.IsNullOrWhiteSpace(diagnostic.ModulePath)
-                    && PathsEqual(
-                        diagnostic.ModulePath,
-                        codeComponent.BuildModulePath,
-                        context.RootPath));
-
-            if (hasAmbiguousCSharpLayerEvidence)
-            {
-                diagnostics.Add(new ArchitectureClassificationDiagnostic
-                {
-                    Code = "ArchitectureClassificationConflictingConventions",
-                    Severity = "Warning",
-                    Message = $"C# code container '{codeComponent.QualifiedName}' has conflicting project and source-folder layer evidence.",
-                    CodeComponentId = codeComponent.Id,
-                    Language = codeComponent.Language,
-                    ModulePath = codeComponent.BuildModulePath,
-                    AffectsCoverage = true
-                });
-
-                context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
-                    context,
-                    codeComponent,
-                    "Conflicting project-name and source-folder layer evidence prevents a reliable C# classification."));
-                continue;
-            }
+                taxonomyIdentities);
 
             if (taxonomyInference.IsApplicable)
             {
                 if (taxonomyInference.IsAmbiguous)
                 {
-                    var csharpLayer = codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
-                        ? ResolveModuleLayer(codeComponent, context)
-                        : (Role: (string?)null, Confidence: 0d);
-
-                    if (csharpLayer.Role is not null
-                        && csharpLayer.Confidence == 0.85
-                        && taxonomyInference.Roles.Contains(csharpLayer.Role, StringComparer.OrdinalIgnoreCase))
-                    {
-                        var resolvedCSharpRole = taxonomyInference.Roles.First(role =>
-                            string.Equals(role, csharpLayer.Role, StringComparison.OrdinalIgnoreCase));
-                        var resolvedCSharpComponentId = CreateConventionComponentId(
-                            codeComponent,
-                            context.RootPath,
-                            resolvedCSharpRole.ToLowerInvariant());
-                        AddMembership(
-                            context,
-                            componentMembers,
-                            componentMetadata,
-                            codeComponent,
-                            resolvedCSharpComponentId,
-                            resolvedCSharpRole,
-                            resolvedCSharpRole,
-                            null,
-                            ArchitectureClassificationSource.Convention,
-                            ConventionConfidence,
-                            $"taxonomy:csharp:{resolvedCSharpRole.ToLowerInvariant()}:corroborated-layer",
-                            resolvedCSharpRole,
-                            $"Conflicting C# naming signals were resolved by the unique source-folder layer hint '{resolvedCSharpRole}' (confidence {csharpLayer.Confidence:F2}).");
-                        continue;
-                    }
-
                     diagnostics.Add(new ArchitectureClassificationDiagnostic
                     {
                         Code = "ArchitectureClassificationConflictingConventions",
                         Severity = "Warning",
-                        Message = $"Code container '{codeComponent.QualifiedName}' contains conflicting canonical taxonomy signals that could not be resolved by an independent source-folder layer hint.",
+                        Message = $"Code container '{codeComponent.QualifiedName}' contains conflicting canonical taxonomy signals that cannot be resolved by heuristic module-layer evidence.",
                         CodeComponentId = codeComponent.Id,
                         Language = codeComponent.Language,
                         ModulePath = codeComponent.BuildModulePath,
@@ -236,7 +179,7 @@ public static class ArchitecturalComponentClassifier
                     context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
                         context,
                         codeComponent,
-                        "Conflicting taxonomy signals remain unresolved; an explicit architecture mapping or stronger independent layer evidence is required."));
+                        "Conflicting taxonomy signals remain unresolved; an explicit architecture mapping or stronger semantic evidence is required."));
                     continue;
                 }
 
@@ -760,12 +703,11 @@ public static class ArchitecturalComponentClassifier
         ArchitectureComponentContext component,
         ProjectArchitectureContext context)
     {
-        var tokens = new[]
-            {
-                component.QualifiedName,
-                component.Name,
-                component.BuildModuleName
-            }
+        var isCSharp = component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase);
+        var identities = isCSharp
+            ? new[] { component.QualifiedName, component.Name }
+            : new[] { component.QualifiedName, component.Name, component.BuildModuleName };
+        var tokens = identities
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .SelectMany(value => value.Split(
                 ['.', '/', '\\', '-', '_'],
@@ -776,13 +718,10 @@ public static class ArchitecturalComponentClassifier
             .OrderBy(value => value, StringComparer.Ordinal)
             .ToArray();
 
-        var moduleLayerResolution = ResolveModuleLayer(component, context);
-        var moduleLayer = moduleLayerResolution.Role;
-        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
-            && moduleLayerResolution.Confidence < 0.85)
-        {
-            moduleLayer = null;
-        }
+        // C# project layers are heuristic projections of project names and
+        // source folders. They are contextual observations, not responsibility
+        // authority; C# classification is derived from semantic identity only.
+        var moduleLayer = isCSharp ? null : ResolveModuleLayer(component, context).Role;
 
         if (tokens.Length > 1 && moduleLayer is not null && tokens.Contains(moduleLayer, StringComparer.Ordinal))
             return new ConventionInference(moduleLayer, false);
@@ -809,6 +748,19 @@ public static class ArchitecturalComponentClassifier
                 && PathsEqual(module.Path, component.BuildModulePath, context.RootPath))
             .OrderBy(module => module.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+
+        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase))
+        {
+            // BuildModulePath is directory-scoped. It cannot identify one owner
+            // when multiple project/module records share that directory.
+            if (matchingModules.Length != 1)
+                return ModuleResponsibilityInference.None;
+
+            var dotNetProjectCount = matchingModules[0].ProjectFiles
+                .Count(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
+            if (dotNetProjectCount > 1)
+                return ModuleResponsibilityInference.None;
+        }
 
         var responsibilities = new HashSet<string>(StringComparer.Ordinal);
         var matchedIdentities = new SortedSet<string>(StringComparer.Ordinal);

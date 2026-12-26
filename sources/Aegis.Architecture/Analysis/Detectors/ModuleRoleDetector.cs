@@ -64,6 +64,15 @@ internal static class ModuleRoleDetector
         {
             module.Roles.Clear();
 
+            var dotNetProjectCount = module.ProjectFiles
+                .Count(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
+            if (module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase)
+                && dotNetProjectCount > 1)
+            {
+                AddRole(module, ProjectModuleRole.Unknown);
+                continue;
+            }
+
             if (module.IsTestProject
                 || module.ProjectKind.Equals("Test", StringComparison.OrdinalIgnoreCase))
             {

@@ -81,3 +81,32 @@ The adapter uses conservative Roslyn defaults when a setting is unavailable: def
 SDK implicit global usings are not synthesized from the `ImplicitUsings` flag. Their exact contents depend on SDK behavior and generated compiler inputs, which remain outside static discovery. Global usings and source-generator outputs are not executed or fabricated. The orchestrator retains one compiler-configuration coverage diagnostic to make these omissions explicit.
 
 No MSBuild evaluation, restore, build, SDK import execution, source-generator execution, or project-controlled code execution is introduced.
+
+
+## C# classification evidence lineage (D1-C4B)
+
+C# responsibility classification does not treat the containing directory, primary manifest name, or inferred layer as a project identity.
+
+~~~mermaid
+flowchart TD
+    A["Canonical .NET project registry"] --> B{"Exactly one project identity in directory?"}
+    B -->|Yes| C["Unique project-scoped metadata"]
+    B -->|No / unavailable| D["Ownership remains ambiguous or unavailable"]
+    C --> E["Semantic C# observations"]
+    D --> F["Directory-safe display identity only"]
+    E --> G["C# responsibility taxonomy"]
+    F --> G
+    H["Project and source-folder layer hints"] -. "Context only; never resolve C# responsibility" .-> G
+    I["Explicit architecture mapping"] --> G
+    G --> J["Classified membership or explicit unresolved membership"]
+    J --> K["Unified graph and WPF projection"]
+~~~
+
+- **Canonical project identity:** a C# project-specific responsibility is eligible only when one .csproj identity is established for the semantic run's directory. Multiple project files or multiple module records sharing a directory do not permit primary-project selection.
+- **Declared module metadata:** test and test-support roles are not attributed to a C# code container when its directory maps to multiple module records or multiple .csproj declarations.
+- **Semantic taxonomy:** C# taxonomy consumes the code-container's qualified and short identities. It does not use a directory-derived build-module name as a substitute for project identity.
+- **Layer hints:** project-name and source-folder layer observations remain useful diagnostic context, but they cannot suppress a unique semantic taxonomy result or resolve conflicting C# taxonomy signals.
+- **Uncertainty:** ambiguous ownership and conflicting taxonomy remain unclassified with coverage-affecting diagnostics. WPF remains a read-only projection of these decisions.
+- **Provider isolation:** Java, Kotlin, Python and TypeScript classification paths retain their existing module-name and layer-hint behavior.
+
+The semantic projection uses a neutral directory identity when canonical project ownership cannot be established. It does not select the first project/module record. No MSBuild evaluation, restore, build, source-generator execution or project-controlled script execution is introduced.

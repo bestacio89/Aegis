@@ -1266,6 +1266,65 @@ public sealed class SemanticArchitectureComponentGraphTests
         }
     }
 
+    [Fact]
+    public void Csharp_project_component_uses_directory_identity_when_project_ownership_is_ambiguous()
+    {
+        const string modulePath = "/workspace/src/Shared";
+        var context = new ProjectArchitectureContext
+        {
+            RootPath = "/workspace",
+            Language = "C#",
+            Modules =
+            [
+                new ProjectModuleContext
+                {
+                    Name = "PrimaryProject",
+                    Path = modulePath,
+                    ProjectFile = Path.Combine(modulePath, "PrimaryProject.csproj"),
+                    ProjectFiles =
+                    [
+                        Path.Combine(modulePath, "PrimaryProject.csproj"),
+                        Path.Combine(modulePath, "SecondaryProject.csproj")
+                    ],
+                    Languages = ["C#"]
+                }
+            ],
+            SemanticAnalysisRuns =
+            [
+                new SemanticAnalysisRun
+                {
+                    RunId = "ambiguous-project-run",
+                    Language = "C#",
+                    EngineId = "roslyn-test-provider",
+                    ProjectPath = modulePath,
+                    Status = SemanticAnalysisStatus.Completed,
+                    Symbols =
+                    [
+                        new SemanticSymbol
+                        {
+                            Id = "project-symbol",
+                            Name = "PrimaryProject",
+                            QualifiedName = "PrimaryProject",
+                            ContainerName = "PrimaryProject",
+                            ContainerKind = "Project",
+                            Language = "C#",
+                            ProjectPath = modulePath,
+                            FilePath = Path.Combine(modulePath, "Shared.cs"),
+                            Origin = SemanticSymbolOrigin.Source
+                        }
+                    ]
+                }
+            ]
+        };
+
+        SemanticArchitectureComponentDetector.Analyze(context);
+
+        var component = Assert.Single(context.ArchitectureComponents);
+        Assert.Equal("Shared", component.Name);
+        Assert.Equal("Shared", component.QualifiedName);
+        Assert.Equal("Shared", component.BuildModuleName);
+    }
+
     private sealed class PartialPackageGraphAdapter(string applicationFile, string domainFile)
         : ISemanticAnalysisAdapter
     {

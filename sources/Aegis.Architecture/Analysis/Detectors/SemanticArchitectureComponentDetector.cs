@@ -85,6 +85,18 @@ internal static class SemanticArchitectureComponentDetector
             var modulePath = NormalizePath(path);
             if (modulesByPath.TryGetValue(modulePath, out var candidates))
             {
+                if (language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+                    && (candidates.Length != 1
+                        || !HasUniqueCSharpProjectIdentity(candidates[0], modulePath, context)))
+                {
+                    return new ProjectModuleContext
+                    {
+                        Name = Path.GetFileName(modulePath),
+                        Path = modulePath,
+                        Languages = [language]
+                    };
+                }
+
                 var languageMatch = candidates.FirstOrDefault(module =>
                     module.Languages.Contains(language, StringComparer.OrdinalIgnoreCase));
                 var androidMatch = candidates.FirstOrDefault(module =>
@@ -700,6 +712,30 @@ internal static class SemanticArchitectureComponentDetector
         && !string.IsNullOrWhiteSpace(run.EngineId)
         && !string.IsNullOrWhiteSpace(run.ProjectPath)
         && run.Status is SemanticAnalysisStatus.Completed or SemanticAnalysisStatus.PartiallyCompleted;
+
+    private static bool HasUniqueCSharpProjectIdentity(
+        ProjectModuleContext module,
+        string modulePath,
+        ProjectArchitectureContext context)
+    {
+        var projectFiles = module.ProjectFiles
+            .Append(module.ProjectFile ?? string.Empty)
+            .Where(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            .Select(Path.GetFullPath)
+            .Distinct(PathComparer)
+            .ToArray();
+
+        if (projectFiles.Length != 1
+            || !context.DotNetProjectConfigurations.TryGetProject(projectFiles[0], out var snapshot)
+            || snapshot is null
+            || !PathComparer.Equals(Path.GetFullPath(snapshot.ProjectDirectory), modulePath))
+        {
+            return false;
+        }
+
+        return context.DotNetProjectConfigurations.Projects.Count(project =>
+            PathComparer.Equals(Path.GetFullPath(project.ProjectDirectory), modulePath)) == 1;
+    }
 
     private static bool IsProjectSourceSymbol(SemanticSymbol symbol) =>
         symbol.Origin is SemanticSymbolOrigin.Source or SemanticSymbolOrigin.Generated;

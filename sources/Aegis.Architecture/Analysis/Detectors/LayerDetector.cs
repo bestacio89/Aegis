@@ -104,9 +104,12 @@ internal static class LayerDetector
         IReadOnlyDictionary<string, string[]> layerHints,
         ProjectArchitectureContext context)
     {
+        var isAmbiguousDotNetProject = module.Languages.Contains("C#", StringComparer.OrdinalIgnoreCase)
+            && module.ProjectFiles.Count(path =>
+                path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) > 1;
         var projectIdentifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (!string.IsNullOrWhiteSpace(module.ProjectFile))
+        if (!isAmbiguousDotNetProject && !string.IsNullOrWhiteSpace(module.ProjectFile))
         {
             AddIdentifiers(projectIdentifiers, module.Name);
             AddIdentifiers(
@@ -144,18 +147,20 @@ internal static class LayerDetector
         // disambiguate a directory-derived module type (for example, client-app
         // under a directory named "ui"). Other project names remain supporting
         // evidence and must not override a more specific resolved module type.
-        var hasExplicitPackageIdentity = string.Equals(
-            Path.GetFileName(module.ProjectFile),
-            "package.json",
-            StringComparison.OrdinalIgnoreCase);
+        var hasExplicitPackageIdentity = !isAmbiguousDotNetProject
+            && string.Equals(
+                Path.GetFileName(module.ProjectFile),
+                "package.json",
+                StringComparison.OrdinalIgnoreCase);
         if (hasExplicitPackageIdentity && projectMatches.Length == 1)
             return (projectMatches[0], 0.9);
 
         // Explicit client application boundaries establish the architectural
         // client layer. Platform-owned folders (Unity Assets, Library, etc.) are
         // implementation structure, not competing layer claims.
-        if (module.ProjectKind.Equals("ClientApplication", StringComparison.OrdinalIgnoreCase)
-            || module.ProjectKind.Equals("UnityProject", StringComparison.OrdinalIgnoreCase))
+        if (!isAmbiguousDotNetProject
+            && (module.ProjectKind.Equals("ClientApplication", StringComparison.OrdinalIgnoreCase)
+                || module.ProjectKind.Equals("UnityProject", StringComparison.OrdinalIgnoreCase)))
         {
             return ("Client", 0.95);
         }
@@ -163,7 +168,9 @@ internal static class LayerDetector
         // A resolved, specific module type remains authoritative over generic
         // project-name tokens such as "Common". Independent source-folder evidence
         // can still block a contradictory resolved type.
-        var inferredLayer = ResolveKnownLayerName(module.Type);
+        var inferredLayer = isAmbiguousDotNetProject
+            ? null
+            : ResolveKnownLayerName(module.Type);
         if (inferredLayer is not null)
         {
             if (folderMatches.Length == 1

@@ -55,7 +55,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
     }
 
     [Fact]
-    public void Csharp_conflicting_taxonomy_signals_are_resolved_by_high_confidence_matching_layer()
+    public void Csharp_conflicting_taxonomy_signals_remain_unclassified_with_high_confidence_matching_layer()
     {
         var component = Component("component", "C#", "sample.domain.infrastructure");
         var context = CreateContext("C#", "sample.domain.infrastructure");
@@ -73,11 +73,9 @@ public sealed class ArchitecturalRoleTaxonomyTests
         ArchitecturalComponentClassifier.Classify(context);
 
         var membership = Assert.Single(context.ArchitecturalComponentMemberships);
-        Assert.NotNull(membership.ArchitecturalComponentId);
-        Assert.Equal(ArchitectureClassificationSource.Convention, membership.ClassificationSource);
-        Assert.Equal("Domain", Assert.Single(context.ArchitecturalComponents).Role);
-        Assert.Equal("taxonomy:csharp:domain:corroborated-layer", membership.ClassificationRuleId);
-        Assert.DoesNotContain(context.ArchitectureClassificationDiagnostics,
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
             diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
     }
 
@@ -128,7 +126,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
     }
 
     [Fact]
-    public void Csharp_unique_taxonomy_role_remains_unclassified_when_layer_hints_conflict()
+    public void Csharp_unique_taxonomy_role_remains_classified_when_layer_hints_conflict()
     {
         var context = CreateContext("C#", "sample.domain");
         context.ArchitectureClassificationDiagnostics =
@@ -144,14 +142,14 @@ public sealed class ArchitecturalRoleTaxonomyTests
         ArchitecturalComponentClassifier.Classify(context);
 
         var membership = Assert.Single(context.ArchitecturalComponentMemberships);
-        Assert.Null(membership.ArchitecturalComponentId);
-        Assert.Empty(context.ArchitecturalComponents);
-        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+        Assert.NotNull(membership.ArchitecturalComponentId);
+        Assert.Equal("Domain", Assert.Single(context.ArchitecturalComponents).Role);
+        Assert.DoesNotContain(context.ArchitectureClassificationDiagnostics,
             diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
     }
 
     [Fact]
-    public void Csharp_unique_folder_layer_resolves_taxonomy_conflict_when_candidate_matches()
+    public void Csharp_unique_folder_layer_does_not_resolve_taxonomy_conflict()
     {
         var context = CreateContext("C#", "sample.domain.infrastructure");
         context.Modules =
@@ -167,11 +165,10 @@ public sealed class ArchitecturalRoleTaxonomyTests
         ArchitecturalComponentClassifier.Classify(context);
 
         var membership = Assert.Single(context.ArchitecturalComponentMemberships);
-        Assert.NotNull(membership.ArchitecturalComponentId);
-        Assert.Equal("Infrastructure", Assert.Single(context.ArchitecturalComponents).Role);
-        Assert.Equal(
-            "taxonomy:csharp:infrastructure:corroborated-layer",
-            membership.ClassificationRuleId);
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
     }
 
     [Fact]

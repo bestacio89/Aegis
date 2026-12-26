@@ -1,4 +1,4 @@
-using Aegis.SDK;
+using Aegis.Sdk;
 using Aegis.Shared.Architecture.Enums;
 using FluentAssertions;
 

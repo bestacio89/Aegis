@@ -227,9 +227,23 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Path))
-                Directory.Delete(Path, recursive: true);
+            DeleteDirectory(Path);
         }
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        if (!Directory.Exists(path))
+            return;
+
+        foreach (var entry in Directory.EnumerateFileSystemEntries(
+                     path, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(entry, FileAttributes.Normal);
+        }
+
+        File.SetAttributes(path, FileAttributes.Normal);
+        Directory.Delete(path, recursive: true);
     }
 
     private sealed class TemporaryDirectory : IDisposable
@@ -242,8 +256,7 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Path))
-                Directory.Delete(Path, recursive: true);
+            DeleteDirectory(Path);
         }
     }
 }

@@ -165,7 +165,8 @@ public sealed class AegisArchitectureAnalysisRunner
 
             var context = ProjectArchitectureContextDetector.Detect(
                 projectPath,
-                policy.Architecture);
+                policy.Architecture,
+                token);
 
             _logger.LogInformation(
                 "Context detected: {Language}/{Framework} -> {Domain}/{Layer}",

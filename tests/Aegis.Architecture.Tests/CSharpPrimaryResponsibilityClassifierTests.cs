@@ -214,6 +214,74 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
         Assert.Null(CSharpPrimaryResponsibilityClassifier.Infer(evidence));
     }
 
+
+    [Fact]
+    public void Aggregator_projects_only_resolved_project_owned_client_and_data_access_evidence()
+    {
+        var projectDirectory = "/workspace/src/Api";
+        var component = new ArchitectureComponentContext
+        {
+            Id = "api-project",
+            Name = "Api",
+            QualifiedName = "Api",
+            Language = "C#",
+            ComponentKind = "Project",
+            BuildModuleName = "Api",
+            BuildModulePath = projectDirectory
+        };
+        var context = new ProjectArchitectureContext
+        {
+            RootPath = "/workspace",
+            ArchitectureComponents = [component],
+            DotNetProjectConfigurations = new DotNetProjectConfigurationRegistry(
+                ImmutableArray.Create(new DotNetProjectConfigurationSnapshot(
+                    Path.Combine(projectDirectory, "Api.csproj"),
+                    "Microsoft.NET.Sdk",
+                    DotNetConfigurationEvidenceStatus.Resolved))),
+            ApiClientRequestDiscoveryRegistry = new ApiClientRequestDiscoveryRegistry(
+            [
+                new ApiClientRequestEvidence
+                {
+                    EvidenceId = "request:resolved",
+                    Language = "C#",
+                    ModulePath = projectDirectory,
+                    SourceFile = Path.Combine(projectDirectory, "ApiClient.cs"),
+                    ResolutionStatus = ApiClientRequestResolutionStatus.Resolved
+                },
+                new ApiClientRequestEvidence
+                {
+                    EvidenceId = "request:dynamic",
+                    Language = "C#",
+                    ModulePath = projectDirectory,
+                    SourceFile = Path.Combine(projectDirectory, "DynamicClient.cs"),
+                    ResolutionStatus = ApiClientRequestResolutionStatus.Dynamic
+                }
+            ]),
+            DataAccessEvidenceRegistry = new IntegrationEvidenceRegistry<DataAccessEvidence>(
+            [
+                new DataAccessEvidence
+                {
+                    EvidenceId = "data-access:resolved",
+                    Language = "C#",
+                    ModulePath = projectDirectory,
+                    SourceFile = Path.Combine(projectDirectory, "Repository.cs"),
+                    ResolutionStatus = IntegrationEvidenceResolutionStatus.Resolved
+                }
+            ])
+        };
+
+        var evidence = CSharpArchitecturalEvidenceAggregator.Aggregate(context, component);
+
+        Assert.Contains(evidence.EvidenceReferences, reference =>
+            reference.Kind == ArchitecturalClassificationEvidenceKind.ApiClientRequest
+            && reference.EvidenceId == "request:resolved");
+        Assert.DoesNotContain(evidence.EvidenceReferences, reference =>
+            reference.EvidenceId == "request:dynamic");
+        Assert.Contains(evidence.EvidenceReferences, reference =>
+            reference.Kind == ArchitecturalClassificationEvidenceKind.DataAccess
+            && reference.EvidenceId == "data-access:resolved");
+    }
+
     private static CSharpArchitecturalEvidenceSet Evidence(
         params ArchitecturalClassificationEvidenceReference[] references) =>
         Evidence(references, CSharpProjectOwnershipStatus.Resolved);

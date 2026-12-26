@@ -148,10 +148,11 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                     current.Path, includeLinkedWorktrees: true,
                     repositories, diagnostics, cancellationToken).ConfigureAwait(false);
 
-                // A bare repository's objects and refs are metadata, not child source roots.
-                if (isBareRepository)
-                    continue;
             }
+
+            // A bare repository's objects and refs are metadata, not child source roots.
+            if (isBareRepository)
+                continue;
 
             if (current.Depth >= _options.MaximumDepth)
             {

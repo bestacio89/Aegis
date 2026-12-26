@@ -154,7 +154,7 @@ public sealed class ArchitecturalComponentClassificationTests
         Assert.Null(context.ArchitecturalComponentMemberships.Single(item => item.CodeComponentId == "conflict")
             .ArchitecturalComponentId);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]
@@ -445,7 +445,7 @@ public sealed class ArchitecturalComponentClassificationTests
     }
 
     [Fact]
-    public void Test_source_ownership_does_not_reclassify_a_production_module_as_tests()
+    public void Csharp_name_only_does_not_establish_primary_responsibility()
     {
         var component = new ArchitectureComponentContext
         {
@@ -474,7 +474,7 @@ public sealed class ArchitecturalComponentClassificationTests
         ArchitecturalComponentClassifier.Classify(context);
 
         var membership = Assert.Single(context.ArchitecturalComponentMemberships);
-        Assert.Equal("Application", GetRole(context, "mixed-source-project"));
+        Assert.Null(GetRole(context, "mixed-source-project"));
         Assert.Equal(4, component.TestSymbolCount);
         Assert.Equal(8, component.ProductionSymbolCount);
     }
@@ -538,7 +538,7 @@ public sealed class ArchitecturalComponentClassificationTests
     }
 
     [Fact]
-    public void Ambiguous_csharp_layer_hints_do_not_override_unique_semantic_taxonomy()
+    public void Csharp_name_only_does_not_establish_domain_even_when_layer_hints_are_ambiguous()
     {
         var component = CodeComponent("domain-component", "sample.domain", "C#");
         var context = CreateContext(component);
@@ -554,13 +554,13 @@ public sealed class ArchitecturalComponentClassificationTests
 
         ArchitecturalComponentClassifier.Classify(context);
 
-        Assert.Equal("Domain", GetRole(context, "domain-component"));
-        Assert.Equal(ArchitectureClassificationSource.Convention,
+        Assert.Null(GetRole(context, "domain-component"));
+        Assert.Equal(ArchitectureClassificationSource.Unclassified,
             GetMembership(context, "domain-component").ClassificationSource);
     }
 
     [Fact]
-    public void Csharp_taxonomy_conflicts_are_not_resolved_by_module_layer_hints()
+    public void Csharp_name_conflicts_do_not_establish_a_primary_responsibility()
     {
         var component = CodeComponent("conflicting-component", "sample.domain.application", "C#");
         var context = CreateContext(component);

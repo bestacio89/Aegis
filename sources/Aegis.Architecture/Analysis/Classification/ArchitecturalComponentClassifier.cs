@@ -175,7 +175,7 @@ public static class ArchitecturalComponentClassifier
                         responsibility,
                         responsibility,
                         null,
-                        ArchitectureClassificationSource.Semantic,
+                        ArchitectureClassificationSource.Evidence,
                         primaryResponsibility.Confidence,
                         primaryResponsibility.RuleId,
                         csharpEvidence.ProjectPath,

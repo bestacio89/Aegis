@@ -13,7 +13,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     public void Resolved_server_endpoint_evidence_establishes_api_responsibility()
     {
         var claim = CSharpPrimaryResponsibilityClassifier.Infer(Evidence(
-            new(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1")));
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1")));
 
         Assert.NotNull(claim);
         Assert.Equal("Api", claim.Value);
@@ -27,7 +27,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     public void Resolved_outbound_request_evidence_establishes_client_responsibility()
     {
         var claim = CSharpPrimaryResponsibilityClassifier.Infer(Evidence(
-            new(ArchitecturalClassificationEvidenceKind.ApiClientRequest, "request:1")));
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.ApiClientRequest, "request:1")));
 
         Assert.NotNull(claim);
         Assert.Equal("Client", claim.Value);
@@ -38,7 +38,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     public void Resolved_data_access_evidence_establishes_infrastructure_responsibility()
     {
         var claim = CSharpPrimaryResponsibilityClassifier.Infer(Evidence(
-            new(ArchitecturalClassificationEvidenceKind.DataAccess, "data-access:1")));
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.DataAccess, "data-access:1")));
 
         Assert.NotNull(claim);
         Assert.Equal("Infrastructure", claim.Value);
@@ -49,8 +49,8 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     public void Conflicting_primary_evidence_kinds_remain_unclassified()
     {
         var claim = CSharpPrimaryResponsibilityClassifier.Infer(Evidence(
-            new(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1"),
-            new(ArchitecturalClassificationEvidenceKind.DataAccess, "data-access:1")));
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1"),
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.DataAccess, "data-access:1")));
 
         Assert.Null(claim);
     }
@@ -58,9 +58,9 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     [Fact]
     public void Ambiguous_project_ownership_prevents_primary_responsibility_claim()
     {
-        var claim = CSharpPrimaryResponsibilityClassifier.Infer(Evidence(
+        var claim = CSharpPrimaryResponsibilityClassifier.Infer(EvidenceWithOwnership(
             CSharpProjectOwnershipStatus.Ambiguous,
-            new(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1")));
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1")));
 
         Assert.Null(claim);
     }
@@ -69,7 +69,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     public void Declaration_only_evidence_does_not_infer_application_or_domain()
     {
         var claim = CSharpPrimaryResponsibilityClassifier.Infer(Evidence(
-            new(ArchitecturalClassificationEvidenceKind.Declaration, "declaration:1")));
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.Declaration, "declaration:1")));
 
         Assert.Null(claim);
     }
@@ -147,7 +147,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
     public void Incomplete_semantic_coverage_prevents_primary_responsibility_claim()
     {
         var evidence = Evidence(
-            new(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1")) with
+            new ArchitecturalClassificationEvidenceReference(ArchitecturalClassificationEvidenceKind.ApiEndpoint, "endpoint:1")) with
         {
             SemanticCoverageComplete = false
         };
@@ -159,7 +159,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
         params ArchitecturalClassificationEvidenceReference[] references) =>
         Evidence(CSharpProjectOwnershipStatus.Resolved, references);
 
-    private static CSharpArchitecturalEvidenceSet Evidence(
+    private static CSharpArchitecturalEvidenceSet EvidenceWithOwnership(
         CSharpProjectOwnershipStatus ownership,
         params ArchitecturalClassificationEvidenceReference[] references) =>
         new()

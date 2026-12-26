@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.IO;
 using Aegis.Architecture.Analysis.Classification;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;
@@ -34,7 +35,8 @@ public sealed class CSharpArchitecturalEvidenceAggregatorTests
             Assert.Single(context.ArchitectureComponents));
 
         Assert.Equal(CSharpProjectOwnershipStatus.Resolved, result.ProjectOwnershipStatus);
-        Assert.Equal("/workspace/src/App/App.csproj", result.ProjectPath);
+        Assert.Equal(Path.GetFullPath("/workspace/src/App/App.csproj"), result.ProjectPath);
+        Assert.True(result.ProjectConfigurationComplete);
         Assert.Equal(2, result.Declarations.Count);
         Assert.Equal(2, result.ResolvedDeclarations.Count);
         Assert.Single(result.Relationships);

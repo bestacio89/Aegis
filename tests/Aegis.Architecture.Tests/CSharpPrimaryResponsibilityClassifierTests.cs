@@ -116,7 +116,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
                 {
                     RunId = "api-semantic-run",
                     Language = "C#",
-                    ProjectPath = projectPath,
+                    ProjectPath = projectDirectory,
                     Status = SemanticAnalysisStatus.Completed,
                     AnalyzedFileCount = 1
                 }

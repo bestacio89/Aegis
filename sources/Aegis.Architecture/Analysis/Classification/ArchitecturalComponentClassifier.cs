@@ -154,7 +154,7 @@ public static class ArchitecturalComponentClassifier
             }
 
 
-            if (IsCSharpProject(codeComponent))
+            if (IsCSharpLanguage(codeComponent.Language))
             {
                 var csharpEvidence = CSharpArchitecturalEvidenceAggregator.Aggregate(context, codeComponent);
                 var primaryResponsibility = CSharpPrimaryResponsibilityClassifier.Infer(csharpEvidence);
@@ -931,10 +931,9 @@ public static class ArchitecturalComponentClassifier
             : (null, layer.Confidence);
     }
 
-    private static bool IsCSharpProject(ArchitectureComponentContext component) =>
-        (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
-            || component.Language.Equals("CSharp", StringComparison.OrdinalIgnoreCase))
-        && component.ComponentKind.Equals("Project", StringComparison.OrdinalIgnoreCase);
+    private static bool IsCSharpLanguage(string language) =>
+        language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+        || language.Equals("CSharp", StringComparison.OrdinalIgnoreCase);
 
     private static void AddMembership(
         ProjectArchitectureContext context,

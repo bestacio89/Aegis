@@ -195,11 +195,14 @@ public sealed class AegisArchitectureAnalysisRunner
             token.ThrowIfCancellationRequested();
 
             Report(progress, 9, "Opening audit session", null);
+            token.ThrowIfCancellationRequested();
 
+            // Session creation is a short durable boundary: once started, let it
+            // finish so a committed row is always returned and can be terminalized.
             reportEntity = await _customReportRepo.CreateSessionAsync(
                 projectPath,
                 context,
-                token).ConfigureAwait(false);
+                CancellationToken.None).ConfigureAwait(false);
 
             var report = await _engine.RunAsync(
                 projectPath,

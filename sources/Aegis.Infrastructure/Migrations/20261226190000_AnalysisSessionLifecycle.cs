@@ -22,8 +22,11 @@ public partial class AnalysisSessionLifecycle : Migration
                         UPDATE "Reports" SET "Status" = 'LegacyUnknown' WHERE "Id" = report_record."Id";
                     ELSE
                         BEGIN
-                            PERFORM report_record."ReportJson"::jsonb;
-                            UPDATE "Reports" SET "Status" = 'Completed' WHERE "Id" = report_record."Id";
+                            IF jsonb_typeof(report_record."ReportJson"::jsonb) = 'object' THEN
+                                UPDATE "Reports" SET "Status" = 'Completed' WHERE "Id" = report_record."Id";
+                            ELSE
+                                UPDATE "Reports" SET "Status" = 'LegacyUnknown' WHERE "Id" = report_record."Id";
+                            END IF;
                         EXCEPTION WHEN others THEN
                             UPDATE "Reports" SET "Status" = 'LegacyUnknown' WHERE "Id" = report_record."Id";
                         END;

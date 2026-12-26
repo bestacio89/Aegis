@@ -44,6 +44,8 @@ public sealed class AegisDbContext : DbContextBase
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(x => x.CompletedAt).HasColumnType("timestamp with time zone");
             entity.Property(x => x.FailureMessage).HasColumnType("text");
+            entity.HasIndex(x => new { x.Status, x.ScanDate });
+            entity.HasIndex(x => new { x.ProjectPath, x.Status, x.ScanDate });
             entity.Property(x => x.HealthIndex).HasPrecision(5, 2);
             entity.Property(x => x.WeightedCompliance).HasPrecision(5, 2);
             entity.HasMany(x => x.RuleResults)

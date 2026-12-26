@@ -144,6 +144,10 @@ namespace Aegis.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Status", "ScanDate");
+
+                    b.HasIndex("ProjectPath", "Status", "ScanDate");
+
                     b.ToTable("Reports", (string)null);
                 });
 

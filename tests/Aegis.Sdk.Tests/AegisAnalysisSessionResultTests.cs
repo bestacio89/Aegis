@@ -1,6 +1,7 @@
 using Aegis.Sdk;
 using Aegis.Shared.Architecture.Enums;
 using FluentAssertions;
+using Xunit;
 
 namespace Aegis.Sdk.Tests;
 

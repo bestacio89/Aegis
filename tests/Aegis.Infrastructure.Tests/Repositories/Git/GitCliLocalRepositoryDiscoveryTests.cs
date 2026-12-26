@@ -18,7 +18,7 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         var result = await sut.DiscoverAsync([repository.Path], CancellationToken.None);
 
         var discovered = result.Repositories.Should().ContainSingle().Subject;
-        Path.GetFullPath(discovered.WorkingTreePath).Should().Be(Path.GetFullPath(repository.Path));
+        Path.GetFullPath(discovered.WorkingTreePath!).Should().Be(Path.GetFullPath(repository.Path));
         Directory.Exists(discovered.GitDirectoryPath).Should().BeTrue();
         Path.GetFullPath(discovered.CommonGitDirectoryPath)
             .Should().Be(Path.GetFullPath(discovered.GitDirectoryPath));
@@ -37,7 +37,7 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         var result = await sut.DiscoverAsync([parent.Path], CancellationToken.None);
 
         result.Repositories.Should().HaveCount(2);
-        result.Repositories.Select(repository => Path.GetFullPath(repository.WorkingTreePath))
+        result.Repositories.Select(repository => Path.GetFullPath(repository.WorkingTreePath!))
             .Should().Contain(Path.GetFullPath(parent.Path))
             .And.Contain(Path.GetFullPath(nested.Path));
     }
@@ -50,15 +50,41 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         GitTestRepository.RunGit(repository.Path, "worktree", "add", linkedPath, "-b", "linked");
         var sut = CreateDiscovery();
 
-        var result = await sut.DiscoverAsync([repository.Path], CancellationToken.None);
+        try
+        {
+            var result = await sut.DiscoverAsync([repository.Path], CancellationToken.None);
 
-        result.Repositories.Should().HaveCount(2);
-        var main = result.Repositories.Single(item => Path.GetFullPath(item.WorkingTreePath) == Path.GetFullPath(repository.Path));
-        var linked = result.Repositories.Single(item => Path.GetFullPath(item.WorkingTreePath) == Path.GetFullPath(linkedPath));
-        main.IsLinkedWorktree.Should().BeFalse();
-        linked.IsLinkedWorktree.Should().BeTrue();
-        Path.GetFullPath(main.CommonGitDirectoryPath)
-            .Should().Be(Path.GetFullPath(linked.CommonGitDirectoryPath));
+            result.Repositories.Should().HaveCount(2);
+            var main = result.Repositories.Single(item =>
+                Path.GetFullPath(item.WorkingTreePath!) == Path.GetFullPath(repository.Path));
+            var linked = result.Repositories.Single(item =>
+                Path.GetFullPath(item.WorkingTreePath!) == Path.GetFullPath(linkedPath));
+            main.IsLinkedWorktree.Should().BeFalse();
+            linked.IsLinkedWorktree.Should().BeTrue();
+            Path.GetFullPath(main.CommonGitDirectoryPath)
+                .Should().Be(Path.GetFullPath(linked.CommonGitDirectoryPath));
+        }
+        finally
+        {
+            GitTestRepository.RunGit(repository.Path, "worktree", "remove", "--force", linkedPath);
+        }
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_recognizes_bare_repositories_without_fabricating_a_working_tree()
+    {
+        using var parent = new TemporaryDirectory();
+        var barePath = Path.Combine(parent.Path, "bare.git");
+        GitTestRepository.RunGit(parent.Path, "init", "--bare", barePath);
+        var sut = CreateDiscovery();
+
+        var result = await sut.DiscoverAsync([barePath], CancellationToken.None);
+
+        var discovered = result.Repositories.Should().ContainSingle().Subject;
+        discovered.IsBare.Should().BeTrue();
+        discovered.WorkingTreePath.Should().BeNull();
+        Path.GetFullPath(discovered.GitDirectoryPath).Should().Be(Path.GetFullPath(barePath));
+        Path.GetFullPath(discovered.CommonGitDirectoryPath).Should().Be(Path.GetFullPath(barePath));
     }
 
     [Fact]
@@ -75,6 +101,19 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
     }
 
     [Fact]
+    public async Task DiscoverAsync_reports_a_missing_git_executable_as_a_diagnostic()
+    {
+        using var directory = new TemporaryDirectory();
+        var sut = CreateDiscovery("aegis-git-executable-that-does-not-exist");
+
+        var result = await sut.DiscoverAsync([directory.Path], CancellationToken.None);
+
+        result.Repositories.Should().BeEmpty();
+        result.Diagnostics.Should().Contain(diagnostic =>
+            diagnostic.Code == "repository.git-unavailable");
+    }
+
+    [Fact]
     public async Task DiscoverAsync_observes_cancellation_before_starting_discovery()
     {
         using var directory = new TemporaryDirectory();
@@ -82,16 +121,16 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         await cancellation.CancelAsync();
         var sut = CreateDiscovery();
 
-        var act = () => sut.DiscoverAsync([directory.Path], cancellation.Token);
+        Func<Task> act = async () => await sut.DiscoverAsync([directory.Path], cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    private static GitCliLocalRepositoryDiscovery CreateDiscovery() =>
+    private static GitCliLocalRepositoryDiscovery CreateDiscovery(string gitExecutablePath = "git") =>
         new(
             Options.Create(new LocalRepositoryDiscoveryOptions
             {
-                GitExecutablePath = "git",
+                GitExecutablePath = gitExecutablePath,
                 CommandTimeout = TimeSpan.FromSeconds(10),
                 MaximumOutputCharacters = 64 * 1024,
                 MaximumDepth = 32
@@ -137,13 +176,14 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
             using var process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("Unable to start Git for the test fixture.");
 
-            var standardOutput = process.StandardOutput.ReadToEnd();
-            var standardError = process.StandardError.ReadToEnd();
+            var standardOutputTask = process.StandardOutput.ReadToEndAsync();
+            var standardErrorTask = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
+            Task.WaitAll(standardOutputTask, standardErrorTask);
 
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(
-                    $"Git fixture command failed ({string.Join(' ', arguments)}): {standardError}{standardOutput}");
+                    $"Git fixture command failed ({string.Join(' ', arguments)}): {standardErrorTask.Result}{standardOutputTask.Result}");
         }
 
         public void Dispose()

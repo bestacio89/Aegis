@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.IO;
 using Aegis.Architecture.Analysis.Classification;
 using Aegis.Shared.Architecture.Enums;
 using Aegis.Shared.Architecture.Models;

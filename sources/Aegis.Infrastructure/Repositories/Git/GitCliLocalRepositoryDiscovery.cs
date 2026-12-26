@@ -136,10 +136,15 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
             if (current.Depth > 0 && IsReparsePoint(current.Path))
                 continue;
 
+            var isBareRepository = LooksLikeBareRepository(current.Path);
             if (HasGitMetadataMarker(current.Path))
             {
                 await ResolveAndAddAsync(current.Path, includeLinkedWorktrees: true,
                     repositories, diagnostics, cancellationToken).ConfigureAwait(false);
+
+                // A bare repository's objects and refs are metadata, not child source roots.
+                if (isBareRepository)
+                    continue;
             }
 
             if (current.Depth >= _options.MaximumDepth)
@@ -248,6 +253,15 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                 return new RepositoryResolution(null, CreateCommandDiagnostic(
                     bareResult.TimedOut ? "repository.git-timeout" : "repository.git-unavailable",
                     "Git repository metadata could not be resolved.",
+                    candidatePath,
+                    bareResult));
+            }
+
+            if (bareResult.OutputTruncated || HasGitMetadataMarker(candidatePath))
+            {
+                return new RepositoryResolution(null, CreateCommandDiagnostic(
+                    "repository.metadata-invalid",
+                    "A Git metadata marker exists, but Git could not resolve it as a valid repository.",
                     candidatePath,
                     bareResult));
             }

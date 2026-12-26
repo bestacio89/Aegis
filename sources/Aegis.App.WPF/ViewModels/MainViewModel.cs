@@ -18,6 +18,8 @@ namespace Aegis.Wpf.ViewModels;
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private readonly RelayCommand _cancelAnalysisCommand;
+    private CancellationTokenSource? _analysisCancellation;
     private readonly IServiceScopeFactory _scopeFactory;
 
     private readonly ArchitectureOverviewViewModel _architectureOverview;
@@ -49,6 +51,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private string _selectedExportFormat = "pdf";
     private bool _isArchitectureNavigationExpanded = true;
     private bool _isSecurityNavigationExpanded = true;
+    private bool _isAnalysisRunning;
+    private bool _isAnalysisCancelling;
 
     public MainViewModel(
         IServiceScopeFactory scopeFactory,
@@ -61,6 +65,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ConfigurationWorkspaceViewModel configurationWorkspace)
     {
         _scopeFactory = scopeFactory;
+        _cancelAnalysisCommand = new RelayCommand(
+            ExecuteCancelAnalysis,
+            () => IsAnalysisRunning && !IsAnalysisCancelling);
 
         _dependencyGraph = new DependencyGraphViewModel(_architectureGraphOptions);
         _systemLandscape = new SystemLandscapeViewModel(_architectureGraphOptions);
@@ -166,6 +173,30 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set => SetField(ref _analysisStage, value);
     }
 
+    public bool IsAnalysisRunning
+    {
+        get => _isAnalysisRunning;
+        private set
+        {
+            if (SetField(ref _isAnalysisRunning, value))
+            {
+                _cancelAnalysisCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsAnalysisCancelling
+    {
+        get => _isAnalysisCancelling;
+        private set
+        {
+            if (SetField(ref _isAnalysisCancelling, value))
+            {
+                _cancelAnalysisCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
     public object? ActiveWorkspaceViewModel
     {
         get => _activeWorkspaceViewModel;
@@ -250,6 +281,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand SelectRepositoryCommand { get; }
 
     public ICommand RunAnalysisCommand { get; }
+
+    public ICommand CancelAnalysisCommand => _cancelAnalysisCommand;
 
     public ICommand ExportResultsCommand { get; }
 
@@ -351,6 +384,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
+        var cancellationSource = new CancellationTokenSource();
+        _analysisCancellation = cancellationSource;
+        IsAnalysisRunning = true;
+        IsAnalysisCancelling = false;
+
         try
         {
             Logs.Add("[EXEC] Starting Aegis architecture analysis...");
@@ -375,7 +413,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var result = await runner.RunSessionAsync(
                 RepositoryPath,
                 policyPath: null,
+                token: cancellationSource.Token,
                 progress: progress);
+
+            if (result.Status == Aegis.Shared.Architecture.Enums.AegisAnalysisStatus.Cancelled)
+            {
+                AnalysisStage = "Cancelled";
+                Logs.Add("[INFO] Analysis cancelled by user.");
+                return;
+            }
 
             if (!result.Success)
             {
@@ -401,8 +447,27 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         finally
         {
+            _analysisCancellation = null;
+            cancellationSource.Dispose();
+            IsAnalysisCancelling = false;
+            IsAnalysisRunning = false;
             _syncLock.Release();
         }
+    }
+
+    private void ExecuteCancelAnalysis()
+    {
+        var cancellationSource = _analysisCancellation;
+
+        if (!IsAnalysisRunning || IsAnalysisCancelling || cancellationSource is null)
+        {
+            return;
+        }
+
+        IsAnalysisCancelling = true;
+        AnalysisStage = "Cancelling analysis...";
+        Logs.Add("[INFO] Cancellation requested; waiting for analysis workers to stop.");
+        cancellationSource.Cancel();
     }
 
     private void RefreshDashboards(

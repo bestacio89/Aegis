@@ -86,14 +86,14 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                 continue;
             }
 
-            var countBeforeRoot = repositories.Count;
-            await ResolveAndAddAsync(normalizedRoot, includeLinkedWorktrees: true,
+            var repositoryFound = await ResolveAndAddAsync(
+                normalizedRoot, includeLinkedWorktrees: true,
                 repositories, diagnostics, cancellationToken).ConfigureAwait(false);
 
-            await TraverseForNestedRepositoriesAsync(
+            repositoryFound |= await TraverseForNestedRepositoriesAsync(
                 normalizedRoot, repositories, diagnostics, cancellationToken).ConfigureAwait(false);
 
-            if (repositories.Count == countBeforeRoot)
+            if (!repositoryFound)
             {
                 diagnostics.Add(new RepositoryDiscoveryDiagnostic(
                     "repository.not-found",
@@ -116,12 +116,13 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
         return new RepositoryDiscoveryResult(orderedRepositories, diagnostics.ToArray());
     }
 
-    private async ValueTask TraverseForNestedRepositoriesAsync(
+    private async ValueTask<bool> TraverseForNestedRepositoriesAsync(
         string root,
         Dictionary<string, DiscoveredRepository> repositories,
         List<RepositoryDiscoveryDiagnostic> diagnostics,
         CancellationToken cancellationToken)
     {
+        var repositoryFound = false;
         var pending = new Stack<(string Path, int Depth)>();
         var visited = new HashSet<string>(PathComparer);
         pending.Push((root, 0));
@@ -139,7 +140,8 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
             var isBareRepository = LooksLikeBareRepository(current.Path);
             if (HasGitMetadataMarker(current.Path))
             {
-                await ResolveAndAddAsync(current.Path, includeLinkedWorktrees: true,
+                repositoryFound |= await ResolveAndAddAsync(
+                    current.Path, includeLinkedWorktrees: true,
                     repositories, diagnostics, cancellationToken).ConfigureAwait(false);
 
                 // A bare repository's objects and refs are metadata, not child source roots.
@@ -181,9 +183,11 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                     pending.Push((child, current.Depth + 1));
             }
         }
+
+        return repositoryFound;
     }
 
-    private async ValueTask ResolveAndAddAsync(
+    private async ValueTask<bool> ResolveAndAddAsync(
         string candidatePath,
         bool includeLinkedWorktrees,
         Dictionary<string, DiscoveredRepository> repositories,
@@ -195,13 +199,13 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
         {
             if (resolution.Diagnostic is not null)
                 diagnostics.Add(resolution.Diagnostic);
-            return;
+            return false;
         }
 
         AddRepository(resolution.Repository, repositories);
 
         if (!includeLinkedWorktrees || resolution.Repository.IsBare)
-            return;
+            return true;
 
         var worktreeResult = await RunGitAsync(
             resolution.Repository.WorkingTreePath!,
@@ -215,7 +219,7 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                 "Git could not enumerate linked worktrees.",
                 candidatePath,
                 worktreeResult));
-            return;
+            return true;
         }
 
         foreach (var record in worktreeResult.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries))
@@ -237,6 +241,8 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
             else if (worktreeResolution.Diagnostic is not null)
                 diagnostics.Add(worktreeResolution.Diagnostic);
         }
+
+        return true;
     }
 
     private async ValueTask<RepositoryResolution> ResolveRepositoryAsync(

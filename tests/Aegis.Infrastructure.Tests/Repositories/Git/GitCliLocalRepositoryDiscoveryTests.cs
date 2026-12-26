@@ -87,6 +87,20 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         Path.GetFullPath(discovered.CommonGitDirectoryPath).Should().Be(Path.GetFullPath(barePath));
     }
 
+
+    [Fact]
+    public async Task DiscoverAsync_deduplicates_overlapping_roots_without_reporting_a_false_not_found()
+    {
+        using var repository = await GitTestRepository.CreateAsync();
+        var nestedRoot = Directory.CreateDirectory(Path.Combine(repository.Path, "src")).FullName;
+        var sut = CreateDiscovery();
+
+        var result = await sut.DiscoverAsync([repository.Path, nestedRoot], CancellationToken.None);
+
+        result.Repositories.Should().ContainSingle();
+        result.Diagnostics.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task DiscoverAsync_does_not_infer_a_repository_for_a_non_git_directory()
     {

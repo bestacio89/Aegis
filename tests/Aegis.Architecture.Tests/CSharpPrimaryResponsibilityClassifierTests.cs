@@ -157,7 +157,7 @@ public sealed class CSharpPrimaryResponsibilityClassifierTests
 
     private static CSharpArchitecturalEvidenceSet Evidence(
         params ArchitecturalClassificationEvidenceReference[] references) =>
-        Evidence(CSharpProjectOwnershipStatus.Resolved, references);
+        EvidenceWithOwnership(CSharpProjectOwnershipStatus.Resolved, references);
 
     private static CSharpArchitecturalEvidenceSet EvidenceWithOwnership(
         CSharpProjectOwnershipStatus ownership,

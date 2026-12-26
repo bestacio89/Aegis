@@ -12,7 +12,7 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
     [Fact]
     public async Task DiscoverAsync_returns_normal_repository_metadata()
     {
-        using var repository = GitTestRepository.Create();
+        using var repository = await GitTestRepository.CreateAsync();
         var sut = CreateDiscovery();
 
         var result = await sut.DiscoverAsync([repository.Path], CancellationToken.None);
@@ -30,8 +30,8 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
     [Fact]
     public async Task DiscoverAsync_finds_nested_repositories_without_collapsing_them_into_the_parent()
     {
-        using var parent = GitTestRepository.Create();
-        using var nested = GitTestRepository.Create(Path.Combine(parent.Path, "modules", "nested"));
+        using var parent = await GitTestRepository.CreateAsync();
+        using var nested = await GitTestRepository.CreateAsync(Path.Combine(parent.Path, "modules", "nested"));
         var sut = CreateDiscovery();
 
         var result = await sut.DiscoverAsync([parent.Path], CancellationToken.None);
@@ -45,9 +45,9 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
     [Fact]
     public async Task DiscoverAsync_includes_linked_worktrees_and_preserves_common_repository_identity()
     {
-        using var repository = GitTestRepository.Create();
+        using var repository = await GitTestRepository.CreateAsync();
         var linkedPath = Path.Combine(Path.GetDirectoryName(repository.Path)!, "linked-worktree");
-        GitTestRepository.RunGit(repository.Path, "worktree", "add", linkedPath, "-b", "linked");
+        await GitTestRepository.RunGitAsync(repository.Path, "worktree", "add", linkedPath, "-b", "linked");
         var sut = CreateDiscovery();
 
         try
@@ -66,7 +66,7 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         }
         finally
         {
-            GitTestRepository.RunGit(repository.Path, "worktree", "remove", "--force", linkedPath);
+            await GitTestRepository.RunGitAsync(repository.Path, "worktree", "remove", "--force", linkedPath);
         }
     }
 
@@ -75,7 +75,7 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
     {
         using var parent = new TemporaryDirectory();
         var barePath = Path.Combine(parent.Path, "bare.git");
-        GitTestRepository.RunGit(parent.Path, "init", "--bare", barePath);
+        await GitTestRepository.RunGitAsync(parent.Path, "init", "--bare", barePath);
         var sut = CreateDiscovery();
 
         var result = await sut.DiscoverAsync([barePath], CancellationToken.None);
@@ -145,20 +145,24 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
         {
             Path = path;
             Directory.CreateDirectory(path);
-            RunGit(path, "init");
-            RunGit(path, "config", "user.name", "Aegis Tests");
-            RunGit(path, "config", "user.email", "aegis-tests@example.invalid");
-            File.WriteAllText(System.IO.Path.Combine(path, "README.md"), "fixture");
-            RunGit(path, "add", "README.md");
-            RunGit(path, "commit", "-m", "Initial fixture");
         }
 
-        public static GitTestRepository Create(string? path = null) =>
-            new(path ?? System.IO.Path.Combine(
+        public static async Task<GitTestRepository> CreateAsync(string? path = null)
+        {
+            var repository = new GitTestRepository(path ?? System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(),
                 $"AegisGitDiscovery_{Guid.NewGuid():N}"));
 
-        public static void RunGit(string workingDirectory, params string[] arguments)
+            await RunGitAsync(repository.Path, "init");
+            await RunGitAsync(repository.Path, "config", "user.name", "Aegis Tests");
+            await RunGitAsync(repository.Path, "config", "user.email", "aegis-tests@example.invalid");
+            await File.WriteAllTextAsync(System.IO.Path.Combine(repository.Path, "README.md"), "fixture");
+            await RunGitAsync(repository.Path, "add", "README.md");
+            await RunGitAsync(repository.Path, "commit", "-m", "Initial fixture");
+            return repository;
+        }
+
+        public static async Task RunGitAsync(string workingDirectory, params string[] arguments)
         {
             var startInfo = new ProcessStartInfo
             {
@@ -178,12 +182,13 @@ public sealed class GitCliLocalRepositoryDiscoveryTests
 
             var standardOutputTask = process.StandardOutput.ReadToEndAsync();
             var standardErrorTask = process.StandardError.ReadToEndAsync();
-            process.WaitForExit();
-            Task.WaitAll(standardOutputTask, standardErrorTask);
+            await process.WaitForExitAsync();
+            var standardOutput = await standardOutputTask;
+            var standardError = await standardErrorTask;
 
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(
-                    $"Git fixture command failed ({string.Join(' ', arguments)}): {standardErrorTask.Result}{standardOutputTask.Result}");
+                    $"Git fixture command failed ({string.Join(' ', arguments)}): {standardError}{standardOutput}");
         }
 
         public void Dispose()

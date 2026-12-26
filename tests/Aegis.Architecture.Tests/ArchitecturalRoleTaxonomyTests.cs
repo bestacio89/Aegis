@@ -47,7 +47,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
         Assert.Null(membership.ArchitecturalComponentId);
         Assert.Empty(context.ArchitecturalComponents);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
     }
 
     [Fact]

@@ -18,10 +18,12 @@ public static class ProjectArchitectureContextDetector
 
     public static ProjectArchitectureContext Detect(
         string rootPath,
-        ArchitecturePolicy architecturePolicy)
+        ArchitecturePolicy architecturePolicy,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
         ArgumentNullException.ThrowIfNull(architecturePolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var ctx = new ProjectArchitectureContext
         {
@@ -39,7 +41,7 @@ public static class ProjectArchitectureContextDetector
         };
 
 
-        var files = EnumerateGovernedFiles(rootPath, ctx.DiscoveryDiagnostics, ctx.ExcludedEntriesByReason);
+        var files = EnumerateGovernedFiles(rootPath, ctx.DiscoveryDiagnostics, ctx.ExcludedEntriesByReason, cancellationToken);
 
 
 
@@ -47,6 +49,7 @@ public static class ProjectArchitectureContextDetector
 
         // Establish one canonical, project-file-keyed .NET configuration snapshot
         // before any downstream detector can interpret C# project declarations.
+        cancellationToken.ThrowIfCancellationRequested();
         ctx.DotNetProjectConfigurations = new DotNetProjectConfigurationDiscoverer().Discover(
             rootPath,
             files,
@@ -58,6 +61,7 @@ public static class ProjectArchitectureContextDetector
         // Technology Detection
         // ===============================================================
 
+        cancellationToken.ThrowIfCancellationRequested();
         LanguageAndBuildDetector.Analyze(
             ctx,
             files);
@@ -65,6 +69,7 @@ public static class ProjectArchitectureContextDetector
 
         // Discover project boundaries before framework aggregation so a
         // mixed repository does not inherit one project's framework identity.
+        cancellationToken.ThrowIfCancellationRequested();
         ModuleDetector.Analyze(
             ctx,
             files);
@@ -74,12 +79,14 @@ public static class ProjectArchitectureContextDetector
         // Build manifests and structured dependency evidence must be available
         // before framework classification. Java framework identity is derived
         // from module-owned coordinates, never from source or directory names.
+        cancellationToken.ThrowIfCancellationRequested();
         DependencyDetector.Analyze(
             ctx,
             files,
             includeProjectReferences: false);
 
 
+        cancellationToken.ThrowIfCancellationRequested();
         FrameworkDetector.Analyze(
             ctx,
             files);
@@ -100,12 +107,14 @@ public static class ProjectArchitectureContextDetector
         // local roles, but cannot classify frameworks discovered here.
         ModuleRoleDetector.Analyze(ctx.Modules);
 
+        cancellationToken.ThrowIfCancellationRequested();
         LayerDetector.Analyze(
             ctx,
             files,
             architecturePolicy);
 
 
+        cancellationToken.ThrowIfCancellationRequested();
         DomainDetector.Analyze(
             ctx);
 
@@ -115,14 +124,17 @@ public static class ProjectArchitectureContextDetector
         // Architecture Detection
         // ===============================================================
 
+        cancellationToken.ThrowIfCancellationRequested();
         ArchitectureDetector.Analyze(
             ctx);
 
 
+        cancellationToken.ThrowIfCancellationRequested();
         PatternDetector.Analyze(
             ctx);
 
 
+        cancellationToken.ThrowIfCancellationRequested();
         BoundaryDetector.Analyze(
             ctx);
 
@@ -132,6 +144,7 @@ public static class ProjectArchitectureContextDetector
         // Dependency Mapping
         // ===============================================================
 
+        cancellationToken.ThrowIfCancellationRequested();
         DependencyDetector.Analyze(
             ctx,
             files);
@@ -142,6 +155,7 @@ public static class ProjectArchitectureContextDetector
         // Runtime Detection
         // ===============================================================
 
+        cancellationToken.ThrowIfCancellationRequested();
         DeployabilityDetector.Analyze(
             ctx,
             files);
@@ -152,11 +166,13 @@ public static class ProjectArchitectureContextDetector
         // Project Identity
         // ===============================================================
 
+        cancellationToken.ThrowIfCancellationRequested();
         NatureDetector.Analyze(
             ctx,
             files);
 
 
+        cancellationToken.ThrowIfCancellationRequested();
         EntryPointDetector.Analyze(
             ctx,
             files);
@@ -189,7 +205,8 @@ public static class ProjectArchitectureContextDetector
     private static List<string> EnumerateGovernedFiles(
         string rootPath,
         ICollection<AnalysisDiagnostic> diagnostics,
-        IDictionary<string, int> excludedEntriesByReason)
+        IDictionary<string, int> excludedEntriesByReason,
+        CancellationToken cancellationToken)
     {
         var files = new List<string>();
         var pending = new Stack<string>();
@@ -197,6 +214,7 @@ public static class ProjectArchitectureContextDetector
 
         while (pending.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var directory = pending.Pop();
             var directoryExclusionReason = FileExclusions.GetExclusionReason(directory);
             if (directoryExclusionReason is not null)
@@ -212,6 +230,7 @@ public static class ProjectArchitectureContextDetector
                              "*",
                              SearchOption.TopDirectoryOnly))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var exclusionReason = FileExclusions.GetExclusionReason(file);
                     if (exclusionReason is null)
                         files.Add(file);
@@ -224,6 +243,7 @@ public static class ProjectArchitectureContextDetector
                              "*",
                              SearchOption.TopDirectoryOnly))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var exclusionReason = FileExclusions.GetExclusionReason(child);
                     if (exclusionReason is not null)
                     {

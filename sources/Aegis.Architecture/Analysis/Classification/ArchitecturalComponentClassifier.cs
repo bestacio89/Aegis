@@ -848,10 +848,11 @@ public static class ArchitecturalComponentClassifier
                 return ModuleResponsibilityInference.None;
 
             var canonicalProjectPath = canonicalProjects[0].ProjectPath;
+            var declaredProjectFile = matchingModules[0].ProjectFile;
             var moduleProjectPaths = matchingModules[0].ProjectFiles
-                .Concat(string.IsNullOrWhiteSpace(matchingModules[0].ProjectFile)
+                .Concat(string.IsNullOrWhiteSpace(declaredProjectFile)
                     ? Array.Empty<string>()
-                    : [matchingModules[0].ProjectFile])
+                    : [declaredProjectFile])
                 .Where(path => !string.IsNullOrWhiteSpace(path));
 
             if (!moduleProjectPaths.Any(path => PathsEqual(

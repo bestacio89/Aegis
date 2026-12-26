@@ -537,6 +537,93 @@ public sealed class ArchitecturalComponentClassificationTests
         Assert.Equal(ArchitectureClassificationSource.ExplicitMapping, membership.ClassificationSource);
     }
 
+    [Fact]
+    public void Ambiguous_csharp_layer_hints_do_not_override_unique_semantic_taxonomy()
+    {
+        var component = CodeComponent("domain-component", "sample.domain", "C#");
+        var context = CreateContext(component);
+        context.ArchitectureClassificationDiagnostics.Add(new ArchitectureClassificationDiagnostic
+        {
+            Code = "ModuleLayerHintsAmbiguous",
+            Severity = "Warning",
+            Message = "Project and folder hints conflict.",
+            Language = "C#",
+            ModulePath = "/workspace",
+            AffectsCoverage = true
+        });
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        Assert.Equal("Domain", GetRole(context, "domain-component"));
+        Assert.Equal(ArchitectureClassificationSource.Convention,
+            GetMembership(context, "domain-component").ClassificationSource);
+    }
+
+    [Fact]
+    public void Csharp_taxonomy_conflicts_are_not_resolved_by_module_layer_hints()
+    {
+        var component = CodeComponent("conflicting-component", "sample.domain.application", "C#");
+        var context = CreateContext(component);
+        context.Modules.Add(new ProjectModuleContext
+        {
+            Name = "Domain",
+            Path = "/workspace",
+            Layers =
+            [
+                new ProjectLayerContext
+                {
+                    Name = "Domain",
+                    Path = "/workspace",
+                    Confidence = 0.85
+                }
+            ]
+        });
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        Assert.Null(GetMembership(context, "conflicting-component").ArchitecturalComponentId);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+    }
+
+    [Fact]
+    public void Csharp_module_metadata_is_not_attributed_when_multiple_projects_share_a_directory()
+    {
+        var component = CodeComponent("ambiguous-project", "sample.misc", "C#");
+        var context = CreateContext(component);
+        context.Modules.AddRange(
+        [
+            new ProjectModuleContext
+            {
+                Name = "ProjectTests",
+                Path = "/workspace",
+                ProjectFile = "/workspace/ProjectTests.csproj",
+                ProjectFiles = ["/workspace/ProjectTests.csproj"],
+                ProjectKind = "Test",
+                IsTestProject = true,
+                Roles = [ProjectModuleRole.Test],
+                Languages = ["C#"]
+            },
+            new ProjectModuleContext
+            {
+                Name = "Production",
+                Path = "/workspace",
+                ProjectFile = "/workspace/Production.csproj",
+                ProjectFiles = ["/workspace/Production.csproj"],
+                ProjectKind = "Library",
+                IsLibrary = true,
+                Roles = [ProjectModuleRole.Library],
+                Languages = ["C#"]
+            }
+        ]);
+
+        ArchitecturalComponentClassifier.Classify(context);
+
+        Assert.Null(GetMembership(context, "ambiguous-project").ArchitecturalComponentId);
+        Assert.DoesNotContain(context.ArchitecturalComponentMemberships,
+            membership => membership.ClassificationSource == ArchitectureClassificationSource.ModuleMetadata);
+    }
+
     private static ArchitecturalComponentMembership GetMembership(
         ProjectArchitectureContext context,
         string codeComponentId) =>

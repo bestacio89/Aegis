@@ -482,12 +482,25 @@
                                 Style="{StaticResource ToolbarButtonStyle}" />
 
                             <Button
-                                Content="Cancel analysis"
                                 Command="{Binding CancelAnalysisCommand}"
                                 IsEnabled="{Binding IsAnalysisRunning}"
-                                Style="{StaticResource ToolbarButtonStyle}"
                                 AutomationProperties.Name="Cancel analysis"
-                                AutomationProperties.HelpText="Request cancellation of the active architecture analysis." />
+                                AutomationProperties.HelpText="Request cancellation of the active architecture analysis.">
+                                <Button.Style>
+                                    <Style TargetType="{x:Type Button}" BasedOn="{StaticResource ToolbarButtonStyle}">
+                                        <Setter Property="Content" Value="Cancel analysis" />
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsAnalysisRunning}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsAnalysisCancelling}" Value="True">
+                                                <Setter Property="Content" Value="Cancelling..." />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
 
                             <ComboBox
                                 Width="90"

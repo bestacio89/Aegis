@@ -153,6 +153,85 @@ public static class ArchitecturalComponentClassifier
                 continue;
             }
 
+
+            if (IsCSharpLanguage(codeComponent.Language))
+            {
+                var csharpEvidence = CSharpArchitecturalEvidenceAggregator.Aggregate(context, codeComponent);
+                var primaryResponsibility = CSharpPrimaryResponsibilityClassifier.Infer(csharpEvidence);
+
+                if (primaryResponsibility is not null)
+                {
+                    var responsibility = primaryResponsibility.Value;
+                    var componentId = CreateConventionComponentId(
+                        codeComponent,
+                        context.RootPath,
+                        responsibility.ToLowerInvariant());
+
+                    AddMembership(
+                        context,
+                        componentMembers,
+                        componentMetadata,
+                        codeComponent,
+                        componentId,
+                        responsibility,
+                        responsibility,
+                        null,
+                        ArchitectureClassificationSource.Evidence,
+                        primaryResponsibility.Confidence,
+                        primaryResponsibility.RuleId,
+                        csharpEvidence.ProjectPath,
+                        primaryResponsibility.Explanation,
+                        primaryResponsibility);
+                    continue;
+                }
+
+                if (CSharpPrimaryResponsibilityClassifier.HasConflictingPrimaryEvidence(csharpEvidence))
+                {
+                    diagnostics.Add(new ArchitectureClassificationDiagnostic
+                    {
+                        Code = "ArchitectureClassificationConflictingPrimaryResponsibilities",
+                        Severity = "Warning",
+                        Message = $"C# project '{codeComponent.QualifiedName}' has resolved evidence for conflicting primary responsibilities.",
+                        CodeComponentId = codeComponent.Id,
+                        Language = codeComponent.Language,
+                        ModulePath = codeComponent.BuildModulePath,
+                        AffectsCoverage = true
+                    });
+                }
+                else if (csharpEvidence.ProjectOwnershipStatus != CSharpProjectOwnershipStatus.Resolved)
+                {
+                    diagnostics.Add(new ArchitectureClassificationDiagnostic
+                    {
+                        Code = "ArchitectureClassificationProjectOwnershipUnavailable",
+                        Severity = "Warning",
+                        Message = $"C# project '{codeComponent.QualifiedName}' cannot be joined to exactly one canonical .NET project configuration.",
+                        CodeComponentId = codeComponent.Id,
+                        Language = codeComponent.Language,
+                        ModulePath = codeComponent.BuildModulePath,
+                        AffectsCoverage = true
+                    });
+                }
+                else if (!csharpEvidence.SemanticCoverageComplete)
+                {
+                    diagnostics.Add(new ArchitectureClassificationDiagnostic
+                    {
+                        Code = "ArchitectureClassificationSemanticCoverageIncomplete",
+                        Severity = "Warning",
+                        Message = $"C# project '{codeComponent.QualifiedName}' has incomplete semantic coverage; observed evidence cannot establish a primary responsibility.",
+                        CodeComponentId = codeComponent.Id,
+                        Language = codeComponent.Language,
+                        ModulePath = codeComponent.BuildModulePath,
+                        AffectsCoverage = true
+                    });
+                }
+
+                context.ArchitecturalComponentMemberships.Add(CreateUnclassifiedMembership(
+                    context,
+                    codeComponent,
+                    "No authoritative C# primary-responsibility evidence was established."));
+                continue;
+            }
+
             var isCSharp = codeComponent.Language.Equals("C#", StringComparison.OrdinalIgnoreCase);
             var taxonomyIdentities = isCSharp
                 ? new[] { codeComponent.QualifiedName, codeComponent.Name }
@@ -749,17 +828,40 @@ public static class ArchitecturalComponentClassifier
             .OrderBy(module => module.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase))
+        if (component.Language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+            || component.Language.Equals("CSharp", StringComparison.OrdinalIgnoreCase))
         {
-            // BuildModulePath is directory-scoped. It cannot identify one owner
-            // when multiple project/module records share that directory.
+            // Directory ownership is insufficient for C#: project metadata must
+            // identify the exact canonical project-file identity.
             if (matchingModules.Length != 1)
                 return ModuleResponsibilityInference.None;
 
-            var dotNetProjectCount = matchingModules[0].ProjectFiles
-                .Count(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
-            if (dotNetProjectCount > 1)
+            var canonicalProjects = context.DotNetProjectConfigurations.Projects
+                .Where(project => PathsEqual(
+                    project.ProjectDirectory,
+                    component.BuildModulePath,
+                    context.RootPath))
+                .Take(2)
+                .ToArray();
+
+            if (canonicalProjects.Length != 1)
                 return ModuleResponsibilityInference.None;
+
+            var canonicalProjectPath = canonicalProjects[0].ProjectPath;
+            var declaredProjectFile = matchingModules[0].ProjectFile;
+            var moduleProjectPaths = matchingModules[0].ProjectFiles
+                .Concat(string.IsNullOrWhiteSpace(declaredProjectFile)
+                    ? Array.Empty<string>()
+                    : [declaredProjectFile])
+                .Where(path => !string.IsNullOrWhiteSpace(path));
+
+            if (!moduleProjectPaths.Any(path => PathsEqual(
+                    path,
+                    canonicalProjectPath,
+                    context.RootPath)))
+            {
+                return ModuleResponsibilityInference.None;
+            }
         }
 
         var responsibilities = new HashSet<string>(StringComparer.Ordinal);
@@ -829,6 +931,10 @@ public static class ArchitecturalComponentClassifier
             : (null, layer.Confidence);
     }
 
+    private static bool IsCSharpLanguage(string language) =>
+        language.Equals("C#", StringComparison.OrdinalIgnoreCase)
+        || language.Equals("CSharp", StringComparison.OrdinalIgnoreCase);
+
     private static void AddMembership(
         ProjectArchitectureContext context,
         IDictionary<string, List<ArchitectureComponentContext>> componentMembers,
@@ -842,7 +948,8 @@ public static class ArchitecturalComponentClassifier
         double confidence,
         string? ruleId,
         string? matchedIdentity,
-        string explanation)
+        string explanation,
+        ArchitecturalClassificationClaim? primaryResponsibility = null)
     {
         if (!componentMembers.TryGetValue(componentId, out var members))
         {
@@ -861,7 +968,8 @@ public static class ArchitecturalComponentClassifier
             ClassificationRuleId = ruleId,
             MatchedIdentity = matchedIdentity,
             EvidenceIds = GetEvidenceIds(context, codeComponent.Id),
-            Explanation = explanation
+            Explanation = explanation,
+            PrimaryResponsibility = primaryResponsibility
         });
     }
 

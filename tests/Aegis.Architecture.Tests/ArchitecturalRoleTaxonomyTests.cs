@@ -8,15 +8,12 @@ namespace Aegis.Architecture.Tests;
 public sealed class ArchitecturalRoleTaxonomyTests
 {
     [Theory]
-    [InlineData("C#", "src.business.usecases", "Business")]
     [InlineData("Kotlin", "sample.business.handlers", "Business")]
     [InlineData("TypeScript", "src.business.workflows", "Business")]
     [InlineData("Python", "sample.business.usecases", "Business")]
-    [InlineData("C#", "src.services.workers", "Services")]
     [InlineData("Kotlin", "sample.services.processors", "Services")]
     [InlineData("TypeScript", "src.services.jobs", "Services")]
     [InlineData("Python", "sample.services.workers", "Services")]
-    [InlineData("C#", "src.application", "Application")]
     [InlineData("Kotlin", "sample.application", "Application")]
     [InlineData("TypeScript", "src.application", "Application")]
     [InlineData("Python", "sample.application", "Application")]
@@ -37,7 +34,6 @@ public sealed class ArchitecturalRoleTaxonomyTests
     }
 
     [Theory]
-    [InlineData("C#")]
     [InlineData("Kotlin")]
     [InlineData("TypeScript")]
     [InlineData("Python")]
@@ -76,7 +72,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
         Assert.Null(membership.ArchitecturalComponentId);
         Assert.Empty(context.ArchitecturalComponents);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]
@@ -99,7 +95,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
         Assert.Null(membership.ArchitecturalComponentId);
         Assert.Empty(context.ArchitecturalComponents);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]
@@ -122,7 +118,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
         Assert.Null(membership.ArchitecturalComponentId);
         Assert.Empty(context.ArchitecturalComponents);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]
@@ -142,10 +138,10 @@ public sealed class ArchitecturalRoleTaxonomyTests
         ArchitecturalComponentClassifier.Classify(context);
 
         var membership = Assert.Single(context.ArchitecturalComponentMemberships);
-        Assert.NotNull(membership.ArchitecturalComponentId);
-        Assert.Equal("Domain", Assert.Single(context.ArchitecturalComponents).Role);
-        Assert.DoesNotContain(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+        Assert.Null(membership.ArchitecturalComponentId);
+        Assert.Empty(context.ArchitecturalComponents);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]
@@ -168,7 +164,7 @@ public sealed class ArchitecturalRoleTaxonomyTests
         Assert.Null(membership.ArchitecturalComponentId);
         Assert.Empty(context.ArchitecturalComponents);
         Assert.Contains(context.ArchitectureClassificationDiagnostics,
-            diagnostic => diagnostic.Code == "ArchitectureClassificationConflictingConventions");
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable");
     }
 
     [Fact]
@@ -210,12 +206,19 @@ public sealed class ArchitecturalRoleTaxonomyTests
         ArchitecturalComponentClassifier.Classify(context);
 
         Assert.Equal(
-            new[] { "Application", "Business", "Services" },
+            new[] { "Application", "Services" },
             context.ArchitecturalComponents.Select(component => component.Role)
                 .OrderBy(role => role, StringComparer.Ordinal)
                 .ToArray());
-        Assert.Equal(3, context.ArchitecturalComponents.Select(component => component.Id)
+        Assert.Equal(2, context.ArchitecturalComponents.Select(component => component.Id)
             .Distinct(StringComparer.Ordinal).Count());
+
+        var csharpMembership = Assert.Single(context.ArchitecturalComponentMemberships,
+            membership => membership.CodeComponentId == "business");
+        Assert.Null(csharpMembership.ArchitecturalComponentId);
+        Assert.Contains(context.ArchitectureClassificationDiagnostics,
+            diagnostic => diagnostic.Code == "ArchitectureClassificationProjectOwnershipUnavailable"
+                && diagnostic.CodeComponentId == "business");
     }
 
     [Fact]

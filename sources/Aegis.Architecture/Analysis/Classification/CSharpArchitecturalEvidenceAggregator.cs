@@ -97,6 +97,11 @@ public static class CSharpArchitecturalEvidenceAggregator
                 .ToArray();
         }
 
+
+        var additionalReferences = project is null
+            ? Array.Empty<ArchitecturalClassificationEvidenceReference>()
+            : GetResolvedProjectEvidence(context, project).ToArray();
+
         var references = resolvedDeclarations
             .Select(evidence => new ArchitecturalClassificationEvidenceReference(
                 ArchitecturalClassificationEvidenceKind.Declaration,
@@ -105,6 +110,8 @@ public static class CSharpArchitecturalEvidenceAggregator
                 new ArchitecturalClassificationEvidenceReference(
                     ArchitecturalClassificationEvidenceKind.Relationship,
                     evidence.EvidenceId)))
+            .Concat(additionalReferences)
+            .Distinct()
             .OrderBy(reference => reference.Kind)
             .ThenBy(reference => reference.EvidenceId, StringComparer.Ordinal)
             .ToArray();
@@ -138,6 +145,69 @@ public static class CSharpArchitecturalEvidenceAggregator
             EvidenceReferences = references,
             SemanticCoverageComplete = semanticCoverageComplete
         };
+    }
+
+
+    private static IEnumerable<ArchitecturalClassificationEvidenceReference> GetResolvedProjectEvidence(
+        ProjectArchitectureContext context,
+        DotNetProjectConfigurationSnapshot project)
+    {
+        if (context.ServerApiEndpointDiscoveryRegistry is not null)
+        {
+            foreach (var endpoint in context.ServerApiEndpointDiscoveryRegistry.Evidence.Where(evidence =>
+                         evidence.ResolutionStatus == ApiEndpointResolutionStatus.Resolved
+                         && IsOwnedEvidence(evidence.ModulePath, evidence.SourceFile, evidence.Language, project)))
+            {
+                yield return new ArchitecturalClassificationEvidenceReference(
+                    ArchitecturalClassificationEvidenceKind.ApiEndpoint,
+                    endpoint.EvidenceId);
+            }
+        }
+
+        if (context.ApiClientRequestDiscoveryRegistry is not null)
+        {
+            foreach (var request in context.ApiClientRequestDiscoveryRegistry.Evidence.Where(evidence =>
+                         evidence.ResolutionStatus == ApiClientRequestResolutionStatus.Resolved
+                         && IsOwnedEvidence(evidence.ModulePath, evidence.SourceFile, evidence.Language, project)))
+            {
+                yield return new ArchitecturalClassificationEvidenceReference(
+                    ArchitecturalClassificationEvidenceKind.ApiClientRequest,
+                    request.EvidenceId);
+            }
+        }
+
+        if (context.DataAccessEvidenceRegistry is not null)
+        {
+            foreach (var access in context.DataAccessEvidenceRegistry.Evidence.Where(evidence =>
+                         evidence.ResolutionStatus == IntegrationEvidenceResolutionStatus.Resolved
+                         && IsOwnedEvidence(evidence.ModulePath, evidence.SourceFile, evidence.Language, project)))
+            {
+                yield return new ArchitecturalClassificationEvidenceReference(
+                    ArchitecturalClassificationEvidenceKind.DataAccess,
+                    access.EvidenceId);
+            }
+        }
+    }
+
+    private static bool IsOwnedEvidence(
+        string modulePath,
+        string sourceFile,
+        string language,
+        DotNetProjectConfigurationSnapshot project)
+    {
+        if (!IsCSharp(language)
+            || !TryNormalizePath(modulePath, out var normalizedModule)
+            || !PathComparer.Equals(normalizedModule, project.ProjectDirectory)
+            || !TryNormalizePath(sourceFile, out var normalizedSource))
+        {
+            return false;
+        }
+
+        var relativePath = Path.GetRelativePath(project.ProjectDirectory, normalizedSource);
+        return !Path.IsPathRooted(relativePath)
+            && !string.Equals(relativePath, "..", StringComparison.Ordinal)
+            && !relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+            && !relativePath.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal);
     }
 
     private static bool IsEligibleDeclaration(

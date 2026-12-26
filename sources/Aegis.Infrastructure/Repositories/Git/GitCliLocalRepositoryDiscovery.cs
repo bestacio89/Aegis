@@ -86,6 +86,7 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                 continue;
             }
 
+            var diagnosticCountBeforeRoot = diagnostics.Count;
             var repositoryFound = await ResolveAndAddAsync(
                 normalizedRoot, includeLinkedWorktrees: true,
                 repositories, diagnostics, cancellationToken).ConfigureAwait(false);
@@ -93,7 +94,9 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
             repositoryFound |= await TraverseForNestedRepositoriesAsync(
                 normalizedRoot, repositories, diagnostics, cancellationToken).ConfigureAwait(false);
 
-            if (!repositoryFound)
+            // Do not claim that no repository exists when Git or filesystem errors
+            // prevented a complete inspection of this root.
+            if (!repositoryFound && diagnostics.Count == diagnosticCountBeforeRoot)
             {
                 diagnostics.Add(new RepositoryDiscoveryDiagnostic(
                     "repository.not-found",
@@ -138,7 +141,8 @@ public sealed class GitCliLocalRepositoryDiscovery : ILocalRepositoryDiscovery
                 continue;
 
             var isBareRepository = LooksLikeBareRepository(current.Path);
-            if (HasGitMetadataMarker(current.Path))
+            if (HasGitMetadataMarker(current.Path) &&
+                !repositories.ContainsKey(Path.GetFullPath(current.Path)))
             {
                 repositoryFound |= await ResolveAndAddAsync(
                     current.Path, includeLinkedWorktrees: true,

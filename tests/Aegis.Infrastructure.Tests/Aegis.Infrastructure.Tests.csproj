@@ -19,5 +19,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../sources/Aegis.Infrastructure/Aegis.Infrastructure.csproj" />
+    <ProjectReference Include="../Aegis.GitProcessFixture/Aegis.GitProcessFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <Target Name="CopyGitProcessFixture" AfterTargets="Build">
+    <ItemGroup>
+      <GitFixtureFiles Include="$(MSBuildProjectDirectory)/../Aegis.GitProcessFixture/bin/$(Configuration)/net10.0/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(GitFixtureFiles)" DestinationFolder="$(OutDir)" />
+  </Target>
 </Project>

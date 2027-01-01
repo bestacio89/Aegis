@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Aegis.Infrastructure.Data;
 using Aegis.Shared.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -46,7 +47,7 @@ public sealed class RepositoryRegistry : IRepositoryRegistry
             {
                 await _db.SaveChangesAsync(cancellationToken);
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
             {
                 _db.Entry(entity).State = EntityState.Detached;
 
@@ -99,6 +100,17 @@ public sealed class RepositoryRegistry : IRepositoryRegistry
         }
 
         return true;
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is DbException { SqlState: "23505" })
+                return true;
+        }
+
+        return false;
     }
 
     private static void ApplyDiscovery(

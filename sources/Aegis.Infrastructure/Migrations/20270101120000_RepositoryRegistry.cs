@@ -10,7 +10,7 @@ namespace Aegis.Infrastructure.Migrations;
 /// <summary>Adds the durable local repository registry.</summary>
 [DbContext(typeof(AegisDbContext))]
 [Migration("20270101120000_RepositoryRegistry")]
-public sealed class RepositoryRegistry : Migration
+public partial class RepositoryRegistry : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {

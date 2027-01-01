@@ -5,6 +5,7 @@ using FluentAssertions;
 using Franz.Common.EntityFramework.Configuration;
 using Franz.Common.Mediator.Dispatchers;
 using Franz.Common.MultiTenancy;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -17,8 +18,7 @@ public sealed class RepositoryRegistryTests
     [Fact]
     public async Task RegisterOrUpdateAsync_is_idempotent_and_preserves_first_discovery()
     {
-        var databasePath = CreateDatabasePath();
-        await using var db = CreateContext(databasePath);
+        await using var db = CreateContext();
         await db.Database.EnsureCreatedAsync();
         var sut = new RepositoryRegistry(db);
         var repository = CreateWorkingTree("/workspace/service");
@@ -96,7 +96,7 @@ public sealed class RepositoryRegistryTests
         var registered = await sut.RegisterOrUpdateAsync(repository);
         (await sut.MarkStaleAsync(registered.Id)).Should().BeTrue();
 
-        var stale = (await sut.GetAllAsync()).Should().ContainSingle().Subject;
+        var stale = (await sut.GetAllAsync()).Should().ContainSingle().Which;
         stale.Status.Should().Be(RepositoryRegistryStatus.Stale);
 
         var rediscovered = await sut.RegisterOrUpdateAsync(repository);
@@ -130,7 +130,7 @@ public sealed class RepositoryRegistryTests
             IsBare: false,
             IsLinkedWorktree: false);
 
-        var act = () => sut.RegisterOrUpdateAsync(repository);
+        Func<Task> act = async () => await sut.RegisterOrUpdateAsync(repository);
 
         await act.Should().ThrowAsync<ArgumentException>();
     }
@@ -143,13 +143,12 @@ public sealed class RepositoryRegistryTests
             IsBare: false,
             IsLinkedWorktree: false);
 
-    private static string CreateDatabasePath() =>
-        Path.Combine(Path.GetTempPath(), $"AegisRepositoryRegistry_{Guid.NewGuid():N}.db");
-
-    private static AegisDbContext CreateContext(string databasePath)
+    private static AegisDbContext CreateContext()
     {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
         var options = new DbContextOptionsBuilder<AegisDbContext>()
-            .UseSqlite($"Data Source={databasePath};Pooling=False")
+            .UseSqlite(connection, contextOwnsConnection: true)
             .Options;
 
         return new AegisDbContext(

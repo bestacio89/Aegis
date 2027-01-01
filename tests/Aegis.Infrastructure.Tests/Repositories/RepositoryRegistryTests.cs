@@ -40,8 +40,7 @@ public sealed class RepositoryRegistryTests
     [Fact]
     public async Task RegisterOrUpdateAsync_keeps_linked_worktrees_as_distinct_registrations()
     {
-        var databasePath = CreateDatabasePath();
-        await using var db = CreateContext(databasePath);
+        await using var db = CreateContext();
         await db.Database.EnsureCreatedAsync();
         var sut = new RepositoryRegistry(db);
 
@@ -67,8 +66,7 @@ public sealed class RepositoryRegistryTests
     [Fact]
     public async Task RegisterOrUpdateAsync_uses_git_directory_as_bare_repository_identity()
     {
-        var databasePath = CreateDatabasePath();
-        await using var db = CreateContext(databasePath);
+        await using var db = CreateContext();
         await db.Database.EnsureCreatedAsync();
         var sut = new RepositoryRegistry(db);
 
@@ -87,8 +85,7 @@ public sealed class RepositoryRegistryTests
     [Fact]
     public async Task MarkStaleAsync_is_explicit_and_registration_reactivates_existing_identity()
     {
-        var databasePath = CreateDatabasePath();
-        await using var db = CreateContext(databasePath);
+        await using var db = CreateContext();
         await db.Database.EnsureCreatedAsync();
         var sut = new RepositoryRegistry(db);
         var repository = CreateWorkingTree("/workspace/service");
@@ -108,8 +105,7 @@ public sealed class RepositoryRegistryTests
     [Fact]
     public async Task MarkStaleAsync_returns_false_for_unknown_registration()
     {
-        var databasePath = CreateDatabasePath();
-        await using var db = CreateContext(databasePath);
+        await using var db = CreateContext();
         await db.Database.EnsureCreatedAsync();
         var sut = new RepositoryRegistry(db);
 
@@ -119,8 +115,7 @@ public sealed class RepositoryRegistryTests
     [Fact]
     public async Task RegisterOrUpdateAsync_rejects_non_bare_repository_without_working_tree()
     {
-        var databasePath = CreateDatabasePath();
-        await using var db = CreateContext(databasePath);
+        await using var db = CreateContext();
         await db.Database.EnsureCreatedAsync();
         var sut = new RepositoryRegistry(db);
         var repository = new DiscoveredRepository(

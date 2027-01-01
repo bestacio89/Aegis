@@ -17,12 +17,13 @@ public sealed class GitCliLocalRepositoryDiscoveryHardeningTests
         var readyFile = Path.Combine(directory.Path, "ready.txt");
         var sut = CreateFixtureDiscovery("wait", readyFile, TimeSpan.FromMilliseconds(300));
 
-        var result = await sut.DiscoverAsync([directory.Path], CancellationToken.None);
+        var discovery = sut.DiscoverAsync([directory.Path], CancellationToken.None).AsTask();
+        using var fixtureProcess = await WaitForProcessStartAsync(readyFile);
+        var result = await discovery;
 
         result.Repositories.Should().BeEmpty();
         result.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == "repository.git-timeout");
-        var processId = int.Parse(await File.ReadAllTextAsync(readyFile));
-        await WaitForProcessExitAsync(processId);
+        await WaitForProcessExitAsync(fixtureProcess);
     }
 
     [Fact]
@@ -34,14 +35,13 @@ public sealed class GitCliLocalRepositoryDiscoveryHardeningTests
         var sut = CreateFixtureDiscovery("wait", readyFile, TimeSpan.FromSeconds(15));
 
         var discovery = sut.DiscoverAsync([directory.Path], cancellation.Token).AsTask();
-        await WaitForFileAsync(readyFile);
-        var processId = int.Parse(await File.ReadAllTextAsync(readyFile));
+        using var fixtureProcess = await WaitForProcessStartAsync(readyFile);
         await cancellation.CancelAsync();
 
         Func<Task> act = async () => await discovery;
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        await WaitForProcessExitAsync(processId);
+        await WaitForProcessExitAsync(fixtureProcess);
     }
 
     [Fact]
@@ -124,34 +124,40 @@ public sealed class GitCliLocalRepositoryDiscoveryHardeningTests
             NullLogger<GitCliLocalRepositoryDiscovery>.Instance);
     }
 
-    private static async Task WaitForFileAsync(string path)
+    private static async Task<Process> WaitForProcessStartAsync(string readyFile)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!File.Exists(path))
+
+        while (true)
         {
             timeout.Token.ThrowIfCancellationRequested();
+
+            try
+            {
+                if (File.Exists(readyFile) &&
+                    int.TryParse(await File.ReadAllTextAsync(readyFile, timeout.Token), out var processId))
+                {
+                    return Process.GetProcessById(processId);
+                }
+            }
+            catch (ArgumentException)
+            {
+                // The fixture published its PID immediately before the OS process became observable.
+            }
+            catch (IOException)
+            {
+                // The fixture may still be completing the small ready-file write.
+            }
+
             await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
         }
     }
 
-    private static async Task WaitForProcessExitAsync(int processId)
+    private static async Task WaitForProcessExitAsync(Process process)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (IsProcessRunning(processId))
-            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
-    }
-
-    private static bool IsProcessRunning(int processId)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(processId);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
+        await process.WaitForExitAsync(timeout.Token);
+        process.HasExited.Should().BeTrue();
     }
 
     private sealed class TemporaryDirectory : IDisposable

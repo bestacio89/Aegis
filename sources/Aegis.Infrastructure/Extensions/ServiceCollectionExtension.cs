@@ -37,6 +37,7 @@ public static class ServiceCollectionExtensions
             .AddBehaviors();
 
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddScoped<IRepositoryRegistry, RepositoryRegistry>();
         services.AddSingleton<ILocalRepositoryDiscovery, GitCliLocalRepositoryDiscovery>();
         services.AddDependencies();
 

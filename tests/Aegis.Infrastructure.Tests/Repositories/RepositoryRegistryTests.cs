@@ -131,6 +131,18 @@ public sealed class RepositoryRegistryTests
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public void Repository_model_enforces_unique_identity_key()
+    {
+        using var db = CreateContext();
+
+        var repositoryEntity = db.Model.FindEntityType(typeof(RepositoryEntity));
+        repositoryEntity.Should().NotBeNull();
+        repositoryEntity!.GetIndexes().Should().ContainSingle(index =>
+            index.IsUnique &&
+            index.Properties.Select(property => property.Name).SequenceEqual(["IdentityKey"]));
+    }
+
     private static DiscoveredRepository CreateWorkingTree(string path) =>
         new(
             path,

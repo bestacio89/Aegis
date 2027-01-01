@@ -4,7 +4,7 @@
 
 The local repository discovery capability supplies normalized repository metadata to Aegis so an architect can identify and select working trees for later architecture analysis.
 
-This checkpoint establishes discovery only. It does not register repositories durably, add a WPF repository explorer, start analysis, or enforce Git hosting and pull-request policies. Those concerns remain separate checkpoints.
+The discovery adapter remains responsible only for locating and resolving local repository metadata. Durable registration is handled by the separate [persistent repository registry](GIT-REPOSITORY-REGISTRY.md). Neither capability adds a WPF repository explorer, starts analysis, or enforces Git hosting and pull-request policies.
 
 Repository discovery is independent of the architecture evaluation pipeline. It does not reuse `FileDiscoveryService`, inspect project manifests to infer repository identity, or write repository metadata into analysis report entities.
 
@@ -23,7 +23,8 @@ flowchart LR
 - **Shared contract:** `Aegis.Shared.Repositories` contains `ILocalRepositoryDiscovery`, `DiscoveredRepository`, `RepositoryDiscoveryDiagnostic`, and `RepositoryDiscoveryResult`. These types contain normalized values only.
 - **Infrastructure adapter:** `Aegis.Infrastructure.Repositories.Git.GitCliLocalRepositoryDiscovery` owns Git invocation, command output interpretation, filesystem traversal, and process lifetime.
 - **Composition root:** `AddAegisInfrastructure` registers the adapter as a singleton and binds `RepositoryDiscovery` configuration to `LocalRepositoryDiscoveryOptions`.
-- **Future consumers:** The repository registry and WPF explorer may consume the shared discovery contract. They must not reference Git process or output-format types.
+- **Registry consumer:** The persistent `IRepositoryRegistry` implementation consumes `DiscoveredRepository` and stores a Git-independent inventory. It must not reference Git process or output-format types.
+- **Future WPF consumer:** The repository explorer may consume the shared discovery and registry contracts. It must not reference EF entities or Git process/output-format types.
 
 Git CLI is the selected implementation instead of LibGit2Sharp. Git itself is authoritative for worktree and common-directory semantics; using the installed executable avoids introducing native Git library packaging and compatibility dependencies.
 

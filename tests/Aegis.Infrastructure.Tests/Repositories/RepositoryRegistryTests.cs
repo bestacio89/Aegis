@@ -2,6 +2,7 @@ using Aegis.Infrastructure.Data;
 using Aegis.Infrastructure.Repositories;
 using Aegis.Shared.Repositories;
 using FluentAssertions;
+using System.Reflection;
 using Franz.Common.EntityFramework.Configuration;
 using Franz.Common.Mediator.Dispatchers;
 using Franz.Common.MultiTenancy;

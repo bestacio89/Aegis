@@ -144,5 +144,19 @@ The Infrastructure integration tests exercise:
 - Non-Git roots without guessed repository metadata.
 - Missing Git executable diagnostics.
 - Cancellation before process execution.
+- Process timeout with process termination.
+- Mid-command caller cancellation with process termination.
+- Bounded stdout/stderr retention while the child streams are drained.
+- Removal of hostile inherited `GIT_*` environment variables.
 
-Process timeout, mid-command process-tree cancellation, output truncation, and hostile inherited Git environment variables remain explicit hardening scenarios for follow-up test coverage before broad production rollout.
+### Deterministic process fixture
+
+The hardening tests use the test-only `Aegis.GitProcessFixture` executable as the configured Git executable. It implements controlled wait, output-overflow, and environment-inspection modes. This keeps timeout and cancellation tests independent of Git repository size, filesystem latency, and machine-specific Git configuration.
+
+The fixture is built as a project dependency and copied beside the Infrastructure test assembly, including its .NET runtime metadata. It is not referenced by production projects and is not included in the application composition root. The fixture uses only explicit test coordination environment variables; the adapter's environment sanitization removes inherited `GIT_*` variables before process startup.
+
+The fixture deliberately emits an unsuccessful exit code for the output-overflow scenario so the adapter must convert the bounded output into a diagnostic. Tests assert the diagnostic indicates truncation and remains bounded. The adapter continues draining both redirected streams after the retention limit is reached, preventing child-process pipe deadlocks.
+
+The timeout and cancellation tests retain an operating-system process handle obtained from the fixture's ready handshake before triggering or awaiting termination. They await that exact process handle with a bounded `WaitForExitAsync` operation; they do not poll a PID and repeatedly open and dispose transient process handles. This removes PID-reuse ambiguity and makes process-exit synchronization explicit before temporary-directory cleanup. The process-environment test temporarily sets hostile `GIT_DIR`, `GIT_WORK_TREE`, and `GIT_INDEX_FILE` values in the test process and verifies none reach the child. Infrastructure test parallelization is disabled because environment variables are process-wide mutable state; the tests restore the values they change in a `finally` block.
+
+These tests verify process supervision and environment isolation without changing the production discovery contract or invoking repository-provided scripts.

@@ -51,7 +51,7 @@ A non-bare repository without a resolved working-tree path is rejected. A bare r
 4. Set the status to `Active`.
 5. Preserve `FirstDiscoveredAt` when refreshing or reactivating a record.
 
-The database unique index is the concurrency authority. If two independent contexts race to insert the same identity, the losing insert detaches its failed Added entity, reloads the winning row, and applies the discovery update. If no row with that identity exists, the original persistence exception is propagated.
+The database unique index is the concurrency authority. If two independent contexts race to insert the same identity, the losing insert recovers only from PostgreSQL unique-violation SQLSTATE `23505`, detaches its failed Added entity, reloads the winning row, and applies the discovery update. Other provider/database failures are not treated as races; if no row with that identity exists, the original persistence exception is propagated.
 
 `MarkStaleAsync` is an explicit operation. It changes a known record to `Stale` and never deletes it. Rediscovery of the same identity reactivates that record.
 

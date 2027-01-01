@@ -1,5 +1,3 @@
-using Aegis.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -8,8 +6,6 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Aegis.Infrastructure.Migrations;
 
 /// <summary>Adds the durable local repository registry.</summary>
-[DbContext(typeof(AegisDbContext))]
-[Migration("20270101120000_RepositoryRegistry")]
 public partial class RepositoryRegistry : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -16,6 +16,7 @@ public sealed class AegisDbContext : DbContextBase
 
     public DbSet<ReportEntity> Reports => Set<ReportEntity>();
     public DbSet<RuleResultEntity> RuleResults => Set<RuleResultEntity>();
+    public DbSet<RepositoryEntity> Repositories => Set<RepositoryEntity>();
 
     public AegisDbContext(
         DbContextOptions<AegisDbContext> options,
@@ -75,6 +76,22 @@ public sealed class AegisDbContext : DbContextBase
                 .HasForeignKey(x => x.ReportId)
                 .HasPrincipalKey(x => x.Id)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RepositoryEntity>(entity =>
+        {
+            entity.ToTable("Repositories");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.IdentityKey).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.IdentityPath).HasColumnType("text").IsRequired();
+            entity.Property(x => x.WorkingTreePath).HasColumnType("text");
+            entity.Property(x => x.GitDirectoryPath).HasColumnType("text").IsRequired();
+            entity.Property(x => x.CommonGitDirectoryPath).HasColumnType("text").IsRequired();
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.FirstDiscoveredAt).HasColumnType("timestamp with time zone");
+            entity.Property(x => x.LastDiscoveredAt).HasColumnType("timestamp with time zone");
+            entity.HasIndex(x => x.IdentityKey).IsUnique();
+            entity.HasIndex(x => new { x.Status, x.LastDiscoveredAt });
         });
     }
 

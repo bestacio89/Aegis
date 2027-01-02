@@ -4,7 +4,7 @@
 
 The local repository discovery capability supplies normalized repository metadata to Aegis so an architect can identify and select working trees for later architecture analysis.
 
-This checkpoint establishes discovery only. It does not register repositories durably, add a WPF repository explorer, start analysis, or enforce Git hosting and pull-request policies. Those concerns remain separate checkpoints.
+The discovery adapter remains responsible only for locating and resolving local repository metadata. Durable registration is handled by the separate [persistent repository registry](GIT-REPOSITORY-REGISTRY.md). Neither capability adds a WPF repository explorer, starts analysis, or enforces Git hosting and pull-request policies.
 
 Repository discovery is independent of the architecture evaluation pipeline. It does not reuse `FileDiscoveryService`, inspect project manifests to infer repository identity, or write repository metadata into analysis report entities.
 
@@ -23,7 +23,8 @@ flowchart LR
 - **Shared contract:** `Aegis.Shared.Repositories` contains `ILocalRepositoryDiscovery`, `DiscoveredRepository`, `RepositoryDiscoveryDiagnostic`, and `RepositoryDiscoveryResult`. These types contain normalized values only.
 - **Infrastructure adapter:** `Aegis.Infrastructure.Repositories.Git.GitCliLocalRepositoryDiscovery` owns Git invocation, command output interpretation, filesystem traversal, and process lifetime.
 - **Composition root:** `AddAegisInfrastructure` registers the adapter as a singleton and binds `RepositoryDiscovery` configuration to `LocalRepositoryDiscoveryOptions`.
-- **Future consumers:** The repository registry and WPF explorer may consume the shared discovery contract. They must not reference Git process or output-format types.
+- **Registry consumer:** The persistent `IRepositoryRegistry` implementation consumes `DiscoveredRepository` and stores a Git-independent inventory. It must not reference Git process or output-format types.
+- **Future WPF consumer:** The repository explorer may consume the shared discovery and registry contracts. It must not reference EF entities or Git process/output-format types.
 
 Git CLI is the selected implementation instead of LibGit2Sharp. Git itself is authoritative for worktree and common-directory semantics; using the installed executable avoids introducing native Git library packaging and compatibility dependencies.
 
@@ -157,6 +158,6 @@ The fixture is built as a project dependency and copied beside the Infrastructur
 
 The fixture deliberately emits an unsuccessful exit code for the output-overflow scenario so the adapter must convert the bounded output into a diagnostic. Tests assert the diagnostic indicates truncation and remains bounded. The adapter continues draining both redirected streams after the retention limit is reached, preventing child-process pipe deadlocks.
 
-The timeout and cancellation tests retain an operating-system process handle obtained from the fixture's ready handshake before triggering or awaiting termination. They await that exact process handle with a bounded `WaitForExitAsync` operation; they do not poll a PID and repeatedly open and dispose transient process handles. This removes PID-reuse ambiguity and makes process-exit synchronization explicit before temporary-directory cleanup. The process-environment test temporarily sets hostile `GIT_DIR`, `GIT_WORK_TREE`, and `GIT_INDEX_FILE` values in the test process and verifies none reach the child. Infrastructure test parallelization is disabled because environment variables are process-wide mutable state; the tests restore the values they change in a `finally` block.
+The timeout and cancellation tests retain an operating-system process handle obtained from the fixture's ready handshake before triggering or awaiting termination. They await that exact process handle with a bounded `WaitForExitAsync` operation; they do not poll a PID and repeatedly open and dispose transient process handles. The timeout test gives the fixture a 15-second command budget and a separate 10-second startup-handshake budget so slower CI apphost startup cannot consume the command-timeout window before the fixture is observable. This removes PID-reuse ambiguity and makes process-exit synchronization explicit before temporary-directory cleanup. The process-environment test temporarily sets hostile `GIT_DIR`, `GIT_WORK_TREE`, and `GIT_INDEX_FILE` values in the test process and verifies none reach the child. Infrastructure test parallelization is disabled because environment variables are process-wide mutable state; the tests restore the values they change in a `finally` block.
 
 These tests verify process supervision and environment isolation without changing the production discovery contract or invoking repository-provided scripts.

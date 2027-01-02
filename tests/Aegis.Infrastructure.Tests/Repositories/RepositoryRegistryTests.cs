@@ -140,7 +140,7 @@ public sealed class RepositoryRegistryTests
         repositoryEntity.Should().NotBeNull();
         repositoryEntity!.GetIndexes().Should().ContainSingle(index =>
             index.IsUnique &&
-            index.Properties.Select(property => property.Name).SequenceEqual(["IdentityKey"]));
+            index.Properties.Select(property => property.Name).SequenceEqual(new[] { "IdentityKey" }));
     }
 
     private static DiscoveredRepository CreateWorkingTree(string path) =>

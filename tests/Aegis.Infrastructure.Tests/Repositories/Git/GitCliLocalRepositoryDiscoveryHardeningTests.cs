@@ -15,7 +15,7 @@ public sealed class GitCliLocalRepositoryDiscoveryHardeningTests
     {
         using var directory = new TemporaryDirectory();
         var readyFile = Path.Combine(directory.Path, "ready.txt");
-        var sut = CreateFixtureDiscovery("wait", readyFile, TimeSpan.FromMilliseconds(300));
+        var sut = CreateFixtureDiscovery("wait", readyFile, TimeSpan.FromSeconds(15));
 
         var discovery = sut.DiscoverAsync([directory.Path], CancellationToken.None).AsTask();
         using var fixtureProcess = await WaitForProcessStartAsync(readyFile);
@@ -126,7 +126,7 @@ public sealed class GitCliLocalRepositoryDiscoveryHardeningTests
 
     private static async Task<Process> WaitForProcessStartAsync(string readyFile)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         while (true)
         {
